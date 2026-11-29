@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.42.0](https://github.com/myronsi/messenger-back/compare/v1.41.0...v1.42.0) (2026-11-29)
+
+
+### Features
+
+* **chats:** channels, a group mode where only the owner and admins post ([#280](https://github.com/myronsi/messenger-back/issues/280)) ([5f1bbc0](https://github.com/myronsi/messenger-back/commit/5f1bbc011684d587c420f46c676798686ea8ce89))
+
+
+### Performance Improvements
+
+* **channels:** render a channel post once and send it only to online subscribers ([#282](https://github.com/myronsi/messenger-back/issues/282)) ([4f70457](https://github.com/myronsi/messenger-back/commit/4f70457b88b6f424c3d466e097aef2c50488c156))
+
 ## [1.41.0](https://github.com/myronsi/messenger-back/compare/v1.40.5...v1.41.0) (2026-11-28)
 
 
