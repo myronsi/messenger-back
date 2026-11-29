@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.57
+  version: 2.1.0-alpha.58
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -8658,6 +8658,15 @@ components:
           maxLength: 32
           description: A Unicode emoji, or `c:<id>` for a custom emoji (`GET /emoji/items/{id}/image`).
         user_id: { $ref: "#/components/schemas/Id" }
+    ReactionCount:
+      type: object
+      required: [emoji, count]
+      properties:
+        emoji:
+          type: string
+          minLength: 1
+          maxLength: 32
+        count: { type: integer, minimum: 1 }
     ReadReceipt:
       type: object
       required: [user_id, read_at]
@@ -8808,7 +8817,24 @@ components:
           items: { $ref: "#/components/schemas/Attachment" }
         reactions:
           type: array
+          description: |
+            One item per user and emoji. In a channel only the caller's own reactions; `reaction_counts` has the
+            totals.
           items: { $ref: "#/components/schemas/Reaction" }
+        reaction_counts:
+          description: |
+            Channels only (`null` elsewhere): how many subscribers reacted with each emoji, most first. Nobody sees
+            who reacted. `post_stats` events update it.
+          oneOf:
+            - type: array
+              items: { $ref: "#/components/schemas/ReactionCount" }
+            - type: "null"
+        view_count:
+          description: |
+            Channels only (`null` elsewhere): how many subscribers have read up to this post at least once; the
+            author's own reads do not count. `post_stats` events update it.
+          type: [integer, "null"]
+          minimum: 0
         read_by:
           type: array
           items: { $ref: "#/components/schemas/ReadReceipt" }

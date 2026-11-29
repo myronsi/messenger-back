@@ -49,6 +49,7 @@ Changes compared to v1:
 - A direct chat has a `direct_key` (`"<low id>:<high id>"`, unique, checked by a constraint), so a pair of
   users can never have two chats, whichever of them creates it. Groups have a name and no key.
 - A group's `group_mode` is `group` or `channel` (migration 000065); a direct chat is always `group`.
+- Channel post stats (migration 000066): `channel_reactions`, `channel_reaction_counts` (kept by a trigger on `channel_reactions`) and `channel_post_views`, all removed with their chat ([chats.md](chats.md#channels)).
 - `last_read_message_id` is a plain `BIGINT` without a foreign key: messages live in ScyllaDB.
 - Every timestamp is `TIMESTAMPTZ` with a `now()` default; `updated_at` columns are kept by a trigger.
 - Attachments store a storage key and metadata only. `duration` is in seconds, `waveform` a `SMALLINT[]`.

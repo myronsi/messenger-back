@@ -132,6 +132,27 @@ type CallStartRequest struct {
 	CreatedAt       time.Time
 }
 
+type ChannelPostView struct {
+	ChatID    int64
+	MessageID int64
+	Views     int64
+}
+
+type ChannelReaction struct {
+	ChatID    int64
+	MessageID int64
+	UserID    int64
+	Emoji     string
+	CreatedAt time.Time
+}
+
+type ChannelReactionCount struct {
+	ChatID    int64
+	MessageID int64
+	Emoji     string
+	Count     int32
+}
+
 type Chat struct {
 	ID                     int64
 	Type                   string

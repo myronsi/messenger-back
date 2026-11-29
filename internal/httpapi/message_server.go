@@ -127,6 +127,9 @@ func (m *MessageServer) renderWith(ctx context.Context, viewer, chatID int64, ms
 	out := make([]Message, len(msgs))
 	for i, msg := range msgs {
 		parts := MessageParts{Reactions: deco.Reactions[msg.ID], BasePath: m.o.BasePath, Drawings: drawings[msg.ID], Viewer: viewer}
+		if st, ok := deco.Stats[msg.ID]; ok {
+			parts.Stats = &st
+		}
 		if f := msg.Forwarded; f != nil && f.SenderID != nil {
 			parts.ForwardLink = links[*f.SenderID]
 		}
