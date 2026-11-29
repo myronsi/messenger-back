@@ -15,7 +15,8 @@ worker has claimed yet. The wake-up needs a direct PostgreSQL connection: a pool
 
 The queue does not depend on Redis event publishing. Each worker runs four claim loops; they claim with `SKIP LOCKED`
 and a two-minute lease. One job loads its recipients and their destinations in two batch queries and sends to at
-most eight destinations at a time, so a large group or a slow provider no longer holds up other chats.
+most eight destinations at a time (64 when a job has more than 500 destinations, such as a channel post), so a large
+group or a slow provider no longer holds up other chats. The check whether a recipient hid the message runs 16 at a time.
 Transient failures retry after the lease; intents expire after fifteen minutes or eight delivery attempts. Delivery
 receipts prevent successful destinations from being resent during partial retries. A crash after provider acceptance
 and before saving a receipt can still repeat a push: delivery is at least once. Web notification tags and native

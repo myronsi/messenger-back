@@ -106,7 +106,11 @@ func (s *Service) SendSystemAs(ctx context.Context, chatID, id int64, e SystemEv
 	if err := s.d.Store.Chats().TouchActivity(ctx, chatID, m.ID, m.CreatedAt); err != nil {
 		s.d.Log.WarnContext(ctx, "chat activity", "error", err, "chat_id", chatID)
 	}
-	s.d.Notifier.MessageCreated(ctx, m, members, "")
+	if channel, _ := s.isChannel(ctx, chatID); channel {
+		s.d.Notifier.ChannelPostCreated(ctx, m, members, "")
+	} else {
+		s.d.Notifier.MessageCreated(ctx, m, members, "")
+	}
 	s.emit(ctx, events.Event{Type: events.MessageCreated, ChatID: chatID, MessageID: m.ID, At: m.CreatedAt})
 	return m, nil
 }

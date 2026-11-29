@@ -353,7 +353,9 @@ func (q *Queries) GetChatEntry(ctx context.Context, arg GetChatEntryParams) (Get
 
 const getChatWithRequestHolders = `-- name: GetChatWithRequestHolders :one
 SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts,
-       ARRAY(SELECT p.user_id FROM participants p WHERE p.chat_id = c.id AND p.is_request ORDER BY p.user_id)::bigint[] AS request_holders
+       (CASE WHEN c.type = 'direct'
+             THEN ARRAY(SELECT p.user_id FROM participants p WHERE p.chat_id = c.id AND p.is_request ORDER BY p.user_id)
+             ELSE '{}' END)::bigint[] AS request_holders
 FROM chats c
 WHERE c.id = $1
 `

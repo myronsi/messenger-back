@@ -546,7 +546,7 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	}
 	s.recordMentions(ctx, m, members, false)
 	s.notificationReady(ctx, m)
-	s.delivered(ctx, m, members, r.ClientTempID)
+	s.delivered(ctx, m, members, r.ClientTempID, chat.IsChannel())
 	s.repliedToRequest(ctx, r.ChatID, r.SenderID, holders)
 	if sticker != nil {
 		s.usedSticker(ctx, r.SenderID, sticker.ID)
@@ -607,7 +607,7 @@ func (s *Service) abandon(ctx context.Context, r SendRequest, id int64, keep boo
 
 // delivered finishes a stored new message: chat order, unread counters, delivery and the event. Failures only
 // leave derived state stale; the message itself is stored.
-func (s *Service) delivered(ctx context.Context, m scylla.Message, members []int64, clientTempID string) {
+func (s *Service) delivered(ctx context.Context, m scylla.Message, members []int64, clientTempID string, channel bool) {
 	s.d.Accepted()
 	s.count(m)
 	// The chat moves up in its members' lists; a failure only leaves the order stale until the next message.
@@ -618,10 +618,14 @@ func (s *Service) delivered(ctx context.Context, m scylla.Message, members []int
 	if m.SenderID != nil {
 		sender = *m.SenderID
 	}
-	if err := s.d.Unread.Increment(ctx, m.ChatID, m.ID, without(members, sender)...); err != nil {
-		s.d.Log.WarnContext(ctx, "unread increment", "error", err, "chat_id", m.ChatID)
+	if channel {
+		s.d.Notifier.ChannelPostCreated(ctx, m, members, clientTempID)
+	} else {
+		if err := s.d.Unread.Increment(ctx, m.ChatID, m.ID, without(members, sender)...); err != nil {
+			s.d.Log.WarnContext(ctx, "unread increment", "error", err, "chat_id", m.ChatID)
+		}
+		s.d.Notifier.MessageCreated(ctx, m, members, clientTempID)
 	}
-	s.d.Notifier.MessageCreated(ctx, m, members, clientTempID)
 	s.emit(ctx, events.Event{Type: events.MessageCreated, ChatID: m.ChatID, MessageID: m.ID, ActorID: sender, At: m.CreatedAt})
 }
 
@@ -1172,12 +1176,15 @@ func (s *Service) Read(ctx context.Context, userID, chatID, messageID int64) (in
 	unread, err := s.d.Messages.UnreadIDs(ctx, chatID, userID, after, unreadCap)
 	n := len(unread)
 	countErr := err
+	channel, _ := s.isChannel(ctx, chatID)
 	if err != nil {
 		// The marker moved but the count is unknown: the caller is told to retry (which only recounts), and the
 		// other members still learn about the read below.
 		s.d.Log.WarnContext(ctx, "unread recount", "error", err, "chat_id", chatID)
-	} else if err := s.d.Unread.Set(ctx, userID, chatID, messageID, unread); err != nil {
-		s.d.Log.WarnContext(ctx, "unread set", "error", err, "chat_id", chatID)
+	} else if !channel {
+		if err := s.d.Unread.Set(ctx, userID, chatID, messageID, unread); err != nil {
+			s.d.Log.WarnContext(ctx, "unread set", "error", err, "chat_id", chatID)
+		}
 	}
 	recipients := []int64{userID}
 	settings, err := s.d.Store.Social().Privacy(ctx, []int64{userID})

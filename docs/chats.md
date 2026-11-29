@@ -136,4 +136,8 @@ A channel is a group with `group_mode = channel`, created with `POST /groups` an
 - **Joining and leaving** write no system line, so they do not move the channel up in anyone's chat list. `group_updated` for such a change goes only to the owner, the admins and the user who joined; a change of name, avatar or roles still goes to everyone.
 - **Calls:** `POST /chats/{id}/call` answers `403` `calls_not_allowed`.
 - **Not end-to-end encrypted**, also when private.
-- **Not yet built** (later milestones of the channels plan): one render and a publish to online subscribers per post, computed unread counts and batched pushes, view counts, reaction counts without names, built-in comments, tags and search.
+- **One render per post:** a new post or system line is rendered once, with the author as a stranger sees them (no contact names, no per-viewer privacy exceptions), and the same bytes go only to subscribers who are online now. The author's own devices get their copy with `client_temp_id`. Offline subscribers catch up through history. With 10,000 subscribers and 10 % online, one post costs 54 ms and 0.9 MB in the API instead of 293 ms and 48 MB (`BenchmarkChannelPostTo10000Subscribers`, 29 Nov, on a developer PC).
+- **Unread:** a channel keeps no unread counter per subscriber. `unread_count` is counted from the message store when the chat list or the chat is read (cost grows with the unread posts, not with the subscribers), and reading writes no counter.
+- **`@all`** is plain text in a channel: no mention rows and no `@` badge. Every post already notifies every subscriber who did not mute the channel. A personal `@username` still counts as a mention.
+- **Pushes** show the channel's name and avatar, never the admin who posted.
+- **Not yet built** (later milestones of the channels plan): view counts, reaction counts without names (reactions and poll votes still go to every member with the voter's id), built-in comments, tags and search.
