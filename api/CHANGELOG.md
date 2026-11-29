@@ -2,6 +2,14 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.58
+
+- Channel post stats: `Message` gains `view_count` and `reaction_counts` (`ReactionCount`: `emoji`, `count`), both
+  `null` outside channels. In a channel `reactions` lists only the caller's own reactions, and `reaction_add` /
+  `reaction_remove` go only to the reacting user's own sessions.
+- New server event `post_stats`: merged view and reaction counts of channel posts, at most one per post every 10 s,
+  to the subscribers who are online.
+
 ## 2.1.0-alpha.57
 
 - Channels: `GroupMode` (`group`, `channel`). `CreateGroupRequest` gains `mode`; `Chat` gains `group_mode` (`null` for

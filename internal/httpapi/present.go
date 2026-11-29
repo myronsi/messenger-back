@@ -188,6 +188,15 @@ type MessageParts struct {
 	Poll          *messages.PollView
 	Contact       *users.View
 	ContactLoaded bool
+	Stats         *postgres.PostStats
+}
+
+func PresentReactionCounts(rs []postgres.ReactionCount) []ReactionCount {
+	out := make([]ReactionCount, len(rs))
+	for i, r := range rs {
+		out[i] = ReactionCount{Emoji: r.Emoji, Count: r.Count}
+	}
+	return out
 }
 
 func PresentModerationReason(r scylla.ModerationRemoval) ModerationRemovalReason {
@@ -284,6 +293,11 @@ func PresentMessage(m scylla.Message, p MessageParts) Message {
 		Id: FormatID(m.ID), ChatId: FormatID(m.ChatID), Type: MessageType(m.Type),
 		Content: m.Content, ReplyTo: formatIDPtr(m.ReplyTo), CreatedAt: utc(m.CreatedAt),
 		IsDeleted: m.Deleted, Reactions: make([]Reaction, 0, len(p.Reactions)), ReadBy: p.ReadBy,
+	}
+	if p.Stats != nil && !m.Deleted {
+		views := int(p.Stats.Views)
+		counts := PresentReactionCounts(p.Stats.Reactions)
+		out.ViewCount, out.ReactionCounts = &views, &counts
 	}
 	if !m.Deleted && len(m.Mentions) > 0 {
 		ids := make([]Id, len(m.Mentions))

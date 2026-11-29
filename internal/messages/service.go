@@ -93,6 +93,7 @@ type Store interface {
 	MessagePins() postgres.MessagePinRepository
 	Polls() postgres.PollRepository
 	Imports() postgres.ImportRepository
+	ChannelStats() postgres.ChannelStatsRepository
 }
 
 // Deps are the collaborators of the service.
@@ -1116,6 +1117,13 @@ func (s *Service) React(ctx context.Context, userID, chatID, messageID int64, em
 		return err
 	}
 	at := s.now().UTC()
+	channel, err := s.isChannel(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	if channel {
+		return s.reactInChannel(ctx, userID, chatID, messageID, emoji, add, at)
+	}
 	if add {
 		err = s.d.Messages.AddReaction(ctx, chatID, messageID, userID, emoji, at)
 	} else {
@@ -1132,6 +1140,58 @@ func (s *Service) React(ctx context.Context, userID, chatID, messageID int64, em
 	return nil
 }
 
+func (s *Service) reactInChannel(ctx context.Context, userID, chatID, messageID int64, emoji string, add bool, at time.Time) error {
+	stats := s.d.Store.ChannelStats()
+	var changed bool
+	var err error
+	if add {
+		changed, err = stats.AddReaction(ctx, chatID, messageID, userID, emoji, at)
+	} else {
+		changed, err = stats.RemoveReaction(ctx, chatID, messageID, userID, emoji)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if !changed {
+		return nil
+	}
+	s.d.Notifier.ReactionChanged(ctx, chatID, messageID, scylla.Reaction{Emoji: emoji, UserID: userID, CreatedAt: at}, add, []int64{userID})
+	s.d.Notifier.PostStatsChanged(ctx, chatID, []int64{messageID})
+	s.emit(ctx, events.Event{Type: events.ReactionChanged, ChatID: chatID, MessageID: messageID, ActorID: userID, At: at})
+	s.recordChange(ctx, postgres.SyncChange{ChatID: chatID, UserID: userID, Kind: postgres.SyncReactions, MessageID: messageID})
+	return nil
+}
+
+const maxViewsPerRead = 200
+
+func (s *Service) countViews(ctx context.Context, userID, chatID, messageID int64, read scylla.Message, before *int64) {
+	var ids []int64
+	if before == nil {
+		if read.SenderID == nil || *read.SenderID != userID {
+			ids = []int64{messageID}
+		}
+	} else {
+		unread, err := s.d.Messages.UnreadIDs(ctx, chatID, userID, *before, maxViewsPerRead)
+		if err != nil {
+			s.d.Log.WarnContext(ctx, "channel views", "error", err, "chat_id", chatID)
+			return
+		}
+		for _, id := range unread {
+			if id <= messageID {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	if err := s.d.Store.ChannelStats().AddViews(context.WithoutCancel(ctx), chatID, ids); err != nil {
+		s.d.Log.WarnContext(ctx, "channel views", "error", err, "chat_id", chatID)
+		return
+	}
+	s.d.Notifier.PostStatsChanged(ctx, chatID, ids)
+}
+
 // Read marks the chat as read up to and including the message and returns how many messages are still
 // unread (at most 999). Read positions only move forward. The reader's other devices always learn about it;
 // the other members only when read receipts are on.
@@ -1139,8 +1199,24 @@ func (s *Service) Read(ctx context.Context, userID, chatID, messageID int64) (in
 	if err := s.requireMember(ctx, chatID, userID); err != nil {
 		return 0, err
 	}
-	if _, err := s.message(ctx, chatID, messageID); err != nil {
+	read, err := s.message(ctx, chatID, messageID)
+	if err != nil {
 		return 0, err
+	}
+	channel, err := s.isChannel(ctx, chatID)
+	if err != nil {
+		return 0, err
+	}
+	var before *int64
+	if channel {
+		p, err := s.d.Store.Chats().Participant(ctx, chatID, userID)
+		if errors.Is(err, postgres.ErrNotFound) {
+			return 0, ErrNotFound
+		}
+		if err != nil {
+			return 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		before = p.LastReadMessageID
 	}
 	advanced, err := s.d.Store.Chats().MarkRead(ctx, chatID, userID, messageID)
 	if errors.Is(err, postgres.ErrNotFound) {
@@ -1176,7 +1252,9 @@ func (s *Service) Read(ctx context.Context, userID, chatID, messageID int64) (in
 	unread, err := s.d.Messages.UnreadIDs(ctx, chatID, userID, after, unreadCap)
 	n := len(unread)
 	countErr := err
-	channel, _ := s.isChannel(ctx, chatID)
+	if channel {
+		s.countViews(ctx, userID, chatID, messageID, read, before)
+	}
 	if err != nil {
 		// The marker moved but the count is unknown: the caller is told to retry (which only recounts), and the
 		// other members still learn about the read below.

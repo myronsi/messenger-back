@@ -92,6 +92,7 @@ func (s *Service) History(ctx context.Context, userID int64, q scylla.PageQuery)
 // Decorations is what rendering a page of messages for one viewer needs beyond the messages.
 type Decorations struct {
 	Reactions map[int64][]scylla.Reaction
+	Stats     map[int64]postgres.PostStats
 	// Readers are the other members who share read receipts, with how far they read.
 	Readers []postgres.ReadMarker
 	Replies map[int64]scylla.Message
@@ -107,6 +108,13 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 		}
 	}
 	d := Decorations{Replies: s.replyOrigins(ctx, userID, chatID, msgs)}
+	channel, err := s.isChannel(ctx, chatID)
+	if err != nil {
+		return Decorations{}, err
+	}
+	if channel {
+		return s.decorateChannel(ctx, userID, chatID, idList, d)
+	}
 	if len(idList) > 0 {
 		r, err := s.d.Messages.Reactions(ctx, chatID, idList)
 		if err != nil {
@@ -115,13 +123,6 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 		d.Reactions = r
 	}
 	if len(msgs) == 0 {
-		return d, nil
-	}
-	channel, err := s.isChannel(ctx, chatID)
-	if err != nil {
-		return Decorations{}, err
-	}
-	if channel {
 		return d, nil
 	}
 	oldest := msgs[0].ID
@@ -154,6 +155,24 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 	for _, m := range reached {
 		if settings[m.UserID].ReadReceiptsEnabled && !blocks[[2]int64{m.UserID, userID}] {
 			d.Readers = append(d.Readers, m)
+		}
+	}
+	return d, nil
+}
+
+func (s *Service) decorateChannel(ctx context.Context, userID, chatID int64, ids []int64, d Decorations) (Decorations, error) {
+	stats := s.d.Store.ChannelStats()
+	own, err := stats.OwnReactions(ctx, chatID, userID, ids)
+	if err != nil {
+		return Decorations{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if d.Stats, err = stats.Stats(ctx, chatID, ids); err != nil {
+		return Decorations{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	d.Reactions = make(map[int64][]scylla.Reaction, len(own))
+	for id, rs := range own {
+		for _, r := range rs {
+			d.Reactions[id] = append(d.Reactions[id], scylla.Reaction{Emoji: r.Emoji, UserID: userID, CreatedAt: r.CreatedAt})
 		}
 	}
 	return d, nil

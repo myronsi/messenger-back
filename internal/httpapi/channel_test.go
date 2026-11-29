@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/google/uuid"
@@ -226,5 +227,79 @@ func TestChannelUnreadIsCountedOnRead(t *testing.T) {
 	}
 	if c := entry(); c["unread_count"] != float64(4) || c["unread_mentions_count"] != float64(1) {
 		t.Fatalf("a personal mention still counts: %v", c)
+	}
+}
+
+func TestChannelPostStatsCountViewsAndReactionsWithoutNames(t *testing.T) {
+	e := newChatEnv(t)
+	owner, bob, carol := e.register(t, "owner"), e.register(t, "bob"), e.register(t, "carol")
+	cid := e.channel(t, owner, "News", bob, carol)
+	p1 := e.send(t, owner, cid, "o-1", "first").json()["id"].(string)
+	p2 := e.send(t, owner, cid, "o-2", "second").json()["id"].(string)
+	read := func(s session, id string) {
+		t.Helper()
+		if r := e.do(t, request{method: http.MethodPost, path: "/chats/" + cid + "/read", token: s.access, body: map[string]any{"message_id": id}}); r.Code != http.StatusOK {
+			t.Fatalf("read: %d %s", r.Code, r.Body)
+		}
+	}
+	read(bob, p2)
+	read(carol, p1)
+	read(carol, p2)
+	read(carol, p2)
+	read(owner, p2)
+
+	num := func(s string) int64 {
+		t.Helper()
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	react := func(s session, id, emoji string, add bool) {
+		t.Helper()
+		if err := e.msgs.React(t.Context(), num(e.uid(t, s)), num(cid), num(id), emoji, add); err != nil {
+			t.Fatalf("react %s: %v", emoji, err)
+		}
+	}
+	react(bob, p2, "👍", true)
+	react(bob, p2, "👍", true)
+	react(carol, p2, "👍", true)
+	react(carol, p2, "🔥", true)
+	react(carol, p2, "😂", true)
+	react(carol, p2, "😂", false)
+
+	byID := func(s session) map[string]map[string]any {
+		t.Helper()
+		all, _ := e.history(t, s, cid, "")
+		out := map[string]map[string]any{}
+		for _, m := range all {
+			out[m["id"].(string)] = m
+		}
+		return out
+	}
+	seen := byID(bob)
+	if seen[p1]["view_count"] != float64(1) || seen[p2]["view_count"] != float64(2) {
+		t.Fatalf("views: p1=%v p2=%v", seen[p1]["view_count"], seen[p2]["view_count"])
+	}
+	counts := seen[p2]["reaction_counts"].([]any)
+	if len(counts) != 2 || counts[0].(map[string]any)["emoji"] != "👍" || counts[0].(map[string]any)["count"] != float64(2) || counts[1].(map[string]any)["count"] != float64(1) {
+		t.Fatalf("reaction counts: %v", counts)
+	}
+	mine := seen[p2]["reactions"].([]any)
+	if len(mine) != 1 || mine[0].(map[string]any)["user_id"] != e.uid(t, bob) {
+		t.Fatalf("a subscriber sees others' reactions: %v", mine)
+	}
+	if got := byID(owner)[p2]["reactions"].([]any); len(got) != 0 {
+		t.Fatalf("the owner sees who reacted: %v", got)
+	}
+
+	gid := e.group(t, owner, "Team", bob)
+	gm := e.send(t, owner, gid, "g-1", "hello").json()["id"].(string)
+	all, _ := e.history(t, bob, gid, "")
+	for _, m := range all {
+		if m["id"] == gm && (m["view_count"] != nil || m["reaction_counts"] != nil) {
+			t.Fatalf("group message carries channel stats: %v", m)
+		}
 	}
 }

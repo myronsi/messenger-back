@@ -67,7 +67,9 @@ A chat the user is not in looks like a chat that does not exist (`not_found`).
 `Fanout` renders every event per recipient (the sender as each member may see them, the sender's own copy with
 `client_temp_id`) and publishes all of them in one pipeline. A new post in a channel is the exception
 (`ChannelPostCreated`): it is rendered once as a stranger sees the author, and the same frame is published only to
-the members that presence reports online (checked 1,000 at a time; when presence cannot answer, to all of them). What travels on `user:{id}` is a small frame around the
+the members that presence reports online (checked 1,000 at a time; when presence cannot answer, to all of them).
+View and reaction changes of channel posts are collected per post and flushed every 10 s as one `post_stats` frame
+per channel to its online members (`RunPostStats`). Each API instance flushes its own changes. What travels on `user:{id}` is a small frame around the
 client event, so the receiving gateway can apply these rules before forwarding:
 
 - **Removed from a chat:** (sent by the chat and group endpoints, #53) the removal (`chat_deleted`) marks the chat

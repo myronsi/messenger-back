@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -58,6 +59,7 @@ type Store interface {
 	Users() postgres.UserRepository
 	Polls() postgres.PollRepository
 	Chats() postgres.ChatRepository
+	ChannelStats() postgres.ChannelStatsRepository
 }
 
 // Fanout renders events for every recipient and publishes them. It implements messages.Notifier and is
@@ -74,6 +76,12 @@ type Fanout struct {
 	basePath string
 	log      *slog.Logger
 	metrics  FanoutMetrics
+	stats    statsQueue
+}
+
+type statsQueue struct {
+	mu    sync.Mutex
+	dirty map[int64]map[int64]bool
 }
 
 var _ messages.Notifier = (*Fanout)(nil)
@@ -349,6 +357,7 @@ func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recip
 	if !ok {
 		return
 	}
+	withNewPostStats(&shared, m)
 	raw, err := f.encode("message", m.ChatID, map[string]any{"message": shared}, "")
 	if err != nil {
 		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "message")
@@ -361,9 +370,132 @@ func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recip
 		}
 	}
 	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: m.ChatID, Event: raw}, others)
-	if sender != stranger && slices.Contains(recipients, sender) {
-		f.messageEvent(ctx, "message", m, []int64{sender}, nil, clientTempID)
+	if sender == stranger || !slices.Contains(recipients, sender) {
+		return
 	}
+	own, ok := f.renderMessage(ctx, m, []int64{sender}, nil, clientTempID)[sender]
+	if !ok {
+		return
+	}
+	withNewPostStats(&own, m)
+	ownRaw, err := f.encode("message", m.ChatID, map[string]any{"message": own}, clientTempID)
+	if err != nil {
+		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "message")
+		return
+	}
+	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: m.ChatID, Event: ownRaw}, []int64{sender})
+}
+
+func withNewPostStats(msg *httpapi.Message, m scylla.Message) {
+	if m.Type == scylla.TypeSystem || m.Deleted {
+		return
+	}
+	views, counts := 0, []httpapi.ReactionCount{}
+	msg.ViewCount, msg.ReactionCounts = &views, &counts
+}
+
+func (f *Fanout) channelEdit(ctx context.Context, m scylla.Message, recipients []int64) {
+	shared, ok := f.renderMessage(ctx, m, []int64{stranger}, nil, "")[stranger]
+	if !ok {
+		return
+	}
+	if !m.Deleted {
+		stats, err := f.store.ChannelStats().Stats(ctx, m.ChatID, []int64{m.ID})
+		if err != nil {
+			f.log.WarnContext(ctx, "post stats", "error", err)
+		} else if st, ok := stats[m.ID]; ok {
+			views, counts := int(st.Views), httpapi.PresentReactionCounts(st.Reactions)
+			shared.ViewCount, shared.ReactionCounts = &views, &counts
+		}
+	}
+	raw, err := f.encode("edit", m.ChatID, map[string]any{"message": shared}, "")
+	if err != nil {
+		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "edit")
+		return
+	}
+	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: m.ChatID, Event: raw}, f.onlineAmong(ctx, recipients))
+}
+
+const PostStatsEvery = 10 * time.Second
+
+func (f *Fanout) PostStatsChanged(_ context.Context, chatID int64, messageIDs []int64) {
+	if len(messageIDs) == 0 {
+		return
+	}
+	f.stats.mu.Lock()
+	defer f.stats.mu.Unlock()
+	if f.stats.dirty == nil {
+		f.stats.dirty = map[int64]map[int64]bool{}
+	}
+	ids := f.stats.dirty[chatID]
+	if ids == nil {
+		ids = map[int64]bool{}
+		f.stats.dirty[chatID] = ids
+	}
+	for _, id := range messageIDs {
+		ids[id] = true
+	}
+}
+
+func (f *Fanout) RunPostStats(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			f.FlushPostStats(ctx)
+		}
+	}
+}
+
+func (f *Fanout) FlushPostStats(ctx context.Context) {
+	f.stats.mu.Lock()
+	dirty := f.stats.dirty
+	f.stats.dirty = nil
+	f.stats.mu.Unlock()
+	for chatID, set := range dirty {
+		ids := make([]int64, 0, len(set))
+		for id := range set {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		f.publishStats(ctx, chatID, ids)
+	}
+}
+
+type postStatsItem struct {
+	MessageID      string                  `json:"message_id"`
+	ViewCount      int                     `json:"view_count"`
+	ReactionCounts []httpapi.ReactionCount `json:"reaction_counts"`
+}
+
+func (f *Fanout) publishStats(ctx context.Context, chatID int64, ids []int64) {
+	if f.members == nil {
+		return
+	}
+	stats, err := f.store.ChannelStats().Stats(ctx, chatID, ids)
+	if err != nil {
+		f.log.WarnContext(ctx, "post stats", "error", err, "chat_id", chatID)
+		return
+	}
+	members, err := f.members(ctx, chatID)
+	if err != nil {
+		f.log.WarnContext(ctx, "post stats members", "error", err, "chat_id", chatID)
+		return
+	}
+	items := make([]postStatsItem, 0, len(ids))
+	for _, id := range ids {
+		st := stats[id]
+		items = append(items, postStatsItem{MessageID: idString(id), ViewCount: int(st.Views), ReactionCounts: httpapi.PresentReactionCounts(st.Reactions)})
+	}
+	raw, err := f.encode("post_stats", chatID, map[string]any{"items": items}, "")
+	if err != nil {
+		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "post_stats")
+		return
+	}
+	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: chatID, Event: raw}, f.onlineAmong(ctx, members))
 }
 
 func (f *Fanout) publishSame(ctx context.Context, fr frame, recipients []int64) {
@@ -390,6 +522,10 @@ func (f *Fanout) publishSame(ctx context.Context, fr frame, recipients []int64) 
 
 // MessageEdited implements messages.Notifier.
 func (f *Fanout) MessageEdited(ctx context.Context, m scylla.Message, recipients []int64) {
+	if chat, err := f.store.Chats().Get(ctx, m.ChatID); err == nil && chat.IsChannel() {
+		f.channelEdit(ctx, m, recipients)
+		return
+	}
 	var reactions []scylla.Reaction
 	if f.reacts != nil {
 		if rx, err := f.reacts(ctx, m.ChatID, []int64{m.ID}); err == nil {

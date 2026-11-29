@@ -3374,7 +3374,14 @@ type Message struct {
 	ModerationReason *ModerationRemovalReason `json:"moderation_reason,omitempty"`
 
 	// Poll The poll of a `poll` message as the requesting user sees it; absent for other types, when deleted and in chat-list previews.
-	Poll      *Poll         `json:"poll,omitempty"`
+	Poll *Poll `json:"poll,omitempty"`
+
+	// ReactionCounts Channels only (`null` elsewhere): how many subscribers reacted with each emoji, most first. Nobody sees
+	// who reacted. `post_stats` events update it.
+	ReactionCounts *[]ReactionCount `json:"reaction_counts,omitempty"`
+
+	// Reactions One item per user and emoji. In a channel only the caller's own reactions; `reaction_counts` has the
+	// totals.
 	Reactions []Reaction    `json:"reactions"`
 	ReadBy    []ReadReceipt `json:"read_by"`
 
@@ -3410,6 +3417,10 @@ type Message struct {
 	// `Message.location`. For older clients their `content` holds a short plain-text summary: `📊 <question>`,
 	// `👤 @<username>`, or `📍 <place name> <OpenStreetMap link>`.
 	Type MessageType `json:"type"`
+
+	// ViewCount Channels only (`null` elsewhere): how many subscribers have read up to this post at least once; the
+	// author's own reads do not count. `post_stats` events update it.
+	ViewCount *int `json:"view_count,omitempty"`
 }
 
 // MessageImport Set on messages that came from an import.
@@ -4096,6 +4107,12 @@ type Reaction struct {
 	//
 	// Examples: 7217400317439950848
 	UserId Id `json:"user_id"`
+}
+
+// ReactionCount defines model for ReactionCount.
+type ReactionCount struct {
+	Count int    `json:"count"`
+	Emoji string `json:"emoji"`
 }
 
 // ReadReceipt defines model for ReadReceipt.

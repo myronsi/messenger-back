@@ -1,0 +1,23 @@
+{
+  "type": "post_stats",
+  "event_id": "7217400317439950021",
+  "chat_id": "42",
+  "data": {
+    "items": [
+      {
+        "message_id": "7217400317439950002",
+        "view_count": 1284,
+        "reaction_counts": [
+          {
+            "emoji": "👍",
+            "count": 57
+          },
+          {
+            "emoji": "🔥",
+            "count": 12
+          }
+        ]
+      }
+    ]
+  }
+}

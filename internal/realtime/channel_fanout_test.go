@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/myronsi/messenger-back/internal/ids"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
@@ -63,5 +64,86 @@ func TestChannelPostIsRenderedOnceForOnlineSubscribers(t *testing.T) {
 	var fr frame
 	if err := json.Unmarshal([]byte(bus.sent[bob]), &fr); err != nil || fr.Kind != kindEvent || fr.ChatID != channel.ID {
 		t.Fatalf("frame: %+v %v", fr, err)
+	}
+}
+
+func TestPostStatsAreMergedAndSentToOnlineSubscribers(t *testing.T) {
+	pg := testenv.Postgres(t)
+	ctx := context.Background()
+	user := func(name string) int64 {
+		u, err := pg.Users().Register(ctx, name, name, "hash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.ID
+	}
+	owner, bob, carol := user("owner"), user("bob"), user("carol")
+	channel, err := pg.Chats().CreateGroup(ctx, postgres.NewGroup{OwnerID: owner, Name: "News", Mode: postgres.ModeChannel, MemberIDs: []int64{bob, carol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := pg.ChannelStats()
+	if err := stats.AddViews(ctx, channel.ID, []int64{40, 41}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stats.AddViews(ctx, channel.ID, []int64{40}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stats.AddReaction(ctx, channel.ID, 40, bob, "👍", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	bus := &capturedBus{sent: map[int64]string{}}
+	gen, _ := ids.NewGenerator(1)
+	members := func(context.Context, int64) ([]int64, error) { return []int64{owner, bob, carol}, nil }
+	online := func(_ context.Context, userIDs ...int64) (map[int64]bool, error) {
+		out := map[int64]bool{}
+		for _, uid := range userIDs {
+			out[uid] = uid != carol
+		}
+		return out, nil
+	}
+	f := NewFanout(FanoutDeps{Bus: bus, Directory: users.NewDirectory(pg, nil, "/api/v2"), Store: pg, IDs: gen, BasePath: "/api/v2", Online: online, Members: members})
+	f.PostStatsChanged(ctx, channel.ID, []int64{40})
+	f.PostStatsChanged(ctx, channel.ID, []int64{40, 41})
+	f.FlushPostStats(ctx)
+
+	if _, ok := bus.sent[carol]; ok {
+		t.Fatal("an offline subscriber got post_stats")
+	}
+	var fr frame
+	if err := json.Unmarshal([]byte(bus.sent[bob]), &fr); err != nil {
+		t.Fatal(err)
+	}
+	var ev struct {
+		Type string `json:"type"`
+		Data struct {
+			Items []struct {
+				MessageID      string `json:"message_id"`
+				ViewCount      int    `json:"view_count"`
+				ReactionCounts []struct {
+					Emoji string `json:"emoji"`
+					Count int    `json:"count"`
+				} `json:"reaction_counts"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(fr.Event, &ev); err != nil || ev.Type != "post_stats" || len(ev.Data.Items) != 2 {
+		t.Fatalf("event: %s %v", fr.Event, err)
+	}
+	first := ev.Data.Items[0]
+	if first.MessageID != "40" || first.ViewCount != 2 || len(first.ReactionCounts) != 1 || first.ReactionCounts[0].Count != 1 {
+		t.Fatalf("first item: %+v", first)
+	}
+	if bus.sent[owner] != bus.sent[bob] {
+		t.Fatal("subscribers got different post_stats")
+	}
+	if strings.Contains(string(fr.Event), "user_id") {
+		t.Fatalf("post_stats names who reacted: %s", fr.Event)
+	}
+	bus.sent = map[int64]string{}
+	f.FlushPostStats(ctx)
+	if len(bus.sent) != 0 {
+		t.Fatalf("a flush without changes published: %v", bus.sent)
 	}
 }

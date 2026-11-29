@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ServerPostStatsEvent",
+  "description": "View and reaction counts of channel posts changed. Merged: at most one update per post every 10 s, sent to the subscribers who are online. Replace Message.view_count and Message.reaction_counts of the posts listed.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "post_stats"
+    },
+    "event_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "chat_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "data": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "message_id": {
+                "$ref": "../../openapi.yaml#/components/schemas/Id"
+              },
+              "view_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reaction_counts": {
+                "type": "array",
+                "items": {
+                  "$ref": "../../openapi.yaml#/components/schemas/ReactionCount"
+                }
+              }
+            },
+            "required": [
+              "message_id",
+              "view_count",
+              "reaction_counts"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "event_id",
+    "chat_id",
+    "data"
+  ]
+}
