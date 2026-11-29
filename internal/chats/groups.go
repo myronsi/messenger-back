@@ -36,11 +36,12 @@ type Member struct {
 
 // GroupView is a group as one member sees it.
 type GroupView struct {
-	Chat       postgres.Chat
-	OwnerID    int64
-	MyRole     postgres.Role
-	Members    []Member
-	Background *users.Background
+	Chat        postgres.Chat
+	OwnerID     int64
+	MyRole      postgres.Role
+	Members     []Member
+	MemberCount int
+	Background  *users.Background
 }
 
 // GroupNotifier delivers group changes (realtime.Fanout).
@@ -53,6 +54,8 @@ type GroupNotifier interface {
 
 func groupError(err error) error {
 	switch {
+	case errors.Is(err, postgres.ErrGroupFull):
+		return groupFull()
 	case errors.Is(err, postgres.ErrForbidden), errors.Is(err, postgres.ErrNotOwner):
 		return ErrForbidden
 	case errors.Is(err, postgres.ErrOwnerMustTransfer):
@@ -63,6 +66,14 @@ func groupError(err error) error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return notFoundOr(err)
+}
+
+func groupFull() error {
+	return fmt.Errorf("%w: a group has at most %d members", ErrLimit, postgres.MaxGroupMembers)
+}
+
+func isManager(r postgres.Role) bool {
+	return r == postgres.RoleOwner || r == postgres.RoleAdmin
 }
 
 func cleanName(name string) (string, error) {
@@ -164,13 +175,16 @@ func (s *Service) groupViews(ctx context.Context, chatID int64, viewers []int64,
 		}
 	}
 	background := media.BackgroundOf(chat.Background)
+	if chat.IsChannel() {
+		withMembers = false
+	}
 	out := make(map[int64]GroupView, len(viewers))
 	for _, v := range viewers {
 		role, member := roles[v]
 		if !member {
 			continue
 		}
-		g := GroupView{Chat: chat, OwnerID: owner, MyRole: role, Members: []Member{}, Background: background}
+		g := GroupView{Chat: chat, OwnerID: owner, MyRole: role, Members: []Member{}, MemberCount: len(ps), Background: background}
 		if withMembers {
 			people, err := s.d.Directory.ForViewer(ctx, v, ids)
 			if err != nil {
@@ -204,13 +218,22 @@ type groupQueue struct {
 }
 
 type pendingGroup struct {
-	dirty bool
-	added map[int64]bool
+	dirty    bool
+	everyone bool
+	added    map[int64]bool
 }
 
 // changed tells the group's members about a change, in the background. added get group_created (if they are
 // still members by then) instead of group_updated.
 func (s *Service) changed(ctx context.Context, chatID int64, added ...int64) {
+	s.queueGroup(ctx, chatID, true, added)
+}
+
+func (s *Service) membersChanged(ctx context.Context, chatID int64, added ...int64) {
+	s.queueGroup(ctx, chatID, false, added)
+}
+
+func (s *Service) queueGroup(ctx context.Context, chatID int64, everyone bool, added []int64) {
 	n, ok := s.d.Notifier.(GroupNotifier)
 	if !ok {
 		return
@@ -226,6 +249,7 @@ func (s *Service) changed(ctx context.Context, chatID int64, added ...int64) {
 		p.added[uid] = true
 	}
 	p.dirty = true
+	p.everyone = p.everyone || everyone
 	q.mu.Unlock()
 	if running {
 		return // the run in progress goes once more
@@ -239,18 +263,18 @@ func (s *Service) changed(ctx context.Context, chatID int64, added ...int64) {
 				q.mu.Unlock()
 				return
 			}
-			fresh := p.added
-			p.added, p.dirty = map[int64]bool{}, false
+			fresh, everyone := p.added, p.everyone
+			p.added, p.dirty, p.everyone = map[int64]bool{}, false, false
 			q.mu.Unlock()
 
 			q.slots <- struct{}{}
-			s.publishGroup(ctx, n, chatID, fresh)
+			s.publishGroup(ctx, n, chatID, fresh, everyone)
 			<-q.slots
 		}
 	}()
 }
 
-func (s *Service) publishGroup(ctx context.Context, n GroupNotifier, chatID int64, added map[int64]bool) {
+func (s *Service) publishGroup(ctx context.Context, n GroupNotifier, chatID int64, added map[int64]bool, everyone bool) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	ps, err := s.d.Store.Chats().Participants(ctx, chatID)
@@ -261,9 +285,20 @@ func (s *Service) publishGroup(ctx context.Context, n GroupNotifier, chatID int6
 		s.d.Log.WarnContext(ctx, "group members for an event", "error", err)
 		return
 	}
-	ids := make([]int64, len(ps))
-	for i, p := range ps {
-		ids[i] = p.UserID
+	narrow := false
+	if !everyone {
+		chat, err := s.d.Store.Chats().Get(ctx, chatID)
+		if err != nil {
+			s.d.Log.WarnContext(ctx, "group for an event", "error", err)
+			return
+		}
+		narrow = chat.IsChannel()
+	}
+	ids := make([]int64, 0, len(ps))
+	for _, p := range ps {
+		if !narrow || isManager(p.Role) || added[p.UserID] {
+			ids = append(ids, p.UserID)
+		}
 	}
 	views, err := s.groupViews(ctx, chatID, ids, len(ps) <= eventMembers)
 	if err != nil {
@@ -346,6 +381,14 @@ func (s *Service) ListGroups(ctx context.Context, userID int64, after string, li
 // CreateGroup creates a group with the creator as owner. Members who approve invitations first get an
 // invitation instead; anyone who does not allow invitations from the creator makes the whole request fail.
 func (s *Service) CreateGroup(ctx context.Context, owner int64, name string, description *string, memberIDs []int64) (GroupView, error) {
+	return s.createGroup(ctx, owner, postgres.ModeGroup, name, description, memberIDs)
+}
+
+func (s *Service) CreateChannel(ctx context.Context, owner int64, name string, description *string, memberIDs []int64) (GroupView, error) {
+	return s.createGroup(ctx, owner, postgres.ModeChannel, name, description, memberIDs)
+}
+
+func (s *Service) createGroup(ctx context.Context, owner int64, mode postgres.GroupMode, name string, description *string, memberIDs []int64) (GroupView, error) {
 	n, err := cleanName(name)
 	if err != nil {
 		return GroupView{}, err
@@ -397,7 +440,7 @@ func (s *Service) CreateGroup(ctx context.Context, owner int64, name string, des
 	if desc != nil {
 		d = *desc
 	}
-	chat, err := s.d.Store.Chats().CreateGroup(ctx, postgres.NewGroup{OwnerID: owner, Name: n, Description: d, MemberIDs: direct})
+	chat, err := s.d.Store.Chats().CreateGroup(ctx, postgres.NewGroup{OwnerID: owner, Name: n, Description: d, Mode: mode, MemberIDs: direct})
 	if err != nil {
 		return GroupView{}, unavailable(err)
 	}
@@ -410,7 +453,21 @@ func (s *Service) CreateGroup(ctx context.Context, owner int64, name string, des
 	return s.group(ctx, owner, chat.ID)
 }
 
+var silentInChannels = map[string]bool{
+	messages.SystemGroupCreated:  true,
+	messages.SystemMemberAdded:   true,
+	messages.SystemMemberRemoved: true,
+	messages.SystemMemberLeft:    true,
+	messages.SystemMemberJoined:  true,
+}
+
 func (s *Service) logMembers(ctx context.Context, chatID int64, kind string, actor int64, targets ...int64) {
+	if silentInChannels[kind] {
+		chat, err := s.d.Store.Chats().Get(ctx, chatID)
+		if err != nil || chat.IsChannel() {
+			return
+		}
+	}
 	found, err := s.d.Store.Users().GetMany(ctx, append([]int64{actor}, targets...))
 	if err != nil {
 		s.d.Log.WarnContext(ctx, "member log names", "error", err, "chat_id", chatID)
@@ -640,7 +697,7 @@ func (s *Service) AddMember(ctx context.Context, userID, chatID, target int64) (
 			return GroupView{}, groupError(err)
 		}
 		_ = s.membership(ctx, chatID, userID, []int64{target}, nil)
-		s.changed(ctx, chatID, target)
+		s.membersChanged(ctx, chatID, target)
 		s.logMembers(ctx, chatID, messages.SystemMemberAdded, userID, target)
 	default:
 		return GroupView{}, ErrForbidden
@@ -679,7 +736,7 @@ func (s *Service) RemoveMember(ctx context.Context, userID, chatID, target int64
 	}
 	s.forgetMemberPins(ctx, target, chatID)
 	err := s.membership(ctx, chatID, userID, nil, []int64{target})
-	s.changed(ctx, chatID)
+	s.membersChanged(ctx, chatID)
 	s.logMembers(ctx, chatID, messages.SystemMemberRemoved, userID, target)
 	return err
 }
@@ -695,7 +752,7 @@ func (s *Service) Leave(ctx context.Context, userID, chatID int64) error {
 	}
 	s.forgetMemberPins(ctx, userID, chatID)
 	err := s.membership(ctx, chatID, userID, nil, []int64{userID})
-	s.changed(ctx, chatID)
+	s.membersChanged(ctx, chatID)
 	s.logMembers(ctx, chatID, messages.SystemMemberLeft, userID)
 	return err
 }
@@ -750,6 +807,9 @@ func (s *Service) TransferOwnership(ctx context.Context, userID, chatID, target 
 // group already).
 func (s *Service) approveInvite(ctx context.Context, userID, requestID int64) (View, error) {
 	req, joined, err := s.d.Store.Approvals().ApproveInvite(ctx, requestID, userID)
+	if errors.Is(err, postgres.ErrGroupFull) {
+		return View{}, groupFull()
+	}
 	if errors.Is(err, postgres.ErrForbidden) {
 		return View{}, fmt.Errorf("%w: whoever invited you can no longer add members", ErrConflict)
 	}
@@ -758,7 +818,7 @@ func (s *Service) approveInvite(ctx context.Context, userID, requestID int64) (V
 	}
 	if joined {
 		_ = s.membership(ctx, *req.ChatID, req.RequesterID, []int64{userID}, nil)
-		s.changed(ctx, *req.ChatID, userID)
+		s.membersChanged(ctx, *req.ChatID, userID)
 		s.logMembers(ctx, *req.ChatID, messages.SystemMemberJoined, userID)
 	}
 	return s.Get(ctx, userID, *req.ChatID)
@@ -773,7 +833,7 @@ type RoleEntry struct {
 }
 
 func (s *Service) RoleLog(ctx context.Context, userID, chatID int64) ([]RoleEntry, error) {
-	if err := s.requireGroupMember(ctx, userID, chatID); err != nil {
+	if err := s.requireChannelManager(ctx, userID, chatID); err != nil {
 		return nil, err
 	}
 	evs, err := s.d.Store.Chats().RoleEvents(ctx, chatID, roleLogLimit)
@@ -801,6 +861,26 @@ func (s *Service) RoleLog(ctx context.Context, userID, chatID int64) ([]RoleEntr
 	}
 	return out, nil
 }
+
+func (s *Service) requireChannelManager(ctx context.Context, userID, chatID int64) error {
+	p, err := s.d.Store.Chats().Participant(ctx, chatID, userID)
+	if err != nil {
+		return notFoundOr(err)
+	}
+	if isManager(p.Role) {
+		return nil
+	}
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if err != nil {
+		return notFoundOr(err)
+	}
+	if chat.IsChannel() {
+		return errSubscribersHidden
+	}
+	return nil
+}
+
+var errSubscribersHidden = fmt.Errorf("%w: only the owner and admins see the subscribers of a channel", ErrForbidden)
 
 // requireGroupMember fails with ErrNotFound unless the user is in the group.
 func (s *Service) requireGroupMember(ctx context.Context, userID, chatID int64) error {

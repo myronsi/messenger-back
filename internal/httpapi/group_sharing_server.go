@@ -45,7 +45,7 @@ func avatarRev(c postgres.Chat) string {
 
 func PresentPublicGroup(card chats.GroupCard, basePath, inviteToken string) PublicGroup {
 	c := card.Chat
-	out := PublicGroup{MemberCount: card.MemberCount, PublicName: c.PublicName}
+	out := PublicGroup{MemberCount: card.MemberCount, PublicName: c.PublicName, GroupMode: presentGroupMode(c)}
 	if c.Name != nil {
 		out.Name = *c.Name
 	}

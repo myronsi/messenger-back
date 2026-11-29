@@ -299,6 +299,9 @@ func (s *Service) Start(ctx context.Context, userID, chatID int64, requestID uui
 	if err != nil {
 		return postgres.Call{}, false, unavailable(err)
 	}
+	if chat.IsChannel() {
+		return postgres.Call{}, false, ErrNotAllowed
+	}
 	if err := s.allowCall(ctx, userID, chat); err != nil {
 		return postgres.Call{}, false, err
 	}

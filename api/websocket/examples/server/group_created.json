@@ -33,7 +33,9 @@
         }
       ],
       "created_at": "2026-10-04T12:00:00Z",
-      "public_name": null
+      "public_name": null,
+      "group_mode": "group",
+      "member_count": 1
     }
   }
 }

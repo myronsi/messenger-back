@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.56
+  version: 2.1.0-alpha.57
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -3365,6 +3365,7 @@ paths:
       description: |
         Owner first, then admins, moderators and members, each by display name. `q` keeps members whose username starts
         with it or whose display name contains it (case-insensitive). `total` counts every member that matches.
+        In a channel only the owner and admins may list the subscribers (`403` for everyone else).
       parameters:
         - name: q
           in: query
@@ -3381,11 +3382,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GroupMemberPage" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [groups]
       operationId: addGroupParticipant
       summary: Add a participant
+      description: "`409` `limit_reached` when the group already has 10,000 members; `409` `conflict` when the user is a member already."
       requestBody:
         required: true
         content:
@@ -3541,7 +3544,7 @@ paths:
       tags: [groups]
       operationId: getGroupRoleLog
       summary: Role changes of the group's members
-      description: Who made whom an admin or a member, or transferred ownership, and when. Members only.
+      description: Who made whom an admin or a member, or transferred ownership, and when. Members only; in a channel only the owner and admins (`403`).
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -3551,6 +3554,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GroupRoleLog" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /groups/{chat_id}/invite-links:
     parameters:
@@ -3770,10 +3774,10 @@ paths:
       operationId: joinByInvite
       summary: Join a group through an invite link
       description: |
-        Joins directly and posts a `member_joined` system message. A member gets the chat back without a change.
-        `404` for an unknown, revoked, expired or used-up link; `403` `forbidden` when banned from the group; `403`
-        `account_restricted` (`join_by_link`) at `restricted` or above. At most 20 joins by link or public name per
-        hour (`429`).
+        Joins directly and posts a `member_joined` system message (not in a channel). A member gets the chat back
+        without a change. `404` for an unknown, revoked, expired or used-up link; `403` `forbidden` when banned from
+        the group; `403` `account_restricted` (`join_by_link`) at `restricted` or above; `409` `limit_reached` when
+        the group already has 10,000 members. At most 20 joins by link or public name per hour (`429`).
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -3785,6 +3789,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /public-groups:
     parameters:
@@ -3853,6 +3858,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /public-names/{public_name}/availability:
     parameters:
@@ -9327,6 +9333,13 @@ components:
     ChatType:
       type: string
       enum: [direct, group]
+    GroupMode:
+      type: string
+      description: |
+        `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
+        each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
+        line. A channel is not end-to-end encrypted. Unknown values must be treated like `group`.
+      enum: [group, channel]
     GroupRole:
       type: string
       description: A moderator may delete other members' messages; owners and admins also manage the group.
@@ -9424,6 +9437,11 @@ components:
           description: Only for groups.
           oneOf:
             - $ref: "#/components/schemas/GroupRole"
+            - type: "null"
+        group_mode:
+          description: Only for groups; `null` for direct chats.
+          oneOf:
+            - $ref: "#/components/schemas/GroupMode"
             - type: "null"
         pinned_message_count:
           type: integer
@@ -9720,9 +9738,14 @@ components:
         joined_at: { $ref: "#/components/schemas/Timestamp" }
     Group:
       type: object
-      required: [id, name, description, avatar_url, background, owner_id, my_role, members, created_at, public_name]
+      required: [id, name, description, avatar_url, background, owner_id, my_role, members, created_at, public_name, group_mode, member_count]
       properties:
         id: { $ref: "#/components/schemas/Id" }
+        group_mode: { $ref: "#/components/schemas/GroupMode" }
+        member_count:
+          type: integer
+          minimum: 0
+          description: Everyone in the group, the owner included (the subscribers of a channel).
         name: { type: string, minLength: 1, maxLength: 64 }
         description: { type: [string, "null"], maxLength: 500 }
         avatar_url: { type: [string, "null"] }
@@ -9735,6 +9758,8 @@ components:
         my_role: { $ref: "#/components/schemas/GroupRole" }
         members:
           type: array
+          description: |
+            Always empty for a channel; its owner and admins page through the subscribers with `listGroupMembers`.
           items: { $ref: "#/components/schemas/GroupMember" }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         public_name:
@@ -9748,6 +9773,9 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 64 }
         description: { type: [string, "null"], maxLength: 500 }
+        mode:
+          description: "`channel` creates a channel. Defaults to `group`; it cannot be changed later."
+          $ref: "#/components/schemas/GroupMode"
         member_ids:
           type: array
           maxItems: 200
@@ -9811,9 +9839,10 @@ components:
     PublicGroup:
       type: object
       description: The card of a group for someone without an account. No members and no messages.
-      required: [name, public_name, description, avatar_url, member_count]
+      required: [name, public_name, description, avatar_url, member_count, group_mode]
       properties:
         name: { type: string }
+        group_mode: { $ref: "#/components/schemas/GroupMode" }
         public_name:
           description: Set for a public group.
           oneOf:

@@ -117,6 +117,13 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 	if len(msgs) == 0 {
 		return d, nil
 	}
+	channel, err := s.isChannel(ctx, chatID)
+	if err != nil {
+		return Decorations{}, err
+	}
+	if channel {
+		return d, nil
+	}
 	oldest := msgs[0].ID
 	for _, m := range msgs {
 		oldest = min(oldest, m.ID)
@@ -325,6 +332,9 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 		}
 		chat, members, err := s.chatAndMembers(ctx, chatID)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.mayPost(ctx, chat, userID); err != nil {
 			return nil, err
 		}
 		for _, src := range sources {

@@ -42,7 +42,7 @@ SELECT c.id, c.name, c.avatar_attachment_id, c.last_activity_at,
 FROM chats c
 JOIN participants a ON a.chat_id = c.id AND a.user_id = @viewer_id
 JOIN participants b ON b.chat_id = c.id AND b.user_id = @user_id
-WHERE c.type = 'group'
+WHERE c.type = 'group' AND c.group_mode = 'group'
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR (c.last_activity_at, c.id) < (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_id)::bigint))
 ORDER BY c.last_activity_at DESC, c.id DESC
 LIMIT @max_rows;

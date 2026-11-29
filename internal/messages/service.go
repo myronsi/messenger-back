@@ -271,6 +271,47 @@ func (s *Service) floor(ctx context.Context, chatID, userID int64) (int64, error
 	return bound, err
 }
 
+var ErrNotPoster = fmt.Errorf("%w: only the owner and admins post in a channel", ErrForbidden)
+
+func (s *Service) mayPost(ctx context.Context, chat postgres.Chat, userID int64) error {
+	if !chat.IsChannel() {
+		return nil
+	}
+	p, err := s.d.Store.Chats().Participant(ctx, chat.ID, userID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if p.Role != postgres.RoleOwner && p.Role != postgres.RoleAdmin {
+		return ErrNotPoster
+	}
+	return nil
+}
+
+func (s *Service) requirePoster(ctx context.Context, chatID, userID int64) error {
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return s.mayPost(ctx, chat, userID)
+}
+
+func (s *Service) isChannel(ctx context.Context, chatID int64) (bool, error) {
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return chat.IsChannel(), nil
+}
+
 // requireMember fails with ErrNotFound unless the user is in the chat.
 func (s *Service) requireMember(ctx context.Context, chatID, userID int64) error {
 	ok, err := s.d.Members.IsMember(ctx, chatID, userID, s.loadMembers)
@@ -406,6 +447,9 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	}
 	if err != nil {
 		return Sent{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if err := s.mayPost(ctx, chat, r.SenderID); err != nil {
+		return Sent{}, err
 	}
 	members, err := s.Members(ctx, r.ChatID)
 	if err != nil {
@@ -770,6 +814,9 @@ func (s *Service) Edit(ctx context.Context, userID, chatID, messageID int64, con
 		return scylla.Message{}, invalid("content must be 1 to %d characters", MaxContent)
 	}
 	if err := s.requireMember(ctx, chatID, userID); err != nil {
+		return scylla.Message{}, err
+	}
+	if err := s.requirePoster(ctx, chatID, userID); err != nil {
 		return scylla.Message{}, err
 	}
 	if err := s.allow(ctx, userID, moderation.Send); err != nil {
@@ -1148,7 +1195,7 @@ func (s *Service) Read(ctx context.Context, userID, chatID, messageID int64) (in
 
 func (s *Service) receiptRecipients(ctx context.Context, reader, chatID int64, members []int64) []int64 {
 	chat, err := s.d.Store.Chats().Get(ctx, chatID)
-	if err != nil {
+	if err != nil || chat.IsChannel() {
 		return []int64{reader}
 	}
 	people := append([]int64{reader}, without(members, reader)...)
@@ -1191,6 +1238,9 @@ func (s *Service) Resend(ctx context.Context, userID, chatID, messageID int64) e
 	if err != nil {
 		return err
 	}
+	if err := s.mayPost(ctx, chat, userID); err != nil {
+		return err
+	}
 	if err := s.checkVoiceVideo(ctx, userID, chat, members, m.Type, m.AttachmentIDs()); err != nil {
 		return err
 	}
@@ -1222,6 +1272,9 @@ func (s *Service) Typing(ctx context.Context, userID, chatID int64, typing bool,
 		return nil // dropped silently, like every typing indicator that cannot be delivered
 	}
 	if s.allow(ctx, userID, moderation.Send) != nil {
+		return nil
+	}
+	if channel, err := s.isChannel(ctx, chatID); err != nil || channel {
 		return nil
 	}
 	settings, err := s.d.Store.Social().Privacy(ctx, []int64{userID})

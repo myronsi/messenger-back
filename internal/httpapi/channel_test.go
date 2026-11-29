@@ -1,0 +1,190 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/myronsi/messenger-back/internal/store/postgres"
+)
+
+func (e *chatEnv) channel(t *testing.T, owner session, name string, subscribers ...session) string {
+	t.Helper()
+	ids := make([]string, len(subscribers))
+	for i, m := range subscribers {
+		ids[i] = e.uid(t, m)
+	}
+	e.openInvites(t, subscribers...)
+	r := e.do(t, request{method: http.MethodPost, path: "/groups", token: owner.access, body: map[string]any{"name": name, "member_ids": ids, "mode": "channel"}})
+	if r.Code != http.StatusCreated {
+		t.Fatalf("create channel: %d %s", r.Code, r.Body)
+	}
+	g := r.json()
+	if g["group_mode"] != "channel" || len(g["members"].([]any)) != 0 || g["member_count"] != float64(len(subscribers)+1) {
+		t.Fatalf("created channel: %s", r.Body)
+	}
+	return g["id"].(string)
+}
+
+func TestChannelOnlyOwnerAndAdminsPost(t *testing.T) {
+	e := newChatEnv(t)
+	owner, bob, carol := e.register(t, "owner"), e.register(t, "bob"), e.register(t, "carol")
+	cid := e.channel(t, owner, "News", bob, carol)
+
+	if r := e.do(t, request{method: http.MethodPost, path: "/groups", token: owner.access, body: map[string]any{"name": "X", "member_ids": []string{}, "mode": "broadcast"}}); r.Code != http.StatusUnprocessableEntity && r.Code != http.StatusBadRequest {
+		t.Fatalf("unknown mode: %d %s", r.Code, r.Body)
+	}
+
+	post := e.send(t, owner, cid, "o-1", "Hello subscribers")
+	if post.Code != http.StatusCreated {
+		t.Fatalf("owner posts: %d %s", post.Code, post.Body)
+	}
+	postID := post.json()["id"].(string)
+	if r := e.send(t, bob, cid, "b-1", "Hi"); r.Code != http.StatusForbidden {
+		t.Fatalf("subscriber posts: %d %s", r.Code, r.Body)
+	}
+	if kept := items(t, e.do(t, request{method: http.MethodGet, path: "/chats/" + cid + "/unsent", token: bob.access})); len(kept) != 0 {
+		t.Fatalf("a refused channel post was kept as unsent: %v", kept)
+	}
+	if r := e.do(t, request{method: http.MethodPost, path: "/messages/" + postID + "/forward", token: bob.access, body: map[string]any{"chat_ids": []string{cid}}}); r.Code != http.StatusForbidden {
+		t.Fatalf("subscriber forwards into the channel: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPut, path: "/chats/" + cid + "/messages/" + postID + "/pin", token: bob.access, body: map[string]any{"scope": "everyone"}}); r.Code != http.StatusForbidden {
+		t.Fatalf("subscriber pins for everyone: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPut, path: "/chats/" + cid + "/messages/" + postID + "/pin", token: bob.access, body: map[string]any{"scope": "me"}}); r.Code != http.StatusOK && r.Code != http.StatusCreated {
+		t.Fatalf("subscriber pins for themself: %d %s", r.Code, r.Body)
+	}
+
+	carolID := e.uid(t, carol)
+	if r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + cid + "/participants/" + carolID, token: owner.access, body: map[string]any{"role": "moderator"}}); r.Code != http.StatusOK {
+		t.Fatalf("make carol a moderator: %d %s", r.Code, r.Body)
+	}
+	if r := e.send(t, carol, cid, "c-1", "As a moderator"); r.Code != http.StatusForbidden {
+		t.Fatalf("moderator posts: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + cid + "/participants/" + carolID, token: owner.access, body: map[string]any{"role": "admin"}}); r.Code != http.StatusOK {
+		t.Fatalf("make carol an admin: %d %s", r.Code, r.Body)
+	}
+	if r := e.send(t, carol, cid, "c-2", "As an admin"); r.Code != http.StatusCreated {
+		t.Fatalf("admin posts: %d %s", r.Code, r.Body)
+	}
+
+	poll := e.sendPoll(t, owner, cid, "o-poll", map[string]any{"question": "Next topic?", "options": []string{"Go", "React"}, "anonymous": false})
+	if poll.Code != http.StatusCreated {
+		t.Fatalf("owner posts a poll: %d %s", poll.Code, poll.Body)
+	}
+	pollID := poll.json()["id"].(string)
+	if r := e.vote(t, bob, cid, pollID, 0); r.Code != http.StatusOK {
+		t.Fatalf("subscriber votes: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodGet, path: "/chats/" + cid + "/messages/" + pollID + "/poll/voters?option=0", token: bob.access}); r.Code != http.StatusForbidden {
+		t.Fatalf("subscriber lists voters: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodGet, path: "/chats/" + cid + "/messages/" + pollID + "/poll/voters?option=0", token: owner.access}); r.Code != http.StatusOK {
+		t.Fatalf("owner lists voters: %d %s", r.Code, r.Body)
+	}
+	if r := e.sendPoll(t, bob, cid, "b-poll", map[string]any{"question": "Mine?", "options": []string{"a", "b"}}); r.Code != http.StatusForbidden {
+		t.Fatalf("subscriber posts a poll: %d %s", r.Code, r.Body)
+	}
+}
+
+func TestChannelHidesSubscribersFromEachOther(t *testing.T) {
+	e := newChatEnv(t)
+	owner, bob, carol := e.register(t, "owner"), e.register(t, "bob"), e.register(t, "carol")
+	carolID := e.uid(t, carol)
+	if r := e.do(t, request{method: http.MethodPatch, path: "/me", token: carol.access, body: map[string]any{"bio": "Only for contacts"}}); r.Code != http.StatusOK {
+		t.Fatalf("set bio: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPatch, path: "/me/privacy", token: carol.access, body: map[string]any{"profile_visibility": "contacts"}}); r.Code != http.StatusOK {
+		t.Fatalf("privacy: %d %s", r.Code, r.Body)
+	}
+	cid := e.channel(t, owner, "News", bob, carol)
+	post := e.send(t, owner, cid, "o-1", "Hello").json()["id"].(string)
+	for _, s := range []session{bob, carol} {
+		if r := e.do(t, request{method: http.MethodPost, path: "/chats/" + cid + "/read", token: s.access, body: map[string]any{"message_id": post}}); r.Code != http.StatusOK {
+			t.Fatalf("read: %d %s", r.Code, r.Body)
+		}
+	}
+
+	if u := e.do(t, request{method: http.MethodGet, path: "/users/" + carolID, token: bob.access}).json(); u["bio"] != nil {
+		t.Fatalf("a fellow subscriber counts as a contact: %v", u)
+	}
+	if common := items(t, e.do(t, request{method: http.MethodGet, path: "/users/" + carolID + "/common-groups", token: bob.access})); len(common) != 0 {
+		t.Fatalf("a channel is listed as a common group: %v", common)
+	}
+	if r := e.do(t, request{method: http.MethodGet, path: "/groups/" + cid + "/participants", token: bob.access}); r.Code != http.StatusForbidden {
+		t.Fatalf("subscriber lists subscribers: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodGet, path: "/groups/" + cid + "/role-log", token: bob.access}); r.Code != http.StatusForbidden {
+		t.Fatalf("subscriber reads the role log: %d %s", r.Code, r.Body)
+	}
+	members := e.do(t, request{method: http.MethodGet, path: "/groups/" + cid + "/participants", token: owner.access})
+	if members.Code != http.StatusOK || members.json()["total"] != float64(3) {
+		t.Fatalf("owner lists subscribers: %d %s", members.Code, members.Body)
+	}
+	g := e.do(t, request{method: http.MethodGet, path: "/groups/" + cid, token: bob.access}).json()
+	if g["group_mode"] != "channel" || len(g["members"].([]any)) != 0 || g["member_count"] != float64(3) || g["my_role"] != "member" {
+		t.Fatalf("channel as a subscriber sees it: %v", g)
+	}
+	history, _ := e.history(t, owner, cid, "")
+	if len(history) != 1 {
+		t.Fatalf("owner history: %v", history)
+	}
+	if rb, ok := history[0]["read_by"].([]any); ok && len(rb) != 0 {
+		t.Fatalf("read receipts in a channel: %v", rb)
+	}
+
+	gid := e.group(t, owner, "Team", bob, carol)
+	gpost := e.send(t, owner, gid, "g-1", "Hello team").json()["id"].(string)
+	for _, s := range []session{bob, carol} {
+		e.do(t, request{method: http.MethodPost, path: "/chats/" + gid + "/read", token: s.access, body: map[string]any{"message_id": gpost}})
+	}
+	if u := e.do(t, request{method: http.MethodGet, path: "/users/" + carolID, token: bob.access}).json(); u["bio"] != "Only for contacts" {
+		t.Fatalf("a fellow group member is a contact: %v", u)
+	}
+
+	var listed map[string]any
+	for _, c := range items(t, e.do(t, request{method: http.MethodGet, path: "/chats", token: bob.access})) {
+		if c["id"] == cid {
+			listed = c
+		}
+	}
+	if listed == nil || listed["group_mode"] != "channel" {
+		t.Fatalf("chat list entry: %v", listed)
+	}
+}
+
+func TestChannelJoinsAndLeavesAreSilent(t *testing.T) {
+	e := newChatEnv(t)
+	owner, bob, dave := e.register(t, "owner"), e.register(t, "bob"), e.register(t, "dave")
+	cid := e.channel(t, owner, "News", bob)
+	e.openInvites(t, dave)
+	if r := e.do(t, request{method: http.MethodPost, path: "/groups/" + cid + "/participants", token: owner.access, body: map[string]any{"user_id": e.uid(t, dave)}}); r.Code != http.StatusOK {
+		t.Fatalf("add dave: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPost, path: "/groups/" + cid + "/leave", token: dave.access}); r.Code != http.StatusNoContent {
+		t.Fatalf("dave leaves: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodDelete, path: "/groups/" + cid + "/participants/" + e.uid(t, bob), token: owner.access}); r.Code != http.StatusNoContent {
+		t.Fatalf("remove bob: %d %s", r.Code, r.Body)
+	}
+	if lines := systemEvents(t, e, owner, cid); len(lines) != 0 {
+		t.Fatalf("member lines in a channel: %v", lines)
+	}
+}
+
+func TestChannelHasNoCalls(t *testing.T) {
+	e := newCallEnv(t, true)
+	owner, bob := e.register(t, "owner"), e.register(t, "bob")
+	ch, err := e.store.Chats().CreateGroup(context.Background(), postgres.NewGroup{OwnerID: e.userID(t, owner), Name: "News", Mode: postgres.ModeChannel, MemberIDs: []int64{e.userID(t, bob)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := e.do(t, request{method: http.MethodPost, path: "/chats/" + FormatID(ch.ID) + "/call", token: owner.access, body: map[string]any{"client_request_id": uuid.NewString()}})
+	if r.Code != http.StatusForbidden || r.code() != "calls_not_allowed" {
+		t.Fatalf("start a call in a channel: %d %s", r.Code, r.Body)
+	}
+}

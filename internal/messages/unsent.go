@@ -29,6 +29,8 @@ func (s *Service) Send(ctx context.Context, r SendRequest) (Sent, error) {
 // (an invalid request, a chat that is gone).
 func UnsentCode(err error) string {
 	switch {
+	case errors.Is(err, ErrNotPoster):
+		return ""
 	case errors.Is(err, ErrBlocked):
 		return "blocked_by_user"
 	case errors.Is(err, ErrForbidden):
@@ -52,6 +54,9 @@ func (s *Service) KeepUnsent(ctx context.Context, r SendRequest, cause error) {
 		if err := s.requireMember(ctx, r.ChatID, r.SenderID); err != nil {
 			return
 		}
+	}
+	if err := s.requirePoster(ctx, r.ChatID, r.SenderID); err != nil {
+		return
 	}
 	ids := r.AlbumIDs
 	if r.AttachmentID != nil {

@@ -88,7 +88,7 @@ SELECT c.id, c.name, c.avatar_attachment_id, c.last_activity_at,
 FROM chats c
 JOIN participants a ON a.chat_id = c.id AND a.user_id = $1
 JOIN participants b ON b.chat_id = c.id AND b.user_id = $2
-WHERE c.type = 'group'
+WHERE c.type = 'group' AND c.group_mode = 'group'
   AND ($3::timestamptz IS NULL OR (c.last_activity_at, c.id) < ($3::timestamptz, $4::bigint))
 ORDER BY c.last_activity_at DESC, c.id DESC
 LIMIT $5

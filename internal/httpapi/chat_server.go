@@ -92,6 +92,8 @@ func PresentChat(v chats.View, basePath string) Chat {
 		}
 		role := PresentRole(v.Entry.Role)
 		out.MyRole = &role
+		mode := presentGroupMode(c)
+		out.GroupMode = &mode
 	}
 	if l := v.Last; l != nil {
 		parts := MessageParts{Sender: l.Sender, Attachment: l.Attachment, Sticker: l.Sticker, BasePath: basePath, ForwardLink: l.ForwardLink}
