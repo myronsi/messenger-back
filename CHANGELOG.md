@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.43.0](https://github.com/myronsi/messenger-back/compare/v1.42.0...v1.43.0) (2026-11-29)
+
+
+### Features
+
+* **channels:** view counts and reaction counts without names ([#284](https://github.com/myronsi/messenger-back/issues/284)) ([e93aad6](https://github.com/myronsi/messenger-back/commit/e93aad607e1a590c927699f55ebf36594ae15f56))
+
 ## [1.42.0](https://github.com/myronsi/messenger-back/compare/v1.41.0...v1.42.0) (2026-11-29)
 
 
