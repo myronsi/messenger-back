@@ -2,6 +2,15 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.57
+
+- Channels: `GroupMode` (`group`, `channel`). `CreateGroupRequest` gains `mode`; `Chat` gains `group_mode` (`null` for
+  direct chats); `Group` gains `group_mode` and `member_count`; `PublicGroup` gains `group_mode`. In a channel only the
+  owner and admins post, forward, pin for everyone and start calls; subscribers get `403` for these, `members` of
+  `Group` is always empty, and `listGroupMembers`, `getGroupRoleLog` and `listPollVoters` answer `403` to subscribers.
+- A group has at most 10,000 members: adding, accepting an invitation, joining by link or by public name answers `409`
+  `limit_reached` when it is full.
+
 ## 2.1.0-alpha.56
 
 - Description only: the `import_upload` rate of `POST /attachments?import_id=…` is 1,200 per minute (burst 100), and

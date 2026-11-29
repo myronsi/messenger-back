@@ -294,6 +294,31 @@ func (q *Queries) ListContactNamesForTarget(ctx context.Context, arg ListContact
 	return items, nil
 }
 
+const listPartnerChatIDsOfUser = `-- name: ListPartnerChatIDsOfUser :many
+SELECT p.chat_id FROM participants p JOIN chats c ON c.id = p.chat_id
+WHERE p.user_id = $1 AND c.group_mode = 'group'
+`
+
+func (q *Queries) ListPartnerChatIDsOfUser(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listPartnerChatIDsOfUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var chat_id int64
+		if err := rows.Scan(&chat_id); err != nil {
+			return nil, err
+		}
+		items = append(items, chat_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrivacyExceptions = `-- name: ListPrivacyExceptions :many
 SELECT owner_id, setting_key, target_user_id, effect, created_at FROM user_privacy_exceptions WHERE owner_id = $1 ORDER BY setting_key, created_at
 `
@@ -713,7 +738,7 @@ SELECT DISTINCT other.user_id
 FROM participants mine
 JOIN participants other ON other.chat_id = mine.chat_id AND NOT other.is_request
 JOIN chats c ON c.id = mine.chat_id
-WHERE mine.user_id = $1 AND other.user_id = ANY($2::BIGINT[])
+WHERE mine.user_id = $1 AND other.user_id = ANY($2::BIGINT[]) AND c.group_mode = 'group'
   AND ((c.type = 'group' AND other.engaged)
     OR (c.type <> 'group' AND (c.created_by = other.user_id OR other.last_read_message_id IS NOT NULL)))
 `
@@ -748,7 +773,7 @@ SELECT DISTINCT other.user_id
 FROM participants mine
 JOIN participants other ON other.chat_id = mine.chat_id AND NOT mine.is_request
 JOIN chats c ON c.id = mine.chat_id
-WHERE mine.user_id = $1 AND other.user_id = ANY($2::BIGINT[])
+WHERE mine.user_id = $1 AND other.user_id = ANY($2::BIGINT[]) AND c.group_mode = 'group'
   AND ((c.type = 'group' AND mine.engaged)
     OR (c.type <> 'group' AND (c.created_by = mine.user_id OR mine.last_read_message_id IS NOT NULL)))
 `

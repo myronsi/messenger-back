@@ -84,7 +84,7 @@ SELECT DISTINCT other.user_id
 FROM participants mine
 JOIN participants other ON other.chat_id = mine.chat_id AND NOT other.is_request
 JOIN chats c ON c.id = mine.chat_id
-WHERE mine.user_id = @viewer_id AND other.user_id = ANY(@user_ids::BIGINT[])
+WHERE mine.user_id = @viewer_id AND other.user_id = ANY(@user_ids::BIGINT[]) AND c.group_mode = 'group'
   AND ((c.type = 'group' AND other.engaged)
     OR (c.type <> 'group' AND (c.created_by = other.user_id OR other.last_read_message_id IS NOT NULL)));
 
@@ -93,12 +93,16 @@ SELECT DISTINCT other.user_id
 FROM participants mine
 JOIN participants other ON other.chat_id = mine.chat_id AND NOT mine.is_request
 JOIN chats c ON c.id = mine.chat_id
-WHERE mine.user_id = @user_id AND other.user_id = ANY(@viewer_ids::BIGINT[])
+WHERE mine.user_id = @user_id AND other.user_id = ANY(@viewer_ids::BIGINT[]) AND c.group_mode = 'group'
   AND ((c.type = 'group' AND mine.engaged)
     OR (c.type <> 'group' AND (c.created_by = mine.user_id OR mine.last_read_message_id IS NOT NULL)));
 
 -- name: ListChatIDsOfUser :many
 SELECT chat_id FROM participants WHERE user_id = @user_id;
+
+-- name: ListPartnerChatIDsOfUser :many
+SELECT p.chat_id FROM participants p JOIN chats c ON c.id = p.chat_id
+WHERE p.user_id = @user_id AND c.group_mode = 'group';
 
 -- name: DeletePrivacyExceptionsByEffect :exec
 DELETE FROM user_privacy_exceptions WHERE owner_id = @owner_id AND setting_key = @setting_key AND effect = @effect;

@@ -230,6 +230,9 @@ func (s *Service) PollVoters(ctx context.Context, userID, chatID, messageID int6
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requirePoster(ctx, chatID, userID); err != nil {
+		return nil, err
+	}
 	if option < 0 || option >= len(p.Options) {
 		return nil, invalid("option must be the index of an option")
 	}

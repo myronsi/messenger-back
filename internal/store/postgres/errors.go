@@ -29,6 +29,7 @@ var (
 	// ErrOwnerMustTransfer: the owner cannot be removed or demoted; transfer ownership first.
 	ErrOwnerMustTransfer = errors.New("transfer ownership first")
 	ErrLimit             = errors.New("limit reached")
+	ErrGroupFull         = fmt.Errorf("%w: the group is full", ErrLimit)
 )
 
 // PostgreSQL error classes that carry a meaning for callers.

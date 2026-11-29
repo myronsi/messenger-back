@@ -824,6 +824,24 @@ func (e GroupInvitePolicy) Valid() bool {
 	}
 }
 
+// Defines values for GroupMode.
+const (
+	GroupModeChannel GroupMode = "channel"
+	GroupModeGroup   GroupMode = "group"
+)
+
+// Valid indicates whether the value is a known member of the GroupMode enum.
+func (e GroupMode) Valid() bool {
+	switch e {
+	case GroupModeChannel:
+		return true
+	case GroupModeGroup:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GroupRole.
 const (
 	GroupRoleAdmin     GroupRole = "admin"
@@ -2358,6 +2376,9 @@ type Chat struct {
 	// show the "new messages" divider above it.
 	FirstUnreadMessageId *Id `json:"first_unread_message_id"`
 
+	// GroupMode Only for groups; `null` for direct chats.
+	GroupMode *GroupMode `json:"group_mode,omitempty"`
+
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
 	// Examples: 7217400317439950848
@@ -2614,7 +2635,10 @@ type CreateChatRequest struct {
 type CreateGroupRequest struct {
 	Description *string `json:"description,omitempty"`
 	MemberIds   []Id    `json:"member_ids"`
-	Name        string  `json:"name"`
+
+	// Mode `channel` creates a channel. Defaults to `group`; it cannot be changed later.
+	Mode *GroupMode `json:"mode,omitempty"`
+	Name string     `json:"name"`
 }
 
 // CreateInviteLinkRequest defines model for CreateInviteLinkRequest.
@@ -2930,10 +2954,20 @@ type Group struct {
 	CreatedAt   Timestamp          `json:"created_at"`
 	Description *string            `json:"description"`
 
+	// GroupMode `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
+	// each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
+	// line. A channel is not end-to-end encrypted. Unknown values must be treated like `group`.
+	GroupMode GroupMode `json:"group_mode"`
+
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
 	// Examples: 7217400317439950848
-	Id      Id            `json:"id"`
+	Id Id `json:"id"`
+
+	// MemberCount Everyone in the group, the owner included (the subscribers of a channel).
+	MemberCount int `json:"member_count"`
+
+	// Members Always empty for a channel; its owner and admins page through the subscribers with `listGroupMembers`.
 	Members []GroupMember `json:"members"`
 
 	// MyRole A moderator may delete other members' messages; owners and admins also manage the group.
@@ -2989,6 +3023,11 @@ type GroupMemberPage struct {
 	NextCursor *Cursor `json:"next_cursor"`
 	Total      int     `json:"total"`
 }
+
+// GroupMode `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
+// each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
+// line. A channel is not end-to-end encrypted. Unknown values must be treated like `group`.
+type GroupMode string
 
 // GroupPreview A group the caller may join, as seen before joining.
 type GroupPreview struct {
@@ -3923,8 +3962,13 @@ type PublicGroup struct {
 	// AvatarUrl A public avatar URL (`/api/v2/public/names/…/avatar` or `/api/v2/public/invites/…/avatar`), or `null`.
 	AvatarUrl   *string `json:"avatar_url"`
 	Description *string `json:"description"`
-	MemberCount int     `json:"member_count"`
-	Name        string  `json:"name"`
+
+	// GroupMode `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
+	// each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
+	// line. A channel is not end-to-end encrypted. Unknown values must be treated like `group`.
+	GroupMode   GroupMode `json:"group_mode"`
+	MemberCount int       `json:"member_count"`
+	Name        string    `json:"name"`
 
 	// PublicName Set for a public group.
 	PublicName *PublicName `json:"public_name"`
@@ -38180,6 +38224,22 @@ func (response ListGroupMembers401ApplicationProblemPlusJSONResponse) VisitListG
 	return err
 }
 
+type ListGroupMembers403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupMembers403ApplicationProblemPlusJSONResponse) VisitListGroupMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListGroupMembers404ApplicationProblemPlusJSONResponse struct {
 	NotFoundApplicationProblemPlusJSONResponse
 }
@@ -39042,6 +39102,22 @@ func (response GetGroupRoleLog401ApplicationProblemPlusJSONResponse) VisitGetGro
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroupRoleLog403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetGroupRoleLog403ApplicationProblemPlusJSONResponse) VisitGetGroupRoleLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -40020,6 +40096,22 @@ func (response JoinByInvite404ApplicationProblemPlusJSONResponse) VisitJoinByInv
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinByInvite409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response JoinByInvite409ApplicationProblemPlusJSONResponse) VisitJoinByInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -46979,6 +47071,22 @@ func (response JoinPublicGroup404ApplicationProblemPlusJSONResponse) VisitJoinPu
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinPublicGroup409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response JoinPublicGroup409ApplicationProblemPlusJSONResponse) VisitJoinPublicGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

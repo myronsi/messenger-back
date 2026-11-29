@@ -27,6 +27,7 @@ func PresentGroup(g chats.GroupView, basePath string) Group {
 	out := Group{
 		Id: FormatID(g.Chat.ID), OwnerId: FormatID(g.OwnerID), MyRole: PresentRole(g.MyRole),
 		CreatedAt: utc(g.Chat.CreatedAt), Members: make([]GroupMember, len(g.Members)),
+		GroupMode: presentGroupMode(g.Chat), MemberCount: g.MemberCount,
 	}
 	out.PublicName = g.Chat.PublicName
 	if g.Chat.Name != nil {
@@ -45,6 +46,13 @@ func PresentGroup(g chats.GroupView, basePath string) Group {
 		out.Members[i] = GroupMember{User: PresentUser(m.User), Role: PresentRole(m.Role), JoinedAt: utc(m.JoinedAt)}
 	}
 	return out
+}
+
+func presentGroupMode(c postgres.Chat) GroupMode {
+	if c.IsChannel() {
+		return GroupModeChannel
+	}
+	return GroupModeGroup
 }
 
 func (c *ChatServer) writeGroup(w http.ResponseWriter, r *http.Request, status int, g chats.GroupView, err error, what string) {
@@ -94,10 +102,18 @@ func (c *ChatServer) CreateGroup(w http.ResponseWriter, r *http.Request, _ Creat
 			return
 		}
 	}
+	if body.Mode != nil && !body.Mode.Valid() {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "mode", Message: "unknown value"})
+		return
+	}
 	if !allow(w, r, c.o.Limiter, RateCreateGroup, strconv.FormatInt(p.UserID, 10), c.o.Log) {
 		return
 	}
-	g, err := c.o.Service.CreateGroup(r.Context(), p.UserID, body.Name, body.Description, members)
+	create := c.o.Service.CreateGroup
+	if body.Mode != nil && *body.Mode == GroupModeChannel {
+		create = c.o.Service.CreateChannel
+	}
+	g, err := create(r.Context(), p.UserID, body.Name, body.Description, members)
 	c.writeGroup(w, r, http.StatusCreated, g, err, "create group")
 }
 

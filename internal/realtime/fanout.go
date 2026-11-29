@@ -424,7 +424,7 @@ func (f *Fanout) closeSessions(ctx context.Context, sessions []uuid.UUID, notice
 
 // partners returns the users who share a chat with the user (who may see their presence).
 func (f *Fanout) partners(ctx context.Context, userID int64) ([]int64, error) {
-	chats, err := f.store.Social().ChatIDs(ctx, userID)
+	chats, err := f.store.Social().PartnerChatIDs(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

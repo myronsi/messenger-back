@@ -195,7 +195,7 @@ SELECT p.user_id,
                 FROM participants mine
                 JOIN participants other ON other.chat_id = mine.chat_id
                 JOIN chats sc ON sc.id = mine.chat_id
-                WHERE mine.user_id = p.user_id AND other.user_id = @initiator_id
+                WHERE mine.user_id = p.user_id AND other.user_id = @initiator_id AND sc.group_mode = 'group'
                   AND ((sc.type = 'group' AND mine.engaged)
                     OR (sc.type <> 'group' AND (sc.created_by = mine.user_id OR mine.last_read_message_id IS NOT NULL))))
             ELSE false

@@ -118,3 +118,22 @@ In group messages, owners, admins and v1 moderators may also delete anyone's mes
   - Changes that come while a group is being rendered are folded into one more run with the latest state. The runs of one group never overlap, so nobody gets an older state after a newer one.
   - At most 4 groups render at once.
   - Groups of more than 100 members send their events with an empty `members` list; clients load the members with `GET /groups/{id}`. Every member sees the list rendered for them, so the cost grows with the square of the size.
+- **Size:** a group has at most 10,000 members. Adding a member, accepting an invitation and joining by link or public name check it under the group's row lock and answer `409` `limit_reached` when the group is full.
+
+## Channels
+
+A channel is a group with `group_mode = channel`, created with `POST /groups` and `"mode": "channel"`. The mode cannot change later. Everything about groups above applies, with these differences:
+
+| Who | May |
+|---|---|
+| owner, admin | post, forward into the channel, edit their posts, pin for everyone, `@all`, see and page the subscribers, read the role log and poll voters |
+| moderator | what a subscriber may, and delete posts |
+| member (subscriber) | read, react, vote in polls, pin for themself, leave |
+
+- **Posting:** every path that writes a message (send, forward, edit, resend) checks the sender's role. A subscriber gets `403` `forbidden`, and the refused send is not kept as unsent.
+- **Subscribers are strangers to each other:** channels count for none of the "shares a chat" checks (`SharedChatPartners`, `SharedChatViewers`, `calls_from = shared_chats`, common groups), and presence and `user_updated` do not fan out through a channel. Reading a channel sends no read receipt to anyone, history pages carry no `read_by`, and typing indicators are dropped.
+- **Members:** `GET /groups/{id}` and the group events always have an empty `members` list and carry `member_count`. Only the owner and admins page through the subscribers (`GET /groups/{id}/participants`); everyone else gets `403`.
+- **Joining and leaving** write no system line, so they do not move the channel up in anyone's chat list. `group_updated` for such a change goes only to the owner, the admins and the user who joined; a change of name, avatar or roles still goes to everyone.
+- **Calls:** `POST /chats/{id}/call` answers `403` `calls_not_allowed`.
+- **Not end-to-end encrypted**, also when private.
+- **Not yet built** (later milestones of the channels plan): one render and a publish to online subscribers per post, computed unread counts and batched pushes, view counts, reaction counts without names, built-in comments, tags and search.

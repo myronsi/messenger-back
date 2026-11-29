@@ -11,6 +11,24 @@ import (
 	"github.com/myronsi/messenger-back/internal/store/postgres/sqlcdb"
 )
 
+const MaxGroupMembers = 10000
+
+func requireRoom(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) error {
+	if _, err := q.GetParticipant(ctx, sqlcdb.GetParticipantParams{ChatID: chatID, UserID: userID}); err == nil {
+		return nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	n, err := q.CountChatMembers(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	if n >= MaxGroupMembers {
+		return ErrGroupFull
+	}
+	return nil
+}
+
 // Group roles that may manage a group: change it, its members and their roles.
 var managers = []Role{RoleOwner, RoleAdmin}
 
@@ -89,6 +107,9 @@ func (r chatRepo) AddMemberAs(ctx context.Context, chatID, actorID, userID int64
 			return err
 		}
 		if err := actingIn(ctx, q, chatID, actorID, managers); err != nil {
+			return err
+		}
+		if err := requireRoom(ctx, q, chatID, userID); err != nil {
 			return err
 		}
 		if _, err := q.AddParticipant(ctx, sqlcdb.AddParticipantParams{ChatID: chatID, UserID: userID, Role: string(RoleMember), Engaged: false}); err != nil {
@@ -305,6 +326,9 @@ func (r approvalRepo) ApproveInvite(ctx context.Context, id, recipientID int64) 
 		}
 		// A failed insert would abort the transaction, so membership is checked first (the group is locked).
 		if _, err := q.GetParticipant(ctx, sqlcdb.GetParticipantParams{ChatID: *row.ChatID, UserID: recipientID}); errors.Is(err, pgx.ErrNoRows) {
+			if err := requireRoom(ctx, q, *row.ChatID, recipientID); err != nil {
+				return err
+			}
 			if _, err := q.AddParticipant(ctx, sqlcdb.AddParticipantParams{ChatID: *row.ChatID, UserID: recipientID, Role: string(RoleMember), Engaged: true}); err != nil {
 				return err
 			}

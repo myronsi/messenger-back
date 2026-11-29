@@ -242,7 +242,7 @@ func (s *Service) pinContext(ctx context.Context, chatID int64) (pinContext, err
 
 func (s *Service) requireMayPinForEveryone(ctx context.Context, userID int64, pc pinContext) error {
 	if pc.chat.Type != postgres.ChatDirect {
-		if roleRank(pc.roles[userID]) == 0 {
+		if roleRank(pc.roles[userID]) < minPinRank(pc.chat) {
 			return ErrForbidden
 		}
 		return nil
@@ -264,7 +264,14 @@ func mayUnpin(pc pinContext, userID, pinnedBy int64) bool {
 		return true
 	}
 	rank := roleRank(pc.roles[userID])
-	return rank > 0 && rank >= roleRank(pc.roles[pinnedBy])
+	return rank >= minPinRank(pc.chat) && rank >= roleRank(pc.roles[pinnedBy])
+}
+
+func minPinRank(chat postgres.Chat) int {
+	if chat.IsChannel() {
+		return roleRank(postgres.RoleAdmin)
+	}
+	return 1
 }
 
 func roleRank(r postgres.Role) int {

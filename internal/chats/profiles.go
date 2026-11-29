@@ -87,8 +87,12 @@ func (s *Service) GroupMembers(ctx context.Context, viewer, chatID int64, query,
 	if chat.Type != postgres.ChatGroup {
 		return nil, "", 0, ErrNotFound
 	}
-	if _, err := s.d.Store.Chats().Participant(ctx, chatID, viewer); err != nil {
+	p, err := s.d.Store.Chats().Participant(ctx, chatID, viewer)
+	if err != nil {
 		return nil, "", 0, notFoundOr(err)
+	}
+	if chat.IsChannel() && !isManager(p.Role) {
+		return nil, "", 0, errSubscribersHidden
 	}
 	limit = pageSize(limit)
 	entries, total, err := s.d.Store.Chats().GroupMembersPage(ctx, chatID, query, cur, limit+1)

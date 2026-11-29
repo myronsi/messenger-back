@@ -9,8 +9,8 @@ RETURNING *;
 SELECT * FROM chats WHERE direct_key = @direct_key;
 
 -- name: InsertGroupChat :one
-INSERT INTO chats (type, name, description, avatar_url, created_by)
-VALUES ('group', @name, @description, @avatar_url, @created_by)
+INSERT INTO chats (type, name, description, avatar_url, created_by, group_mode)
+VALUES ('group', @name, @description, @avatar_url, @created_by, @group_mode)
 RETURNING *;
 
 -- name: GetChat :one

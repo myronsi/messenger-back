@@ -124,6 +124,7 @@ type SocialRepository interface {
 	SharedChatViewers(ctx context.Context, userID int64, viewerIDs []int64) (map[int64]bool, error)
 	// ChatIDs returns the chats of the user.
 	ChatIDs(ctx context.Context, userID int64) ([]int64, error)
+	PartnerChatIDs(ctx context.Context, userID int64) ([]int64, error)
 }
 
 type socialRepo struct{ s *Store }
@@ -418,6 +419,13 @@ func (r socialRepo) ChatIDs(ctx context.Context, userID int64) ([]int64, error) 
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
 	ids, err := r.s.q.ListChatIDsOfUser(ctx, userID)
+	return ids, mapError(err)
+}
+
+func (r socialRepo) PartnerChatIDs(ctx context.Context, userID int64) ([]int64, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	ids, err := r.s.q.ListPartnerChatIDsOfUser(ctx, userID)
 	return ids, mapError(err)
 }
 

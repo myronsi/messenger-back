@@ -161,7 +161,7 @@ func (r sharingRepo) SearchPublicGroups(ctx context.Context, q string, afterID *
 			AvatarAttachmentID: row.AvatarAttachmentID, LastMessageID: row.LastMessageID, LastActivityAt: row.LastActivityAt,
 			ClearedBeforeMessageID: row.ClearedBeforeMessageID, BackgroundKind: row.BackgroundKind,
 			BackgroundAttachmentID: row.BackgroundAttachmentID, BackgroundPreset: row.BackgroundPreset,
-			BackgroundColors: row.BackgroundColors, PublicName: row.PublicName,
+			BackgroundColors: row.BackgroundColors, PublicName: row.PublicName, GroupMode: row.GroupMode,
 		}), MemberCount: int(row.MemberCount)}
 	}
 	return out, nil
@@ -281,6 +281,9 @@ func joinChat(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) (boo
 	}
 	if banned {
 		return false, ErrBanned
+	}
+	if err := requireRoom(ctx, q, chatID, userID); err != nil {
+		return false, err
 	}
 	if _, err := q.AddParticipant(ctx, sqlcdb.AddParticipantParams{ChatID: chatID, UserID: userID, Role: string(RoleMember), Engaged: true}); err != nil {
 		return false, err

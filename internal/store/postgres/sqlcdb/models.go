@@ -151,6 +151,8 @@ type Chat struct {
 	BackgroundPreset       *string
 	BackgroundColors       []string
 	PublicName             *string
+	GroupMode              string
+	SignPosts              bool
 }
 
 type ChatBan struct {

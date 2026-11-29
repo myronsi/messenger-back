@@ -156,6 +156,13 @@ const (
 	ChatGroup  ChatType = "group"
 )
 
+type GroupMode string
+
+const (
+	ModeGroup   GroupMode = "group"
+	ModeChannel GroupMode = "channel"
+)
+
 // Role is a participant's role. Direct chats only have members.
 type Role string
 
@@ -185,7 +192,10 @@ type Chat struct {
 	ClearedBeforeMessageID *int64
 	Background             *Background
 	PublicName             *string
+	GroupMode              GroupMode
 }
+
+func (c Chat) IsChannel() bool { return c.GroupMode == ModeChannel }
 
 // ChatEntry is a chat in one user's list: the chat and the user's own relation to it.
 type ChatEntry struct {
@@ -293,6 +303,7 @@ type NewGroup struct {
 	Name        string
 	Description string
 	AvatarURL   *string
+	Mode        GroupMode
 	// MemberIDs are added as members next to the owner; duplicates and the owner itself are ignored.
 	MemberIDs []int64
 }

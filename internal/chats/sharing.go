@@ -52,6 +52,8 @@ type InviteLinkInput struct {
 
 func sharingError(err error) error {
 	switch {
+	case errors.Is(err, postgres.ErrGroupFull):
+		return groupFull()
 	case errors.Is(err, postgres.ErrUsernameTaken):
 		return fmt.Errorf("%w: the name is taken", ErrNameTaken)
 	case errors.Is(err, postgres.ErrLimit):
@@ -240,7 +242,7 @@ func (s *Service) PublicGroupPreview(ctx context.Context, userID int64, name str
 func (s *Service) joined(ctx context.Context, userID, chatID int64, joined bool) (View, error) {
 	if joined {
 		_ = s.membership(ctx, chatID, userID, []int64{userID}, nil)
-		s.changed(ctx, chatID, userID)
+		s.membersChanged(ctx, chatID, userID)
 		s.logMembers(ctx, chatID, messages.SystemMemberJoined, userID)
 	}
 	return s.Get(ctx, userID, chatID)
