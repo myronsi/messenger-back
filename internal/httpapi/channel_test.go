@@ -188,3 +188,43 @@ func TestChannelHasNoCalls(t *testing.T) {
 		t.Fatalf("start a call in a channel: %d %s", r.Code, r.Body)
 	}
 }
+
+func TestChannelUnreadIsCountedOnRead(t *testing.T) {
+	e := newChatEnv(t)
+	owner, bob := e.register(t, "owner"), e.register(t, "bob")
+	cid := e.channel(t, owner, "News", bob)
+	entry := func() map[string]any {
+		t.Helper()
+		for _, c := range items(t, e.do(t, request{method: http.MethodGet, path: "/chats", token: bob.access})) {
+			if c["id"] == cid {
+				return c
+			}
+		}
+		t.Fatal("channel missing from the chat list")
+		return nil
+	}
+	first := e.send(t, owner, cid, "o-1", "one").json()["id"].(string)
+	e.send(t, owner, cid, "o-2", "two")
+	e.send(t, owner, cid, "o-3", "three")
+	if c := entry(); c["unread_count"] != float64(3) || c["first_unread_message_id"] != first {
+		t.Fatalf("after three posts: %v", c)
+	}
+	if r := e.do(t, request{method: http.MethodPost, path: "/chats/" + cid + "/read", token: bob.access, body: map[string]any{"message_id": first}}); r.Code != http.StatusOK || r.json()["unread_count"] != float64(2) {
+		t.Fatalf("read the first post: %d %s", r.Code, r.Body)
+	}
+	if c := entry(); c["unread_count"] != float64(2) {
+		t.Fatalf("after reading one: %v", c)
+	}
+	if r := e.send(t, owner, cid, "o-4", "@all wake up"); r.Code != http.StatusCreated {
+		t.Fatalf("post with @all: %d %s", r.Code, r.Body)
+	}
+	if c := entry(); c["unread_count"] != float64(3) || c["unread_mentions_count"] != float64(0) {
+		t.Fatalf("@all is plain text in a channel: %v", c)
+	}
+	if r := e.send(t, owner, cid, "o-5", "@bob thanks"); r.Code != http.StatusCreated {
+		t.Fatalf("post with a mention: %d %s", r.Code, r.Body)
+	}
+	if c := entry(); c["unread_count"] != float64(4) || c["unread_mentions_count"] != float64(1) {
+		t.Fatalf("a personal mention still counts: %v", c)
+	}
+}

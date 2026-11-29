@@ -575,6 +575,56 @@ func (s *Service) receiptsFor(ctx context.Context, viewer int64, entries []postg
 // unreadCounts returns the viewer's unread counts. One chat reads its own counter (or counts that chat) instead
 // of rebuilding every counter of the user.
 func (s *Service) unreadCounts(ctx context.Context, viewer int64, entries []postgres.ChatEntry) (map[int64]int64, error) {
+	counts, err := s.counterUnread(ctx, viewer, entries)
+	if err != nil {
+		return nil, err
+	}
+	return s.withChannelUnread(ctx, viewer, entries, counts)
+}
+
+func (s *Service) withChannelUnread(ctx context.Context, viewer int64, entries []postgres.ChatEntry, counts map[int64]int64) (map[int64]int64, error) {
+	var channels []postgres.ChatEntry
+	for _, e := range entries {
+		if e.Chat.IsChannel() {
+			channels = append(channels, e)
+		}
+	}
+	if len(channels) == 0 {
+		return counts, nil
+	}
+	out := make(map[int64]int64, len(counts)+len(channels))
+	for id, n := range counts {
+		out[id] = n
+	}
+	var mu sync.Mutex
+	var firstErr error
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, lastMessageWorkers)
+	for _, e := range channels {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			n, err := s.countOne(ctx, viewer, e)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				firstErr = err
+				return
+			}
+			out[e.Chat.ID] = n
+		})
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+func (s *Service) counterUnread(ctx context.Context, viewer int64, entries []postgres.ChatEntry) (map[int64]int64, error) {
+	if len(entries) == 1 && entries[0].Chat.IsChannel() {
+		return map[int64]int64{}, nil
+	}
 	if len(entries) == 1 {
 		counts, built, err := s.d.Unread.Get(ctx, viewer)
 		if err != nil {
@@ -630,6 +680,9 @@ func (s *Service) rebuildUnread(ctx context.Context, userID int64) (map[int64]in
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, lastMessageWorkers)
 		for _, e := range entries {
+			if e.Chat.IsChannel() {
+				continue
+			}
 			wg.Go(func() {
 				sem <- struct{}{}
 				defer func() { <-sem }()

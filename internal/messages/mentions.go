@@ -12,6 +12,11 @@ import (
 func (s *Service) resolveMentions(ctx context.Context, chatID, sender int64, text string) ([]int64, bool) {
 	names, all := mentions.Parse(text)
 	if all {
+		if channel, err := s.isChannel(ctx, chatID); err != nil || channel {
+			all = false
+		}
+	}
+	if all {
 		p, err := s.d.Store.Chats().Participant(ctx, chatID, sender)
 		if err != nil || (p.Role != postgres.RoleOwner && p.Role != postgres.RoleAdmin) {
 			all = false

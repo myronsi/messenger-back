@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,6 +69,7 @@ type Fanout struct {
 	members  func(ctx context.Context, chatID int64) ([]int64, error)
 	reacts   func(ctx context.Context, chatID int64, ids []int64) (map[int64][]scylla.Reaction, error)
 	replies  ReplyLookup
+	online   func(ctx context.Context, userIDs ...int64) (map[int64]bool, error)
 	ids      messages.IDSource
 	basePath string
 	log      *slog.Logger
@@ -91,6 +93,7 @@ type FanoutDeps struct {
 	// Reactions loads the reactions of messages (for edit events).
 	Reactions func(ctx context.Context, chatID int64, ids []int64) (map[int64][]scylla.Reaction, error)
 	Replies   ReplyLookup
+	Online    func(ctx context.Context, userIDs ...int64) (map[int64]bool, error)
 	// IDs numbers the events (event_id).
 	IDs      messages.IDSource
 	BasePath string
@@ -116,7 +119,7 @@ func NewFanout(d FanoutDeps) *Fanout {
 	if d.Metrics == nil {
 		d.Metrics = noFanoutMetrics{}
 	}
-	return &Fanout{bus: d.Bus, dir: d.Directory, store: d.Store, members: d.Members, reacts: d.Reactions, replies: d.Replies, ids: d.IDs, basePath: d.BasePath, log: d.Log, metrics: d.Metrics}
+	return &Fanout{bus: d.Bus, dir: d.Directory, store: d.Store, members: d.Members, reacts: d.Reactions, replies: d.Replies, online: d.Online, ids: d.IDs, basePath: d.BasePath, log: d.Log, metrics: d.Metrics}
 }
 
 // eventID numbers an event; without an id source (Redis lost the node lease) the event still goes out.
@@ -307,6 +310,82 @@ func (f *Fanout) messageEvent(ctx context.Context, typ string, m scylla.Message,
 // MessageCreated implements messages.Notifier.
 func (f *Fanout) MessageCreated(ctx context.Context, m scylla.Message, recipients []int64, clientTempID string) {
 	f.messageEvent(ctx, "message", m, recipients, nil, clientTempID)
+}
+
+const (
+	onlineChunk = 1000
+	stranger    = int64(0)
+)
+
+func (f *Fanout) onlineAmong(ctx context.Context, userIDs []int64) []int64 {
+	if f.online == nil {
+		return userIDs
+	}
+	out := make([]int64, 0, len(userIDs))
+	for start := 0; start < len(userIDs); start += onlineChunk {
+		chunk := userIDs[start:min(start+onlineChunk, len(userIDs))]
+		on, err := f.online(ctx, chunk...)
+		if err != nil {
+			f.log.WarnContext(ctx, "online subscribers", "error", err)
+			return userIDs
+		}
+		for _, uid := range chunk {
+			if on[uid] {
+				out = append(out, uid)
+			}
+		}
+	}
+	return out
+}
+
+func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recipients []int64, clientTempID string) {
+	sender := stranger
+	if m.SenderID != nil {
+		sender = *m.SenderID
+	}
+	start := time.Now()
+	shared, ok := f.renderMessage(ctx, m, []int64{stranger}, nil, "")[stranger]
+	f.metrics.FanoutRendered("channel_post", time.Since(start))
+	if !ok {
+		return
+	}
+	raw, err := f.encode("message", m.ChatID, map[string]any{"message": shared}, "")
+	if err != nil {
+		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "message")
+		return
+	}
+	others := make([]int64, 0, len(recipients))
+	for _, uid := range f.onlineAmong(ctx, recipients) {
+		if uid != sender {
+			others = append(others, uid)
+		}
+	}
+	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: m.ChatID, Event: raw}, others)
+	if sender != stranger && slices.Contains(recipients, sender) {
+		f.messageEvent(ctx, "message", m, []int64{sender}, nil, clientTempID)
+	}
+}
+
+func (f *Fanout) publishSame(ctx context.Context, fr frame, recipients []int64) {
+	if len(recipients) == 0 {
+		return
+	}
+	b, err := json.Marshal(fr)
+	if err != nil {
+		f.log.ErrorContext(ctx, "encode frame", "error", err)
+		return
+	}
+	payloads := make(map[int64][]byte, len(recipients))
+	for _, uid := range recipients {
+		payloads[uid] = b
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := f.bus.PublishEach(ctx, payloads); err != nil {
+		f.log.WarnContext(ctx, "publish events", "error", err, "recipients", len(payloads))
+	}
+	f.metrics.FanoutPublished(len(payloads), time.Since(start))
 }
 
 // MessageEdited implements messages.Notifier.

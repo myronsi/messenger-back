@@ -171,6 +171,8 @@ WHERE p.user_id = @user_id AND p.is_request
 
 -- name: GetChatWithRequestHolders :one
 SELECT sqlc.embed(c),
-       ARRAY(SELECT p.user_id FROM participants p WHERE p.chat_id = c.id AND p.is_request ORDER BY p.user_id)::bigint[] AS request_holders
+       (CASE WHEN c.type = 'direct'
+             THEN ARRAY(SELECT p.user_id FROM participants p WHERE p.chat_id = c.id AND p.is_request ORDER BY p.user_id)
+             ELSE '{}' END)::bigint[] AS request_holders
 FROM chats c
 WHERE c.id = @id;

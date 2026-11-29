@@ -61,6 +61,10 @@ func (r *recorder) MessageCreated(_ context.Context, m scylla.Message, recipient
 	r.mu.Unlock()
 }
 
+func (r *recorder) ChannelPostCreated(ctx context.Context, m scylla.Message, recipients []int64, clientTempID string) {
+	r.MessageCreated(ctx, m, recipients, clientTempID)
+}
+
 func (r *recorder) MessageDeleted(_ context.Context, _, _ int64, scope string, recipients []int64) {
 	r.mu.Lock()
 	r.deleted = append(r.deleted, scope)

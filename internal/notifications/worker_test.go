@@ -494,3 +494,27 @@ func TestPreviewCarriesAPictureTokenOnlyForPictures(t *testing.T) {
 		})
 	}
 }
+
+func TestChannelPreviewShowsTheChannelNotTheAdmin(t *testing.T) {
+	w, q, s, j := workerFixture()
+	previews(q)
+	name := "Daily News"
+	w.Chats = chatFake{chat: postgres.Chat{ID: 3, Type: postgres.ChatGroup, Name: &name, GroupMode: postgres.ModeChannel}}
+	w.Social = socialFake{}
+	if err := w.Handle(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	p := s.sent[0]
+	if p.Title != "Daily News" || p.SenderID != "" || p.Body != "private message" || !p.Preview {
+		t.Fatalf("channel payload: %+v", p)
+	}
+	if _, err := w.Tokens.ParseAvatar(p.AvatarToken); err == nil {
+		t.Fatalf("a channel push carries the admin's avatar: %+v", p)
+	}
+}
+
+func TestWideJobsSendMoreAtOnce(t *testing.T) {
+	if sendsFor(wideJob) != sendsAtOnce || sendsFor(wideJob+1) != wideSends {
+		t.Fatalf("sendsFor: %d %d", sendsFor(wideJob), sendsFor(wideJob+1))
+	}
+}

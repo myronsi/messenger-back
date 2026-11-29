@@ -23,6 +23,9 @@ const (
 	jobsAtOnce    = 4
 	jobsPerTick   = 20
 	sendsAtOnce   = 8
+	wideSends     = 64
+	wideJob       = 500
+	hiddenAtOnce  = 16
 	jobTimeout    = 75 * time.Second
 	jobLifetime   = 15 * time.Minute
 	maxAttempts   = 8
@@ -217,31 +220,34 @@ type jobContent struct {
 	chatID   int64
 	message  int64
 	groupPic bool
+	channel  bool
 	image    bool
 }
 
 func (w *Worker) content(ctx context.Context, j postgres.NotificationJob, m scylla.Message, devices []postgres.NotificationDevice,
 	eligible map[int64]postgres.NotificationRecipient) (jobContent, error) {
 	out := jobContent{payloads: map[int64]Payload{}, senderID: *m.SenderID, chatID: j.ChatID, message: j.MessageID}
-	var previewers []int64
+	var people []int64
+	seen := map[int64]bool{}
 	for _, d := range devices {
-		r, ok := eligible[d.UserID]
-		if !ok {
+		if _, ok := eligible[d.UserID]; ok && !seen[d.UserID] {
+			seen[d.UserID] = true
+			people = append(people, d.UserID)
+		}
+	}
+	hidden, err := w.hiddenFor(ctx, j.ChatID, j.MessageID, people)
+	if err != nil {
+		return out, err
+	}
+	var previewers []int64
+	for _, uid := range people {
+		r := eligible[uid]
+		if hidden[uid] {
 			continue
 		}
-		if _, done := out.payloads[d.UserID]; done {
-			continue
-		}
-		hidden, err := w.Messages.Hidden(ctx, d.UserID, j.ChatID, j.MessageID)
-		if err != nil {
-			return out, err
-		}
-		if hidden {
-			continue
-		}
-		out.payloads[d.UserID] = Payload{}
+		out.payloads[uid] = Payload{}
 		if r.Preferences.Previews {
-			previewers = append(previewers, d.UserID)
+			previewers = append(previewers, uid)
 		}
 	}
 	if len(out.payloads) == 0 {
@@ -250,6 +256,9 @@ func (w *Worker) content(ctx context.Context, j postgres.NotificationJob, m scyl
 	chat, err := w.Chats.Get(ctx, j.ChatID)
 	if err != nil {
 		return out, err
+	}
+	if chat.IsChannel() {
+		previewers = nil
 	}
 	kind := w.contentType(ctx, m)
 	base := Payload{
@@ -271,6 +280,7 @@ func (w *Worker) content(ctx context.Context, j postgres.NotificationJob, m scyl
 		}
 	}
 	out.groupPic = chat.Type == postgres.ChatGroup && chat.AvatarAttachmentID != nil
+	out.channel = chat.IsChannel()
 	out.image = HasImage(m, kind)
 	for uid := range out.payloads {
 		r := eligible[uid]
@@ -279,7 +289,15 @@ func (w *Worker) content(ctx context.Context, j postgres.NotificationJob, m scyl
 		if m.MentionsAll || slices.Contains(m.Mentions, uid) {
 			p.Kind = MentionKind
 		}
-		if r.Preferences.Previews {
+		if r.Preferences.Previews && chat.IsChannel() {
+			p.Preview = true
+			if chat.Name != nil {
+				p.Title = clip(emoji.Plain(*chat.Name), titleRunes)
+			}
+			if body := pushBody(m); body != "" {
+				p.Body = clip(emoji.Plain(body), bodyRunes)
+			}
+		} else if r.Preferences.Previews {
 			p.Preview, p.SenderID = true, fmt.Sprint(*m.SenderID)
 			p.Title = clip(emoji.Plain(cmp.Or(names[uid], senderName)), titleRunes)
 			if body := pushBody(m); body != "" {
@@ -341,7 +359,7 @@ func (w *Worker) sign(p Payload, d postgres.NotificationDevice, c jobContent) Pa
 	if p.Preview {
 		if c.groupPic {
 			p.AvatarToken = w.Tokens.ChatAvatar(uid, d.ID, d.SessionID, c.chatID)
-		} else {
+		} else if !c.channel {
 			p.AvatarToken = w.Tokens.Avatar(uid, d.ID, d.SessionID, c.senderID)
 		}
 		if c.image {
@@ -357,7 +375,7 @@ func (w *Worker) deliver(ctx context.Context, messageID int64, sends []delivery)
 		pending error
 		wg      sync.WaitGroup
 	)
-	slots := make(chan struct{}, sendsAtOnce)
+	slots := make(chan struct{}, sendsFor(len(sends)))
 	for _, s := range sends {
 		select {
 		case slots <- struct{}{}:
@@ -376,6 +394,39 @@ func (w *Worker) deliver(ctx context.Context, messageID int64, sends []delivery)
 	}
 	wg.Wait()
 	return pending
+}
+
+func sendsFor(n int) int {
+	if n > wideJob {
+		return wideSends
+	}
+	return sendsAtOnce
+}
+
+func (w *Worker) hiddenFor(ctx context.Context, chatID, messageID int64, userIDs []int64) (map[int64]bool, error) {
+	out := make(map[int64]bool, len(userIDs))
+	var (
+		mu       sync.Mutex
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	slots := make(chan struct{}, hiddenAtOnce)
+	for _, uid := range userIDs {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			hidden, err := w.Messages.Hidden(ctx, uid, chatID, messageID)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				firstErr = err
+				return
+			}
+			out[uid] = hidden
+		})
+	}
+	wg.Wait()
+	return out, firstErr
 }
 
 func (w *Worker) deliverOne(ctx context.Context, messageID int64, s delivery) error {

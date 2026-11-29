@@ -321,6 +321,7 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 		chatID  int64
 		members []int64
 		holders []int64
+		channel bool
 	}
 	var checked []target
 	for _, chatID := range chatIDs {
@@ -346,12 +347,12 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 		if err != nil {
 			return nil, err
 		}
-		checked = append(checked, target{chatID, members, holders})
+		checked = append(checked, target{chatID, members, holders, chat.IsChannel()})
 	}
 	out := make([]scylla.Message, 0, len(checked)*len(sources))
 	for _, t := range checked {
 		for _, src := range sources {
-			m, err := s.forwardCopy(ctx, userID, t.chatID, t.members, t.holders, src)
+			m, err := s.forwardCopy(ctx, userID, t.chatID, t.members, t.holders, t.channel, src)
 			if err != nil {
 				return out, err
 			}
@@ -362,7 +363,7 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 	return out, nil
 }
 
-func (s *Service) forwardCopy(ctx context.Context, sender, chatID int64, members, holders []int64, src forwardSource) (scylla.Message, error) {
+func (s *Service) forwardCopy(ctx context.Context, sender, chatID int64, members, holders []int64, channel bool, src forwardSource) (scylla.Message, error) {
 	id, err := s.d.IDs.Next()
 	if err != nil {
 		return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -389,7 +390,7 @@ func (s *Service) forwardCopy(ctx context.Context, sender, chatID int64, members
 		return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	s.notificationReady(ctx, m)
-	s.delivered(ctx, m, members, "")
+	s.delivered(ctx, m, members, "", channel)
 	return m, nil
 }
 
