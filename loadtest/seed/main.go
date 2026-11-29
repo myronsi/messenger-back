@@ -153,7 +153,10 @@ func run(n, channel int, out, allowEnv string) error {
 const seedWorkers = 8
 
 func seedUser(ctx context.Context, svc *auth.Service, i int, password string) (User, error) {
-	client := auth.Client{IP: netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), UserAgent: "loadtest-seed"}
+	if i < 0 || i > 0xffffff {
+		return User{}, fmt.Errorf("user %d: at most %d users", i, 0xffffff)
+	}
+	client := auth.Client{IP: netip.AddrFrom4([4]byte{10, byte(i >> 16 & 0xff), byte(i >> 8 & 0xff), byte(i & 0xff)}), UserAgent: "loadtest-seed"}
 	name := fmt.Sprintf("load_%05d", i)
 	tokens, err := svc.Register(ctx, client, name, "Load "+strconv.Itoa(i), password, nil, auth.Consent{})
 	if errors.Is(err, auth.ErrUsernameTaken) {
