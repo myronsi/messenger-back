@@ -36,6 +36,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "thread_root_id": {
+              "description": "Comment on this channel post instead of posting (see SendMessageRequest.thread_root_id).",
+              "$ref": "../../openapi.yaml#/components/schemas/Id"
             }
           },
           "required": [
@@ -75,6 +79,10 @@
                   "type": "null"
                 }
               ]
+            },
+            "thread_root_id": {
+              "description": "Comment on this channel post instead of posting (see SendMessageRequest.thread_root_id).",
+              "$ref": "../../openapi.yaml#/components/schemas/Id"
             }
           },
           "required": [

@@ -102,6 +102,22 @@ func (r *Messages) GetMany(ctx context.Context, chatID int64, messageIDs []int64
 	if err != nil {
 		return nil, fmt.Errorf("get messages: %w", err)
 	}
+	var missing []int64
+	for _, id := range uniqueIDs(messageIDs) {
+		if _, ok := out[id]; !ok && ids.IsSnowflake(id) {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return out, nil
+	}
+	comments, err := r.threadMessages(ctx, sess, chatID, missing)
+	if err != nil {
+		return nil, fmt.Errorf("get messages: %w", err)
+	}
+	for id, m := range comments {
+		out[id] = m
+	}
 	return out, nil
 }
 

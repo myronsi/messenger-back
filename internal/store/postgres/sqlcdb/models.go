@@ -132,10 +132,30 @@ type CallStartRequest struct {
 	CreatedAt       time.Time
 }
 
+type ChannelCommentBan struct {
+	ChatID    int64
+	UserID    int64
+	BannedBy  *int64
+	CreatedAt time.Time
+}
+
+type ChannelCommentCount struct {
+	ChatID    int64
+	MessageID int64
+	Count     int64
+}
+
 type ChannelPostView struct {
 	ChatID    int64
 	MessageID int64
 	Views     int64
+}
+
+type ChannelPostsWithoutComment struct {
+	ChatID      int64
+	MessageID   int64
+	TurnedOffBy *int64
+	CreatedAt   time.Time
 }
 
 type ChannelReaction struct {
@@ -174,6 +194,8 @@ type Chat struct {
 	PublicName             *string
 	GroupMode              string
 	SignPosts              bool
+	CommentsEnabled        bool
+	CommentSlowMode        int32
 }
 
 type ChatBan struct {
@@ -435,6 +457,7 @@ type Participant struct {
 	HiddenAt               *time.Time
 	Engaged                bool
 	IsRequest              bool
+	NotifyComments         bool
 }
 
 type Playlist struct {

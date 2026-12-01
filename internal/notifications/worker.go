@@ -172,7 +172,7 @@ func (w *Worker) Handle(ctx context.Context, j postgres.NotificationJob) error {
 	eligible := map[int64]postgres.NotificationRecipient{}
 	ids := make([]int64, 0, len(recipients))
 	for _, r := range recipients {
-		read := r.LastReadMessageID != nil && *r.LastReadMessageID >= m.ID
+		read := m.ThreadRootID == nil && r.LastReadMessageID != nil && *r.LastReadMessageID >= m.ID
 		if r.JoinedAt.After(m.CreatedAt) || read || r.Blocked || !r.Preferences.Enabled {
 			continue
 		}

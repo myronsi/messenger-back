@@ -13,6 +13,7 @@ SELECT c.*, (SELECT count(*) FROM participants x WHERE x.chat_id = c.id)::int AS
 FROM chats c
 WHERE c.public_name IS NOT NULL
   AND (LOWER(c.public_name) LIKE LOWER(@prefix::text) || '%' OR LOWER(c.name) LIKE '%' || LOWER(@contains::text) || '%')
+  AND (sqlc.narg(mode)::text IS NULL OR c.group_mode = sqlc.narg(mode)::text)
   AND (sqlc.narg(after_id)::bigint IS NULL OR c.id > sqlc.narg(after_id)::bigint)
 ORDER BY c.id
 LIMIT @max_rows;

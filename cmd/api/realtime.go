@@ -174,6 +174,7 @@ func startRealtime(p *app.Process, pg *postgres.Store, rd *redis.Store, sc *scyl
 	}
 	dir := users.NewDirectory(pg, presence, cfg.HTTP.BasePath).WithLabels(mod)
 
+	threads := redis.NewThreadWatch(rdb, "")
 	var svc *messages.Service
 	counter := stats.NewDayCounter(pg.MessageCounts(), log)
 	fan := realtime.NewFanout(realtime.FanoutDeps{
@@ -182,9 +183,10 @@ func startRealtime(p *app.Process, pg *postgres.Store, rd *redis.Store, sc *scyl
 		Reactions: repo.Reactions,
 		Replies:   repo,
 		Online:    presence.Online,
+		Threads:   threads.Viewers,
 	})
 	svc = messages.New(messages.Deps{
-		Messages: repo, Store: pg, Members: members, Unread: redis.NewUnread(rdb, ""),
+		Messages: repo, Store: pg, Members: members, Threads: threads, SlowMode: redis.NewSlowMode(rdb, ""), Unread: redis.NewUnread(rdb, ""),
 		Dedup: redis.NewDedup(rdb, "", 0), IDs: idsrc, Notifier: fan, Accepted: p.Metrics.MessageAccepted, Log: log,
 		Events: st.events, QueueNotification: pg.Notifications().Enqueue, NotificationReady: pg.Notifications().Ready, Emoji: emoji.New(pg), Moderation: mod,
 		Counter: counter, Changes: pg.Sync(), Imports: raw, Directory: dir, Maps: maps.NewSigner(maps.DeriveKey(cfg.JWTSecret.Reveal())),
@@ -255,6 +257,10 @@ type searchAccess struct {
 
 func (a searchAccess) ChatIDs(ctx context.Context, userID int64) ([]int64, error) {
 	return a.pg.Social().ChatIDs(ctx, userID)
+}
+
+func (a searchAccess) ChannelIDs(ctx context.Context, userID int64) ([]int64, error) {
+	return a.pg.Social().ChannelIDs(ctx, userID)
 }
 
 func (a searchAccess) ClearedBounds(ctx context.Context, userID int64, chatIDs []int64) (map[int64]int64, error) {

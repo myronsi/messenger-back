@@ -147,3 +147,53 @@ func TestPostStatsAreMergedAndSentToOnlineSubscribers(t *testing.T) {
 		t.Fatalf("a flush without changes published: %v", bus.sent)
 	}
 }
+
+func TestCommentsGoOnlyToOpenThreads(t *testing.T) {
+	pg := testenv.Postgres(t)
+	ctx := context.Background()
+	user := func(name string) int64 {
+		u, err := pg.Users().Register(ctx, name, name, "hash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.ID
+	}
+	owner, bob, carol, dave := user("owner"), user("bob"), user("carol"), user("dave")
+	channel, err := pg.Chats().CreateGroup(ctx, postgres.NewGroup{OwnerID: owner, Name: "News", Mode: postgres.ModeChannel, MemberIDs: []int64{bob, carol, dave}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := int64(50)
+	if err := pg.ChannelComments().Added(ctx, channel.ID, []int64{root}); err != nil {
+		t.Fatal(err)
+	}
+	bus := &capturedBus{sent: map[int64]string{}}
+	gen, _ := ids.NewGenerator(1)
+	threads := func(_ context.Context, chatID, rootID int64) ([]int64, error) {
+		if chatID == channel.ID && rootID == root {
+			return []int64{carol}, nil
+		}
+		return nil, nil
+	}
+	members := func(context.Context, int64) ([]int64, error) { return []int64{owner, bob, carol, dave}, nil }
+	f := NewFanout(FanoutDeps{Bus: bus, Directory: users.NewDirectory(pg, nil, "/api/v2"), Store: pg, IDs: gen, BasePath: "/api/v2", Threads: threads, Members: members})
+	text := "first!"
+	c := scylla.Message{ChatID: channel.ID, ID: 51, SenderID: &bob, Type: scylla.TypeText, Content: &text, ThreadRootID: &root}
+	f.CommentCreated(ctx, c, "tmp-c")
+	if _, ok := bus.sent[dave]; ok {
+		t.Fatal("a subscriber without the thread open got the comment")
+	}
+	if !strings.Contains(bus.sent[carol], `"thread_root_id":"50"`) || strings.Contains(bus.sent[carol], "tmp-c") {
+		t.Fatalf("thread viewer: %s", bus.sent[carol])
+	}
+	if !strings.Contains(bus.sent[bob], "tmp-c") {
+		t.Fatalf("the author's own copy: %s", bus.sent[bob])
+	}
+
+	bus.sent = map[int64]string{}
+	f.PostStatsChanged(ctx, channel.ID, []int64{root})
+	f.FlushPostStats(ctx)
+	if !strings.Contains(bus.sent[dave], `"comment_count":1`) || !strings.Contains(bus.sent[dave], `"comments_enabled":true`) {
+		t.Fatalf("post stats with the comment count: %s", bus.sent[dave])
+	}
+}

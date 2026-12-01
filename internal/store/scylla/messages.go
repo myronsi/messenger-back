@@ -68,6 +68,37 @@ type Message struct {
 	MentionsAll  bool
 	Import       *Import
 	Payload      *string
+	ThreadRootID *int64
+	ParentID     *int64
+}
+
+func (m Message) Lane() int64 {
+	if m.ParentID != nil {
+		return *m.ParentID
+	}
+	if m.ThreadRootID != nil {
+		return *m.ThreadRootID
+	}
+	return 0
+}
+
+type place struct {
+	bucket int
+	lane   int64
+}
+
+func (p place) table() string {
+	if p.lane != 0 {
+		return "thread_messages"
+	}
+	return "messages"
+}
+
+func (p place) key(chatID, messageID int64) (string, []any) {
+	if p.lane != 0 {
+		return `chat_id = ? AND lane_id = ? AND bucket = ? AND message_id = ?`, []any{chatID, p.lane, p.bucket, messageID}
+	}
+	return `chat_id = ? AND bucket = ? AND message_id = ?`, []any{chatID, p.bucket, messageID}
 }
 
 type Import struct {
@@ -110,6 +141,7 @@ type Reaction struct {
 // most one of Before, After and Around; none means the newest messages.
 type PageQuery struct {
 	ChatID int64
+	Lane   int64
 	Viewer int64
 	Before int64
 	After  int64
@@ -169,6 +201,7 @@ type MessageRepository interface {
 	// for a big chat; when it fails or is cancelled, calling it again continues where it stopped. Call it once
 	// more after DeleteGracePeriod to catch writes that were in flight.
 	DeleteChat(ctx context.Context, chatID int64) error
+	Lanes(ctx context.Context, chatID int64) ([]int64, error)
 }
 
 // BucketOf returns the bucket of a message created at t.
@@ -209,7 +242,20 @@ import_id, import_sender, original_at, payload`
 
 const selectColumns = messageColumns + `, removed_by_moderation, moderation_reason_code, moderation_reason_text`
 
+const threadSelectColumns = selectColumns + `, thread_root_id, parent_id`
+
+func scanThreadMessage(chatID int64, scan func(dest ...any) bool) (Message, bool) {
+	var root, parent *int64
+	m, ok := scanMessageWith(chatID, scan, &root, &parent)
+	m.ThreadRootID, m.ParentID = root, parent
+	return m, ok
+}
+
 func scanMessage(chatID int64, scan func(dest ...any) bool) (Message, bool) {
+	return scanMessageWith(chatID, scan)
+}
+
+func scanMessageWith(chatID int64, scan func(dest ...any) bool, extra ...any) (Message, bool) {
 	var (
 		m          = Message{ChatID: chatID}
 		sender     *int64
@@ -228,8 +274,9 @@ func scanMessage(chatID int64, scan func(dest ...any) bool) (Message, bool) {
 		importKey  *string
 		originalAt *time.Time
 	)
-	if !scan(&m.ID, &sender, &m.Type, &content, &attachment, &m.ReplyTo, &fwdID, &fwdSender, &fwdName, &edited, &deleted, &m.CreatedAt, &m.AlbumIDs, &m.StickerID, &m.Mentions, &all,
-		&importID, &importKey, &originalAt, &m.Payload, &removed, &modCode, &modText) {
+	dest := []any{&m.ID, &sender, &m.Type, &content, &attachment, &m.ReplyTo, &fwdID, &fwdSender, &fwdName, &edited, &deleted, &m.CreatedAt, &m.AlbumIDs, &m.StickerID, &m.Mentions, &all,
+		&importID, &importKey, &originalAt, &m.Payload, &removed, &modCode, &modText}
+	if !scan(append(dest, extra...)...) {
 		return Message{}, false
 	}
 	if importID != nil && importKey != nil && originalAt != nil {
@@ -304,6 +351,9 @@ func (r *Messages) Insert(ctx context.Context, m Message) error {
 	}
 	defer cancel()
 	bucket := insertBucket(m)
+	if m.ThreadRootID != nil {
+		return r.insertThreadMessage(ctx, sess, m, bucket)
+	}
 
 	// The bucket and the location are written before the message (in parallel, every time: a cache of
 	// written buckets would go stale when another instance deletes the chat), so a message that can be read
@@ -367,22 +417,25 @@ func insertValues(m Message, bucket int) []any {
 // provisionalLocationTTL is how long the location of an insert that did not complete survives.
 const provisionalLocationTTL = 7 * 24 * time.Hour
 
-func (r *Messages) get(ctx context.Context, sess *gocql.Session, chatID, messageID int64) (Message, int, error) {
+func (r *Messages) get(ctx context.Context, sess *gocql.Session, chatID, messageID int64) (Message, place, error) {
 	bucket, err := r.bucketFor(ctx, sess, chatID, messageID)
 	if err != nil {
-		return Message{}, 0, err
+		return Message{}, place{}, err
 	}
 	iter := sess.Query(`SELECT `+selectColumns+` FROM messages WHERE chat_id = ? AND bucket = ? AND message_id = ?`,
 		chatID, bucket, messageID).WithContext(ctx).Iter()
 	m, ok := scanMessage(chatID, iter.Scan)
 	if err := iter.Close(); err != nil {
-		return Message{}, 0, fmt.Errorf("get message: %w", err)
+		return Message{}, place{}, fmt.Errorf("get message: %w", err)
 	}
 	// A row without a type is what an update of a missing message would leave; it does not exist.
-	if !ok || m.Type == "" {
-		return Message{}, 0, ErrNotFound
+	if ok && m.Type != "" {
+		return m, place{bucket: bucket}, nil
 	}
-	return m, bucket, nil
+	if !ids.IsSnowflake(messageID) {
+		return Message{}, place{}, ErrNotFound
+	}
+	return r.getThreadMessage(ctx, sess, chatID, messageID, bucket)
 }
 
 func (r *Messages) Get(ctx context.Context, chatID, messageID int64) (Message, error) {
@@ -422,17 +475,18 @@ func (r *Messages) Edit(ctx context.Context, chatID, messageID int64, content st
 		return err
 	}
 	defer cancel()
-	m, bucket, err := r.get(ctx, sess, chatID, messageID)
+	m, loc, err := r.get(ctx, sess, chatID, messageID)
 	if err != nil {
 		return err
 	}
 	if m.Deleted {
 		return ErrNotFound
 	}
+	where, key := loc.key(chatID, messageID)
 	// Edits and deletes are lightweight transactions, so they are serialized per message: an edit racing a
 	// delete for everyone can never write the text back. Both are rare, so the extra round trips are fine.
-	applied, err := sess.Query(`UPDATE messages SET content = ?, edited_at = ?, mentions = ?, mentions_all = ? WHERE chat_id = ? AND bucket = ? AND message_id = ? IF deleted = false`,
-		content, at, mentionSet(mentions), mentionsAll(all), chatID, bucket, messageID).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
+	applied, err := sess.Query(`UPDATE `+loc.table()+` SET content = ?, edited_at = ?, mentions = ?, mentions_all = ? WHERE `+where+` IF deleted = false`,
+		append([]any{content, at, mentionSet(mentions), mentionsAll(all)}, key...)...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
 	if err != nil {
 		return fmt.Errorf("edit message: %w", err)
 	}
@@ -448,14 +502,15 @@ func (r *Messages) Delete(ctx context.Context, chatID, messageID int64) error {
 		return err
 	}
 	defer cancel()
-	_, bucket, err := r.get(ctx, sess, chatID, messageID)
+	_, loc, err := r.get(ctx, sess, chatID, messageID)
 	if err != nil {
 		return err
 	}
+	where, key := loc.key(chatID, messageID)
 	// A lightweight transaction like Edit, so the two are serialized (mixing them with plain writes would
 	// order them by client timestamps instead). Deleting twice is harmless.
-	_, err = sess.Query(`UPDATE messages SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null WHERE chat_id = ? AND bucket = ? AND message_id = ? IF EXISTS`,
-		chatID, bucket, messageID).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
+	_, err = sess.Query(`UPDATE `+loc.table()+` SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null WHERE `+where+` IF EXISTS`,
+		key...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
 	if err != nil {
 		return fmt.Errorf("delete message: %w", err)
 	}
@@ -468,12 +523,13 @@ func (r *Messages) Remove(ctx context.Context, chatID, messageID int64, reason M
 		return err
 	}
 	defer cancel()
-	_, bucket, err := r.get(ctx, sess, chatID, messageID)
+	_, loc, err := r.get(ctx, sess, chatID, messageID)
 	if err != nil {
 		return err
 	}
-	_, err = sess.Query(`UPDATE messages SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null, removed_by_moderation = true, moderation_reason_code = ?, moderation_reason_text = ? WHERE chat_id = ? AND bucket = ? AND message_id = ? IF EXISTS`,
-		reason.Code, reason.Text, chatID, bucket, messageID).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
+	where, key := loc.key(chatID, messageID)
+	_, err = sess.Query(`UPDATE `+loc.table()+` SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null, removed_by_moderation = true, moderation_reason_code = ?, moderation_reason_text = ? WHERE `+where+` IF EXISTS`,
+		append([]any{reason.Code, reason.Text}, key...)...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
 	if err != nil {
 		return fmt.Errorf("remove message: %w", err)
 	}
@@ -759,7 +815,7 @@ func (r *Messages) DeleteChat(ctx context.Context, chatID int64) error {
 			return err
 		}
 	}
-	return nil
+	return r.deleteThreads(ctx, sess, chatID, 0)
 }
 
 // each runs fn for every value with bounded parallelism and returns the first error.
@@ -913,7 +969,7 @@ func (r *Messages) DeleteHistory(ctx context.Context, chatID, upTo int64) error 
 			}
 		}
 	}
-	return nil
+	return r.deleteThreads(ctx, sess, chatID, upTo)
 }
 
 func (r *Messages) deleteChunkUpTo(ctx context.Context, sess *gocql.Session, chatID int64, b int, upTo int64) (bool, error) {

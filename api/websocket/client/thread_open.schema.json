@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClientThreadOpenEvent",
+  "description": "You are looking at the comments of this channel post: new, edited and deleted comments are sent to you. Send it again at least every 2 minutes while the thread stays open.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "thread_open"
+    },
+    "client_temp_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/ClientTempId"
+    },
+    "chat_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "data": {
+      "type": "object",
+      "properties": {
+        "message_id": {
+          "$ref": "../../openapi.yaml#/components/schemas/Id"
+        }
+      },
+      "required": [
+        "message_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "type",
+    "client_temp_id",
+    "chat_id",
+    "data"
+  ],
+  "additionalProperties": false
+}

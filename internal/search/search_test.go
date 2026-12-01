@@ -31,6 +31,10 @@ type access struct {
 	pg *postgres.Store
 }
 
+func (a access) ChannelIDs(ctx context.Context, userID int64) ([]int64, error) {
+	return a.pg.Social().ChannelIDs(ctx, userID)
+}
+
 func (a access) ChatIDs(ctx context.Context, userID int64) ([]int64, error) {
 	return a.pg.Social().ChatIDs(ctx, userID)
 }

@@ -157,6 +157,8 @@ func serviceError(w http.ResponseWriter, r *http.Request, log *slog.Logger, what
 		WriteProblem(w, http.StatusConflict, ErrorCodeConflict, details()...)
 	case errors.Is(err, messages.ErrInvalid):
 		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, details()...)
+	case errors.Is(err, messages.ErrRateLimited):
+		WriteProblem(w, http.StatusTooManyRequests, ErrorCodeRateLimited, details()...)
 	case errors.Is(err, messages.ErrUnavailable):
 		log.WarnContext(r.Context(), what, "error", err)
 		w.Header().Set("Retry-After", "2")
@@ -197,9 +199,9 @@ func (c *ChatServer) ListChats(w http.ResponseWriter, r *http.Request, params Li
 			return
 		}
 		switch *params.Folder {
-		case Requests:
+		case ListChatsParamsFolderRequests:
 			*requests = true
-		case All:
+		case ListChatsParamsFolderAll:
 			requests = nil
 		}
 	}

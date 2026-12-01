@@ -518,3 +518,19 @@ func TestWideJobsSendMoreAtOnce(t *testing.T) {
 		t.Fatalf("sendsFor: %d %d", sendsFor(wideJob), sendsFor(wideJob+1))
 	}
 }
+
+func TestCommentPushIgnoresTheReadMarker(t *testing.T) {
+	w, q, s, j := workerFixture()
+	root := int64(1)
+	read := int64(1 << 40)
+	q.recipients[0].LastReadMessageID = &read
+	m := w.Messages.(messageFake)
+	m.m.ThreadRootID = &root
+	w.Messages = m
+	if err := w.Handle(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.sent) != 1 {
+		t.Fatalf("a reply push was dropped because the post was read: %d sent", len(s.sent))
+	}
+}

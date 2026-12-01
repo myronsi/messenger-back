@@ -189,6 +189,7 @@ type MessageParts struct {
 	Contact       *users.View
 	ContactLoaded bool
 	Stats         *postgres.PostStats
+	Comments      *messages.CommentInfo
 }
 
 func PresentReactionCounts(rs []postgres.ReactionCount) []ReactionCount {
@@ -298,6 +299,11 @@ func PresentMessage(m scylla.Message, p MessageParts) Message {
 		views := int(p.Stats.Views)
 		counts := PresentReactionCounts(p.Stats.Reactions)
 		out.ViewCount, out.ReactionCounts = &views, &counts
+	}
+	out.ThreadRootId, out.ParentId = formatIDPtr(m.ThreadRootID), formatIDPtr(m.ParentID)
+	if c := p.Comments; c != nil {
+		n := int(c.Count)
+		out.CommentCount, out.CommentsEnabled = &n, c.Enabled
 	}
 	if !m.Deleted && len(m.Mentions) > 0 {
 		ids := make([]Id, len(m.Mentions))

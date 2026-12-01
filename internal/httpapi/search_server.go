@@ -29,7 +29,15 @@ func (m *MessageServer) SearchMessages(w http.ResponseWriter, r *http.Request, c
 	if !ok {
 		return
 	}
-	m.search(w, r, search.Query{Text: params.Q, ChatID: id, Limit: pageLimit(params.Limit), After: cursorParam(params.After)})
+	q := search.Query{Text: params.Q, ChatID: id, Limit: pageLimit(params.Limit), After: cursorParam(params.After)}
+	if params.In != nil {
+		if !params.In.Valid() {
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "in", Message: "all, posts or comments"})
+			return
+		}
+		q.Scope = string(*params.In)
+	}
+	m.search(w, r, q)
 }
 
 // SearchAllMessages implements GET /search/messages.
@@ -65,6 +73,16 @@ func (m *MessageServer) SearchAllMessages(w http.ResponseWriter, r *http.Request
 	}
 	if params.From != nil {
 		q.From = *params.From
+	}
+	if params.ChatKind != nil {
+		if !params.ChatKind.Valid() {
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "chat_kind", Message: "channel"})
+			return
+		}
+		q.ChannelsOnly = true
+	}
+	if params.IncludeComments != nil {
+		q.IncludeComments = *params.IncludeComments
 	}
 	if params.To != nil {
 		q.To = *params.To

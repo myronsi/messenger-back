@@ -117,6 +117,7 @@ The sender also receives the broadcast `message` event with the stored message (
 | `read` | Mark messages as read up to `message_id` |
 
 | `reaction_add`, `reaction_remove` | Add or remove a reaction |
+| `thread_open`, `thread_close` | You opened or closed the comments of a channel post (`message_id`); comment events reach you only while it is open. Re-send `thread_open` at least every 2 minutes |
 
 | `typing` | Typing, recording a voice message, choosing a sticker or sending a photo, video or file (`action`, not acknowledged). Repeat `is_typing: true` every 3 s while it lasts, send `false` when it ends |
 
@@ -137,7 +138,7 @@ The sender also receives the broadcast `message` event with the stored message (
 | `message`, `edit`, `delete` | Message created, edited or deleted; `delete` with `removed_by_moderation` when moderation removed it (the sender's copy also carries `moderation_reason`) |
 
 | `reaction_add`, `reaction_remove` | Reactions changed (in a channel only to the reacting user's own sessions) |
-| `post_stats` | Channels: merged `view_count` and `reaction_counts` of posts, at most one per post every 10 s, to online subscribers |
+| `post_stats` | Channels: merged `view_count`, `reaction_counts` and `comment_count` of posts (to online subscribers) and of comments (to users with the thread open), at most one per item every 10 s |
 
 | `read` | A user read up to `message_id` |
 

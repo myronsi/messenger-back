@@ -369,14 +369,27 @@ func (c *ChatServer) SearchPublicGroups(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	if n := len([]rune(params.Q)); n < 2 || n > 64 {
-		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "q", Message: "2 to 64 characters"})
+	q := ""
+	if params.Q != nil {
+		q = *params.Q
+	}
+	var mode *postgres.GroupMode
+	if params.Mode != nil {
+		if !params.Mode.Valid() {
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "mode", Message: "unknown value"})
+			return
+		}
+		m := postgres.GroupMode(*params.Mode)
+		mode = &m
+	}
+	if n := len([]rune(q)); (n < 2 && mode == nil) || n == 1 || n > 64 {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "q", Message: "2 to 64 characters, or mode"})
 		return
 	}
 	if !c.lookupAllowed(w, r, p.UserID) {
 		return
 	}
-	items, next, err := c.o.Service.SearchPublicGroups(r.Context(), p.UserID, params.Q, cursorParam(params.After), pageLimit(params.Limit))
+	items, next, err := c.o.Service.SearchPublicGroups(r.Context(), p.UserID, q, mode, cursorParam(params.After), pageLimit(params.Limit))
 	if err != nil {
 		serviceError(w, r, c.o.Log, "search public groups", err)
 		return

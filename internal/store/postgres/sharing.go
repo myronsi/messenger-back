@@ -73,7 +73,7 @@ type SharingRepository interface {
 	PublicName(ctx context.Context, name string) (PublicNameOwner, error)
 	MemberCount(ctx context.Context, chatID int64) (int, error)
 	SetPublicNameAs(ctx context.Context, chatID, actorID int64, name *string) (Chat, error)
-	SearchPublicGroups(ctx context.Context, q string, afterID *int64, limit int) ([]PublicGroupRow, error)
+	SearchPublicGroups(ctx context.Context, q string, mode *GroupMode, afterID *int64, limit int) ([]PublicGroupRow, error)
 
 	CreateInviteLinkAs(ctx context.Context, chatID, actorID int64, token string, name *string, expiresAt *time.Time, maxUses *int32, maxActive int) (InviteLink, error)
 	InviteLinksAs(ctx context.Context, chatID, actorID int64) ([]InviteLink, error)
@@ -144,11 +144,16 @@ func (r sharingRepo) SetPublicNameAs(ctx context.Context, chatID, actorID int64,
 	return out, mapError(err)
 }
 
-func (r sharingRepo) SearchPublicGroups(ctx context.Context, q string, afterID *int64, limit int) ([]PublicGroupRow, error) {
+func (r sharingRepo) SearchPublicGroups(ctx context.Context, q string, mode *GroupMode, afterID *int64, limit int) ([]PublicGroupRow, error) {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
+	var m *string
+	if mode != nil {
+		v := string(*mode)
+		m = &v
+	}
 	rows, err := r.s.q.SearchPublicGroups(ctx, sqlcdb.SearchPublicGroupsParams{
-		Prefix: likeEscape(strings.ToLower(strings.TrimSpace(q))), Contains: likeEscape(strings.ToLower(strings.TrimSpace(q))), AfterID: afterID, MaxRows: clampLimit(limit),
+		Prefix: likeEscape(strings.ToLower(strings.TrimSpace(q))), Contains: likeEscape(strings.ToLower(strings.TrimSpace(q))), Mode: m, AfterID: afterID, MaxRows: clampLimit(limit),
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -162,6 +167,7 @@ func (r sharingRepo) SearchPublicGroups(ctx context.Context, q string, afterID *
 			ClearedBeforeMessageID: row.ClearedBeforeMessageID, BackgroundKind: row.BackgroundKind,
 			BackgroundAttachmentID: row.BackgroundAttachmentID, BackgroundPreset: row.BackgroundPreset,
 			BackgroundColors: row.BackgroundColors, PublicName: row.PublicName, GroupMode: row.GroupMode,
+			CommentsEnabled: row.CommentsEnabled, CommentSlowMode: row.CommentSlowMode,
 		}), MemberCount: int(row.MemberCount)}
 	}
 	return out, nil

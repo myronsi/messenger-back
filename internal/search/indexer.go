@@ -41,6 +41,7 @@ type Doc struct {
 	HasLink   bool      `json:"has_link,omitempty"`
 	HiddenFor []string  `json:"hidden_for,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	RootID    string    `json:"thread_root_id,omitempty"`
 }
 
 // Messages is what the indexer and the searcher read from the message store.
@@ -48,6 +49,7 @@ type Messages interface {
 	Get(ctx context.Context, chatID, messageID int64) (scylla.Message, error)
 	GetMany(ctx context.Context, chatID int64, messageIDs []int64) (map[int64]scylla.Message, error)
 	Page(ctx context.Context, q scylla.PageQuery) (scylla.Page, error)
+	Lanes(ctx context.Context, chatID int64) ([]int64, error)
 	DeletedForMe(ctx context.Context, chatID int64) (map[int64][]int64, error)
 	Hidden(ctx context.Context, userID, chatID, messageID int64) (bool, error)
 	HiddenOf(ctx context.Context, userID, chatID int64, messageIDs []int64) (map[int64]bool, error)
@@ -153,6 +155,9 @@ func (in *Indexer) doc(ctx context.Context, m scylla.Message) Doc {
 	d := Doc{MessageID: id(m.ID), ChatID: id(m.ChatID), Type: m.Type, CreatedAt: m.CreatedAt.UTC()}
 	if m.SenderID != nil {
 		d.SenderID = id(*m.SenderID)
+	}
+	if m.ThreadRootID != nil {
+		d.RootID = id(*m.ThreadRootID)
 	}
 	if text, ok := in.kindText(ctx, m); ok {
 		d.Content = emoji.Plain(text)

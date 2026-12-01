@@ -64,6 +64,7 @@ type messageData struct {
 	Content      *string    `json:"content"`
 	AttachmentID *uuid.UUID `json:"-"`
 	ReplyTo      *int64     `json:"-"`
+	ThreadRootID *int64     `json:"-"`
 }
 
 type targetData struct{ MessageID int64 }
@@ -188,12 +189,16 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 			Content      *string         `json:"content"`
 			AttachmentID *string         `json:"attachment_id"`
 			ReplyTo      json.RawMessage `json:"reply_to"`
+			ThreadRootID json.RawMessage `json:"thread_root_id"`
 		}
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the message event")
 		}
 		m := &messageData{Type: d.Type, Content: d.Content}
 		if m.ReplyTo, err = optionalID(d.ReplyTo, "reply_to"); err != nil {
+			return clientEvent{}, fail("%s", err)
+		}
+		if m.ThreadRootID, err = optionalID(d.ThreadRootID, "thread_root_id"); err != nil {
 			return clientEvent{}, fail("%s", err)
 		}
 		switch d.Type {
@@ -217,7 +222,7 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 			return clientEvent{}, fail("content must be at most 4096 characters")
 		}
 		ev.Message = m
-	case "resend", "read":
+	case "resend", "read", "thread_open", "thread_close":
 		var d struct {
 			MessageID *string `json:"message_id"`
 		}

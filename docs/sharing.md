@@ -55,6 +55,7 @@ location ~ ^/join/([A-Za-z0-9]{22})/?$ {
 - Removing a member bans them (`chat_bans`): they cannot rejoin by link or name and cannot be added until an admin lifts the ban. Leaving does not ban.
 - Account status: `limited` and above cannot create links or public names (`share_group`); `restricted` and above cannot join by link (`join_by_link`).
 - Reserved names (also refused at registration): see `internal/publicnames`.
+- `GET /public-groups` takes `q`, `mode` or both. `mode=channel` without `q` lists every public channel, for the "Discover" section of search; every item carries `group_mode`.
 
 ## Mentions
 

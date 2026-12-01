@@ -171,3 +171,7 @@ WHERE LOWER(u.username) LIKE @prefix::text || '%'
   AND (sqlc.narg(after)::text IS NULL OR LOWER(u.username) > sqlc.narg(after)::text)
 ORDER BY LOWER(u.username)
 LIMIT @max_rows;
+
+-- name: ListChannelIDsOfUser :many
+SELECT p.chat_id FROM participants p JOIN chats c ON c.id = p.chat_id
+WHERE p.user_id = @user_id AND c.group_mode = 'channel';

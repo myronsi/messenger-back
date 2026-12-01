@@ -46,7 +46,18 @@ type Query struct {
 	From, To time.Time
 	After    string
 	Limit    int
+	// Scope inside a channel: "" or ScopeAll, ScopePosts or ScopeComments.
+	Scope string
+	// ChannelsOnly keeps the user's channels; IncludeComments adds comments to a search over all chats.
+	ChannelsOnly    bool
+	IncludeComments bool
 }
+
+const (
+	ScopeAll      = "all"
+	ScopePosts    = "posts"
+	ScopeComments = "comments"
+)
 
 // Hit is a message found, as the store holds it now, and an excerpt with the matches between MarkStart and
 // MarkEnd.
@@ -59,6 +70,7 @@ type Hit struct {
 type Access interface {
 	// ChatIDs are the chats the user is in.
 	ChatIDs(ctx context.Context, userID int64) ([]int64, error)
+	ChannelIDs(ctx context.Context, userID int64) ([]int64, error)
 	IsMember(ctx context.Context, chatID, userID int64) (bool, error)
 	ClearedBounds(ctx context.Context, userID int64, chatIDs []int64) (map[int64]int64, error)
 }
@@ -152,6 +164,14 @@ func request(userID int64, text string, chats []string, q Query) map[string]any 
 	if q.Type != "" {
 		filter = append(filter, map[string]any{"term": map[string]any{"type": q.Type}})
 	}
+	comment := map[string]any{"exists": map[string]any{"field": "thread_root_id"}}
+	mustNot := []any{map[string]any{"term": map[string]any{"hidden_for": id(userID)}}}
+	switch {
+	case q.Scope == ScopeComments:
+		filter = append(filter, comment)
+	case q.Scope == ScopePosts, q.ChatID == 0 && !q.IncludeComments:
+		mustNot = append(mustNot, comment)
+	}
 	if q.Kind == KindLink {
 		filter = append(filter, map[string]any{"term": map[string]any{"has_link": true}})
 	} else if kinds, ok := MediaKinds[q.Kind]; ok {
@@ -184,7 +204,7 @@ func request(userID int64, text string, chats []string, q Query) map[string]any 
 		"query": map[string]any{"bool": map[string]any{
 			"must":     []any{must},
 			"filter":   filter,
-			"must_not": []any{map[string]any{"term": map[string]any{"hidden_for": id(userID)}}},
+			"must_not": mustNot,
 		}},
 		"sort":      []any{map[string]any{"created_at": "desc"}, map[string]any{"message_id": "desc"}},
 		"highlight": map[string]any{"pre_tags": []string{MarkStart}, "post_tags": []string{MarkEnd}, "fields": highlights},
@@ -226,7 +246,11 @@ func (s *Searcher) Search(ctx context.Context, userID int64, q Query) ([]Hit, st
 		}
 		chats = []string{id(q.ChatID)}
 	} else {
-		ids, err := s.access.ChatIDs(ctx, userID)
+		list := s.access.ChatIDs
+		if q.ChannelsOnly {
+			list = s.access.ChannelIDs
+		}
+		ids, err := list(ctx, userID)
 		if err != nil {
 			return nil, "", fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}

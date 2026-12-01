@@ -474,18 +474,20 @@ func (q *Queries) RevokeInviteLink(ctx context.Context, arg RevokeInviteLinkPara
 }
 
 const searchPublicGroups = `-- name: SearchPublicGroups :many
-SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, (SELECT count(*) FROM participants x WHERE x.chat_id = c.id)::int AS member_count
+SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, (SELECT count(*) FROM participants x WHERE x.chat_id = c.id)::int AS member_count
 FROM chats c
 WHERE c.public_name IS NOT NULL
   AND (LOWER(c.public_name) LIKE LOWER($1::text) || '%' OR LOWER(c.name) LIKE '%' || LOWER($2::text) || '%')
-  AND ($3::bigint IS NULL OR c.id > $3::bigint)
+  AND ($3::text IS NULL OR c.group_mode = $3::text)
+  AND ($4::bigint IS NULL OR c.id > $4::bigint)
 ORDER BY c.id
-LIMIT $4
+LIMIT $5
 `
 
 type SearchPublicGroupsParams struct {
 	Prefix   string
 	Contains string
+	Mode     *string
 	AfterID  *int64
 	MaxRows  int32
 }
@@ -511,6 +513,8 @@ type SearchPublicGroupsRow struct {
 	PublicName             *string
 	GroupMode              string
 	SignPosts              bool
+	CommentsEnabled        bool
+	CommentSlowMode        int32
 	MemberCount            int32
 }
 
@@ -518,6 +522,7 @@ func (q *Queries) SearchPublicGroups(ctx context.Context, arg SearchPublicGroups
 	rows, err := q.db.Query(ctx, searchPublicGroups,
 		arg.Prefix,
 		arg.Contains,
+		arg.Mode,
 		arg.AfterID,
 		arg.MaxRows,
 	)
@@ -549,6 +554,8 @@ func (q *Queries) SearchPublicGroups(ctx context.Context, arg SearchPublicGroups
 			&i.PublicName,
 			&i.GroupMode,
 			&i.SignPosts,
+			&i.CommentsEnabled,
+			&i.CommentSlowMode,
 			&i.MemberCount,
 		); err != nil {
 			return nil, err
@@ -563,7 +570,7 @@ func (q *Queries) SearchPublicGroups(ctx context.Context, arg SearchPublicGroups
 
 const setChatPublicName = `-- name: SetChatPublicName :one
 UPDATE chats SET public_name = $1 WHERE id = $2 AND type = 'group'
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode
 `
 
 type SetChatPublicNameParams struct {
@@ -595,6 +602,8 @@ func (q *Queries) SetChatPublicName(ctx context.Context, arg SetChatPublicNamePa
 		&i.PublicName,
 		&i.GroupMode,
 		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
 	)
 	return i, err
 }

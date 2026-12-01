@@ -2,6 +2,22 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.59
+
+- Built-in comments on channel posts, two levels deep. `SendMessageRequest.thread_root_id` (and the WebSocket
+  `message` event) sends a comment; `reply_to` to another comment makes it a reply. `Message` gains
+  `thread_root_id`, `parent_id`, `comment_count` and `comments_enabled`.
+- `GET /chats/{chat_id}/messages/{message_id}/comments` pages a post's comments or a comment's replies;
+  `PUT /chats/{chat_id}/messages/{message_id}/comments-enabled` turns comments off for one post.
+- `Group` and `UpdateGroupRequest` gain `comments_enabled` and `comment_slow_mode` (`CommentSlowMode`); `Group` gains
+  `notify_comments`. New `PUT /groups/{chat_id}/comment-notifications`, `GET /groups/{chat_id}/comment-bans` and
+  `PUT`/`DELETE /groups/{chat_id}/comment-bans/{user_id}`.
+- WebSocket: client events `thread_open` and `thread_close` (`message_id` of the post); new, edited and deleted
+  comments go only to users who have the thread open (re-send `thread_open` at least every 2 minutes).
+  `post_stats` items gain `comment_count` and, for posts, `comments_enabled`.
+- Search: `searchMessages` gains `in` (`all`, `posts`, `comments`); `searchAllMessages` gains `chat_kind=channel` and
+  `include_comments`. `searchPublicGroups` gains `mode`, and `q` is optional (`mode=channel` lists public channels).
+
 ## 2.1.0-alpha.58
 
 - Channel post stats: `Message` gains `view_count` and `reaction_counts` (`ReactionCount`: `emoji`, `count`), both

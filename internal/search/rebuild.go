@@ -27,7 +27,23 @@ func (in *Indexer) indexChat(ctx context.Context, index string, chatID int64, si
 	if err != nil {
 		return err
 	}
-	q := scylla.PageQuery{ChatID: chatID, Limit: pageSize}
+	if err := in.indexLane(ctx, index, chatID, 0, since, hidden); err != nil {
+		return err
+	}
+	lanes, err := in.msgs.Lanes(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	for _, lane := range lanes {
+		if err := in.indexLane(ctx, index, chatID, lane, since, hidden); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (in *Indexer) indexLane(ctx context.Context, index string, chatID, lane int64, since time.Time, hidden map[int64][]int64) error {
+	q := scylla.PageQuery{ChatID: chatID, Lane: lane, Limit: pageSize}
 	for {
 		page, err := in.msgs.Page(ctx, q)
 		if err != nil {

@@ -13,7 +13,7 @@ import (
 const addParticipant = `-- name: AddParticipant :one
 INSERT INTO participants (chat_id, user_id, role, engaged)
 VALUES ($1, $2, $3, $4)
-RETURNING chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request
+RETURNING chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments
 `
 
 type AddParticipantParams struct {
@@ -43,6 +43,7 @@ func (q *Queries) AddParticipant(ctx context.Context, arg AddParticipantParams) 
 		&i.HiddenAt,
 		&i.Engaged,
 		&i.IsRequest,
+		&i.NotifyComments,
 	)
 	return i, err
 }
@@ -71,7 +72,7 @@ func (q *Queries) DeleteFinishedChatDeletion(ctx context.Context, chatID int64) 
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts FROM chats WHERE id = $1
+SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode FROM chats WHERE id = $1
 `
 
 func (q *Queries) GetChat(ctx context.Context, id int64) (Chat, error) {
@@ -98,12 +99,14 @@ func (q *Queries) GetChat(ctx context.Context, id int64) (Chat, error) {
 		&i.PublicName,
 		&i.GroupMode,
 		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
 	)
 	return i, err
 }
 
 const getDirectChat = `-- name: GetDirectChat :one
-SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts FROM chats WHERE direct_key = $1
+SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode FROM chats WHERE direct_key = $1
 `
 
 func (q *Queries) GetDirectChat(ctx context.Context, directKey *string) (Chat, error) {
@@ -130,12 +133,14 @@ func (q *Queries) GetDirectChat(ctx context.Context, directKey *string) (Chat, e
 		&i.PublicName,
 		&i.GroupMode,
 		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
 	)
 	return i, err
 }
 
 const getParticipant = `-- name: GetParticipant :one
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request FROM participants WHERE chat_id = $1 AND user_id = $2
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments FROM participants WHERE chat_id = $1 AND user_id = $2
 `
 
 type GetParticipantParams struct {
@@ -158,6 +163,7 @@ func (q *Queries) GetParticipant(ctx context.Context, arg GetParticipantParams) 
 		&i.HiddenAt,
 		&i.Engaged,
 		&i.IsRequest,
+		&i.NotifyComments,
 	)
 	return i, err
 }
@@ -166,7 +172,7 @@ const insertDirectChat = `-- name: InsertDirectChat :one
 INSERT INTO chats (type, direct_key, created_by)
 VALUES ('direct', $1, $2)
 ON CONFLICT (direct_key) DO NOTHING
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode
 `
 
 type InsertDirectChatParams struct {
@@ -199,6 +205,8 @@ func (q *Queries) InsertDirectChat(ctx context.Context, arg InsertDirectChatPara
 		&i.PublicName,
 		&i.GroupMode,
 		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
 	)
 	return i, err
 }
@@ -206,7 +214,7 @@ func (q *Queries) InsertDirectChat(ctx context.Context, arg InsertDirectChatPara
 const insertGroupChat = `-- name: InsertGroupChat :one
 INSERT INTO chats (type, name, description, avatar_url, created_by, group_mode)
 VALUES ('group', $1, $2, $3, $4, $5)
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode
 `
 
 type InsertGroupChatParams struct {
@@ -247,6 +255,8 @@ func (q *Queries) InsertGroupChat(ctx context.Context, arg InsertGroupChatParams
 		&i.PublicName,
 		&i.GroupMode,
 		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
 	)
 	return i, err
 }
@@ -334,7 +344,7 @@ func (q *Queries) ListParticipantIDs(ctx context.Context, chatID int64) ([]int64
 }
 
 const listParticipants = `-- name: ListParticipants :many
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request FROM participants WHERE chat_id = $1 ORDER BY joined_at, user_id
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments FROM participants WHERE chat_id = $1 ORDER BY joined_at, user_id
 `
 
 func (q *Queries) ListParticipants(ctx context.Context, chatID int64) ([]Participant, error) {
@@ -358,6 +368,7 @@ func (q *Queries) ListParticipants(ctx context.Context, chatID int64) ([]Partici
 			&i.HiddenAt,
 			&i.Engaged,
 			&i.IsRequest,
+			&i.NotifyComments,
 		); err != nil {
 			return nil, err
 		}
@@ -407,7 +418,7 @@ func (q *Queries) ListStaleChatDeletions(ctx context.Context, arg ListStaleChatD
 }
 
 const listUserChats = `-- name: ListUserChats :many
-SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts
+SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode
 FROM chats c
 JOIN participants p ON p.chat_id = c.id
 WHERE p.user_id = $1
@@ -450,6 +461,8 @@ func (q *Queries) ListUserChats(ctx context.Context, arg ListUserChatsParams) ([
 			&i.PublicName,
 			&i.GroupMode,
 			&i.SignPosts,
+			&i.CommentsEnabled,
+			&i.CommentSlowMode,
 		); err != nil {
 			return nil, err
 		}
@@ -462,7 +475,7 @@ func (q *Queries) ListUserChats(ctx context.Context, arg ListUserChatsParams) ([
 }
 
 const lockChat = `-- name: LockChat :one
-SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts FROM chats WHERE id = $1 FOR UPDATE
+SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode FROM chats WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockChat(ctx context.Context, id int64) (Chat, error) {
@@ -489,6 +502,8 @@ func (q *Queries) LockChat(ctx context.Context, id int64) (Chat, error) {
 		&i.PublicName,
 		&i.GroupMode,
 		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
 	)
 	return i, err
 }
@@ -537,7 +552,7 @@ func (q *Queries) LockChatsOfUser(ctx context.Context, userID int64) ([]int64, e
 }
 
 const lockParticipant = `-- name: LockParticipant :one
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request FROM participants WHERE chat_id = $1 AND user_id = $2 FOR UPDATE
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments FROM participants WHERE chat_id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockParticipantParams struct {
@@ -560,6 +575,7 @@ func (q *Queries) LockParticipant(ctx context.Context, arg LockParticipantParams
 		&i.HiddenAt,
 		&i.Engaged,
 		&i.IsRequest,
+		&i.NotifyComments,
 	)
 	return i, err
 }

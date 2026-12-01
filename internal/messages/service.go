@@ -94,12 +94,15 @@ type Store interface {
 	Polls() postgres.PollRepository
 	Imports() postgres.ImportRepository
 	ChannelStats() postgres.ChannelStatsRepository
+	ChannelComments() postgres.ChannelCommentRepository
 }
 
 // Deps are the collaborators of the service.
 type Deps struct {
 	Messages scylla.MessageRepository
 	Store    Store
+	SlowMode SlowModeGate
+	Threads  ThreadWatcher
 	Members  Members
 	Unread   Unread
 	Dedup    Dedup
@@ -352,6 +355,7 @@ type SendRequest struct {
 	AttachmentID *uuid.UUID
 	AlbumIDs     []uuid.UUID
 	ReplyTo      *int64
+	ThreadRootID *int64
 	Drawings     map[uuid.UUID][]byte
 	StickerID    *int64
 	Poll         *PollInput
@@ -449,7 +453,14 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	if err != nil {
 		return Sent{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	if err := s.mayPost(ctx, chat, r.SenderID); err != nil {
+	var thread *commentPlace
+	if r.ThreadRootID != nil {
+		c, err := s.prepareComment(ctx, chat, &r)
+		if err != nil {
+			return Sent{}, err
+		}
+		thread = &c
+	} else if err := s.mayPost(ctx, chat, r.SenderID); err != nil {
 		return Sent{}, err
 	}
 	members, err := s.Members(ctx, r.ChatID)
@@ -461,7 +472,7 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 			return Sent{}, err
 		}
 	}
-	if r.ReplyTo != nil {
+	if r.ReplyTo != nil && thread == nil {
 		if _, err := s.message(ctx, r.ChatID, *r.ReplyTo); errors.Is(err, ErrNotFound) {
 			return Sent{}, invalid("reply_to is not a message of this chat")
 		} else if err != nil {
@@ -509,6 +520,10 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 		ChatID: r.ChatID, ID: id, SenderID: &sender, Type: r.Type, Content: r.Content,
 		ReplyTo: r.ReplyTo, CreatedAt: ids.Time(id),
 	}
+	if thread != nil {
+		root := thread.root.ID
+		m.ThreadRootID, m.ParentID = &root, thread.parent
+	}
 	if len(attachments) > 0 {
 		m.AttachmentID = &attachments[0]
 	}
@@ -535,8 +550,12 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 		s.abandon(ctx, r, id, resumed)
 		return Sent{}, err
 	}
+	notify := withoutAll(members, holders)
+	if thread != nil {
+		notify = s.commentRecipients(ctx, m, *thread)
+	}
 	if !resumed {
-		if err := s.queueNotification(ctx, m, withoutAll(members, holders)); err != nil {
+		if err := s.queueNotification(ctx, m, notify); err != nil {
 			s.abandon(ctx, r, id, false)
 			return Sent{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
@@ -545,8 +564,12 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 		s.abandon(ctx, r, id, true)
 		return Sent{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	s.recordMentions(ctx, m, members, false)
 	s.notificationReady(ctx, m)
+	if thread != nil {
+		s.commented(ctx, m, *thread, r.ClientTempID)
+		return Sent{Message: m}, nil
+	}
+	s.recordMentions(ctx, m, members, false)
 	s.delivered(ctx, m, members, r.ClientTempID, chat.IsChannel())
 	s.repliedToRequest(ctx, r.ChatID, r.SenderID, holders)
 	if sticker != nil {
@@ -821,17 +844,19 @@ func (s *Service) Edit(ctx context.Context, userID, chatID, messageID int64, con
 	if err := s.requireMember(ctx, chatID, userID); err != nil {
 		return scylla.Message{}, err
 	}
-	if err := s.requirePoster(ctx, chatID, userID); err != nil {
+	m, err := s.message(ctx, chatID, messageID)
+	if err != nil {
 		return scylla.Message{}, err
+	}
+	if m.ThreadRootID == nil {
+		if err := s.requirePoster(ctx, chatID, userID); err != nil {
+			return scylla.Message{}, err
+		}
 	}
 	if err := s.allow(ctx, userID, moderation.Send); err != nil {
 		return scylla.Message{}, err
 	}
-	content, err := s.cleanEmoji(ctx, userID, content)
-	if err != nil {
-		return scylla.Message{}, err
-	}
-	m, err := s.message(ctx, chatID, messageID)
+	content, err = s.cleanEmoji(ctx, userID, content)
 	if err != nil {
 		return scylla.Message{}, err
 	}
@@ -865,6 +890,11 @@ func (s *Service) Edit(ctx context.Context, userID, chatID, messageID int64, con
 	urls := linkpreview.FindURLs(content, postgres.MaxMessageURLs)
 	if err := s.d.Store.Attachments().SetMessageURLs(context.WithoutCancel(ctx), chatID, messageID, urls, m.CreatedAt); err != nil {
 		s.d.Log.WarnContext(ctx, "link index", "error", err, "chat_id", chatID, "message_id", messageID)
+	}
+	if m.ThreadRootID != nil {
+		s.d.Notifier.CommentEdited(ctx, m)
+		s.emit(ctx, events.Event{Type: events.MessageEdited, ChatID: chatID, MessageID: messageID, ActorID: userID, At: at})
+		return m, nil
 	}
 	if members, err := s.Members(ctx, chatID); err == nil {
 		// Members who deleted the message for themselves do not get its new text.
@@ -1019,6 +1049,12 @@ func (s *Service) deleteChecked(ctx context.Context, userID int64, m scylla.Mess
 	} else if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	if m.ThreadRootID != nil {
+		s.d.Notifier.CommentDeleted(ctx, m)
+		s.uncounted(ctx, m)
+		s.emit(ctx, events.Event{Type: events.MessageDeleted, ChatID: chatID, MessageID: messageID, ActorID: userID})
+		return s.unlink(ctx, m)
+	}
 	if members, err := s.Members(ctx, chatID); err == nil {
 		s.d.Notifier.MessageDeleted(ctx, chatID, messageID, ScopeEveryone, members)
 	}
@@ -1156,7 +1192,11 @@ func (s *Service) reactInChannel(ctx context.Context, userID, chatID, messageID 
 		return nil
 	}
 	s.d.Notifier.ReactionChanged(ctx, chatID, messageID, scylla.Reaction{Emoji: emoji, UserID: userID, CreatedAt: at}, add, []int64{userID})
-	s.d.Notifier.PostStatsChanged(ctx, chatID, []int64{messageID})
+	if m, err := s.message(ctx, chatID, messageID); err == nil && m.ThreadRootID != nil {
+		s.d.Notifier.CommentStatsChanged(ctx, chatID, *m.ThreadRootID, []int64{messageID})
+	} else {
+		s.d.Notifier.PostStatsChanged(ctx, chatID, []int64{messageID})
+	}
 	s.emit(ctx, events.Event{Type: events.ReactionChanged, ChatID: chatID, MessageID: messageID, ActorID: userID, At: at})
 	s.recordChange(ctx, postgres.SyncChange{ChatID: chatID, UserID: userID, Kind: postgres.SyncReactions, MessageID: messageID})
 	return nil
@@ -1202,6 +1242,9 @@ func (s *Service) Read(ctx context.Context, userID, chatID, messageID int64) (in
 	read, err := s.message(ctx, chatID, messageID)
 	if err != nil {
 		return 0, err
+	}
+	if read.ThreadRootID != nil {
+		return 0, invalid("message_id is a comment; read markers follow the posts")
 	}
 	channel, err := s.isChannel(ctx, chatID)
 	if err != nil {
