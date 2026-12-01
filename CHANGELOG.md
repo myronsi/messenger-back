@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.44.0](https://github.com/myronsi/messenger-back/compare/v1.43.0...v1.44.0) (2026-12-01)
+
+
+### Features
+
+* **channels:** built-in comments on channel posts ([#286](https://github.com/myronsi/messenger-back/issues/286)) ([5950d50](https://github.com/myronsi/messenger-back/commit/5950d5014d6ea9d35a398058bbbe0f87ac2de314))
+
 ## [1.43.0](https://github.com/myronsi/messenger-back/compare/v1.42.0...v1.43.0) (2026-11-29)
 
 
