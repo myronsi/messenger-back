@@ -24,7 +24,11 @@ type ReportWindow struct {
 }
 
 func (s *Service) ReportWindow(ctx context.Context, userID, chatID, messageID int64) (ReportWindow, error) {
-	p, err := s.History(ctx, userID, scylla.PageQuery{ChatID: chatID, Around: messageID, Limit: 4*ReportContextSide + 1})
+	lane := int64(0)
+	if target, err := s.message(ctx, chatID, messageID); err == nil {
+		lane = target.Lane()
+	}
+	p, err := s.History(ctx, userID, scylla.PageQuery{ChatID: chatID, Lane: lane, Around: messageID, Limit: 4*ReportContextSide + 1})
 	if err != nil {
 		return ReportWindow{}, err
 	}
@@ -83,6 +87,12 @@ func (s *Service) RemoveByModeration(ctx context.Context, chatID, messageID int6
 	removed, err := s.message(ctx, chatID, messageID)
 	if err != nil {
 		return scylla.Message{}, false, err
+	}
+	if removed.ThreadRootID != nil {
+		s.d.Notifier.CommentDeleted(ctx, removed)
+		s.uncounted(ctx, removed)
+		s.emit(ctx, events.Event{Type: events.MessageDeleted, ChatID: chatID, MessageID: messageID})
+		return removed, true, s.unlink(ctx, m)
 	}
 	if members, err := s.Members(ctx, chatID); err == nil {
 		s.d.Notifier.MessageRemoved(ctx, removed, members)

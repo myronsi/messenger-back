@@ -23,6 +23,7 @@ const minFetch = 10
 // scan walks a chat from a starting point in one direction and collects up to need visible messages.
 type scan struct {
 	chatID int64
+	lane   int64
 	// viewer's hidden messages are left out; 0 shows everything.
 	viewer int64
 	desc   bool
@@ -52,7 +53,7 @@ func (r *Messages) run(ctx context.Context, sess *gocql.Session, sc scan) ([]Mes
 				return out, false, nil
 			}
 			var err error
-			buckets, err = r.bucketsAfter(ctx, sess, sc.chatID, last, sc.desc)
+			buckets, err = r.bucketsAfter(ctx, sess, sc.chatID, sc.lane, last, sc.desc)
 			if err != nil {
 				return nil, false, err
 			}
@@ -87,6 +88,12 @@ func (r *Messages) readBucket(ctx context.Context, sess *gocql.Session, sc scan,
 		want := max(sc.need-len(*out), minFetch)
 		stmt := `SELECT ` + selectColumns + ` FROM messages WHERE chat_id = ? AND bucket = ?`
 		args := []any{sc.chatID, b}
+		scanRow := scanMessage
+		if sc.lane != 0 {
+			stmt = `SELECT ` + threadSelectColumns + ` FROM thread_messages WHERE chat_id = ? AND lane_id = ? AND bucket = ?`
+			args = []any{sc.chatID, sc.lane, b}
+			scanRow = scanThreadMessage
+		}
 		if cursor != 0 {
 			if sc.desc {
 				stmt += ` AND message_id < ?`
@@ -104,7 +111,7 @@ func (r *Messages) readBucket(ctx context.Context, sess *gocql.Session, sc scan,
 		iter := sess.Query(stmt, args...).WithContext(ctx).Iter()
 		var rows []Message
 		for {
-			m, ok := scanMessage(sc.chatID, iter.Scan)
+			m, ok := scanRow(sc.chatID, iter.Scan)
 			if !ok {
 				break
 			}
@@ -143,9 +150,13 @@ func (r *Messages) readBucket(ctx context.Context, sess *gocql.Session, sc scan,
 }
 
 // bucketsAfter returns the next buckets of the chat after the given one (nil: from the newest or oldest).
-func (r *Messages) bucketsAfter(ctx context.Context, sess *gocql.Session, chatID int64, after *int, desc bool) ([]int, error) {
+func (r *Messages) bucketsAfter(ctx context.Context, sess *gocql.Session, chatID, lane int64, after *int, desc bool) ([]int, error) {
 	stmt := `SELECT bucket FROM chat_buckets WHERE chat_id = ?`
 	args := []any{chatID}
+	if lane != 0 {
+		stmt = `SELECT bucket FROM thread_buckets WHERE chat_id = ? AND lane_id = ?`
+		args = []any{chatID, lane}
+	}
 	if after != nil {
 		if desc {
 			stmt += ` AND bucket < ?`
@@ -246,7 +257,7 @@ func (r *Messages) Page(ctx context.Context, q PageQuery) (Page, error) {
 				return nil, false, err
 			}
 		}
-		msgs, _, err := r.run(ctx, sess, scan{chatID: q.ChatID, viewer: q.Viewer, desc: true, bound: bound, floor: q.Floor, start: start, need: n + 1})
+		msgs, _, err := r.run(ctx, sess, scan{chatID: q.ChatID, lane: q.Lane, viewer: q.Viewer, desc: true, bound: bound, floor: q.Floor, start: start, need: n + 1})
 		if err != nil {
 			return nil, false, err
 		}
@@ -261,7 +272,7 @@ func (r *Messages) Page(ctx context.Context, q PageQuery) (Page, error) {
 		if err != nil {
 			return nil, false, err
 		}
-		msgs, _, err := r.run(ctx, sess, scan{chatID: q.ChatID, viewer: q.Viewer, bound: bound, start: start, need: n + 1})
+		msgs, _, err := r.run(ctx, sess, scan{chatID: q.ChatID, lane: q.Lane, viewer: q.Viewer, bound: bound, start: start, need: n + 1})
 		if err != nil {
 			return nil, false, err
 		}
@@ -280,6 +291,9 @@ func (r *Messages) Page(ctx context.Context, q PageQuery) (Page, error) {
 		target, _, err := r.get(ctx, sess, q.ChatID, q.Around)
 		if err != nil {
 			return Page{}, err
+		}
+		if target.Lane() != q.Lane {
+			return Page{}, ErrNotFound
 		}
 		hidden, err := r.hiddenIn(ctx, sess, q.Viewer, q.ChatID, q.Around, q.Around)
 		if err != nil {

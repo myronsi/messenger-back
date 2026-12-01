@@ -46,7 +46,7 @@ func UnsentCode(err error) string {
 // KeepUnsent stores a rejected send of a chat member when the cause may pass later. Failures are only logged.
 func (s *Service) KeepUnsent(ctx context.Context, r SendRequest, cause error) {
 	code := UnsentCode(cause)
-	if code == "" || s.validateSend(r) != nil {
+	if code == "" || r.ThreadRootID != nil || s.validateSend(r) != nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)

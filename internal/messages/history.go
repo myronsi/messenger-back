@@ -93,6 +93,7 @@ func (s *Service) History(ctx context.Context, userID int64, q scylla.PageQuery)
 type Decorations struct {
 	Reactions map[int64][]scylla.Reaction
 	Stats     map[int64]postgres.PostStats
+	Comments  map[int64]CommentInfo
 	// Readers are the other members who share read receipts, with how far they read.
 	Readers []postgres.ReadMarker
 	Replies map[int64]scylla.Message
@@ -113,7 +114,7 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 		return Decorations{}, err
 	}
 	if channel {
-		return s.decorateChannel(ctx, userID, chatID, idList, d)
+		return s.decorateChannel(ctx, userID, chatID, idList, msgs, d)
 	}
 	if len(idList) > 0 {
 		r, err := s.d.Messages.Reactions(ctx, chatID, idList)
@@ -160,7 +161,7 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 	return d, nil
 }
 
-func (s *Service) decorateChannel(ctx context.Context, userID, chatID int64, ids []int64, d Decorations) (Decorations, error) {
+func (s *Service) decorateChannel(ctx context.Context, userID, chatID int64, ids []int64, msgs []scylla.Message, d Decorations) (Decorations, error) {
 	stats := s.d.Store.ChannelStats()
 	own, err := stats.OwnReactions(ctx, chatID, userID, ids)
 	if err != nil {
@@ -168,6 +169,9 @@ func (s *Service) decorateChannel(ctx context.Context, userID, chatID int64, ids
 	}
 	if d.Stats, err = stats.Stats(ctx, chatID, ids); err != nil {
 		return Decorations{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if d.Comments, err = s.commentInfo(ctx, chatID, msgs); err != nil {
+		return Decorations{}, err
 	}
 	d.Reactions = make(map[int64][]scylla.Reaction, len(own))
 	for id, rs := range own {
@@ -468,7 +472,7 @@ func (s *Service) LinkMessages(ctx context.Context, userID, chatID, before int64
 			return found, ids[i-1], nil
 		}
 		m, err := s.message(ctx, chatID, id)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, ErrNotFound) || (err == nil && m.ThreadRootID != nil) {
 			continue
 		}
 		if err != nil {
@@ -535,7 +539,7 @@ func (s *Service) Media(ctx context.Context, userID, chatID int64, kinds []strin
 			return items, links[i-1].MessageID, nil
 		}
 		m, err := s.message(ctx, chatID, l.MessageID)
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, ErrNotFound) || (err == nil && m.ThreadRootID != nil) {
 			continue
 		}
 		if err != nil {

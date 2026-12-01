@@ -36,6 +36,8 @@ func chatFrom(c sqlcdb.Chat) Chat {
 		Background:             backgroundFrom(c.BackgroundKind, c.BackgroundAttachmentID, c.BackgroundPreset, c.BackgroundColors),
 		PublicName:             c.PublicName,
 		GroupMode:              GroupMode(c.GroupMode),
+		CommentsEnabled:        c.CommentsEnabled,
+		CommentSlowMode:        int(c.CommentSlowMode),
 	}
 }
 
@@ -49,6 +51,7 @@ func participantFrom(p sqlcdb.Participant) Participant {
 		JoinedAt:          p.JoinedAt,
 		IsRequest:         p.IsRequest,
 		Engaged:           p.Engaged,
+		NotifyComments:    p.NotifyComments,
 	}
 }
 

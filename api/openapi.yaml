@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.58
+  version: 2.1.0-alpha.59
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2231,6 +2231,7 @@ paths:
                   unread_count: { type: integer, minimum: 0 }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
   /chats/{chat_id}/messages:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -2360,11 +2361,16 @@ paths:
       tags: [chats]
       operationId: searchMessages
       summary: Search messages in a chat
+      description: In a channel the search covers posts and comments; `in` narrows it. Comment hits carry `thread_root_id`.
       parameters:
         - name: q
           in: query
           required: true
           schema: { type: string, minLength: 2, maxLength: 256 }
+        - name: in
+          in: query
+          required: false
+          schema: { $ref: "#/components/schemas/MessageSearchScope" }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/After"
       responses:
@@ -2379,6 +2385,67 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /chats/{chat_id}/messages/{message_id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      tags: [chats]
+      operationId: listComments
+      summary: Comments of a channel post, or replies of a top-level comment
+      description: |
+        For a post: its top-level comments. For a top-level comment: its replies. Items are ordered oldest to newest;
+        `after` pages forward (send `after=1` to start at the first comment), `before` backward, `around` opens at a
+        comment. Without a cursor the newest comments are returned. Every member of the channel may read them.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: before
+          in: query
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: after
+          in: query
+          schema: { $ref: "#/components/schemas/Id" }
+        - name: around
+          in: query
+          schema: { $ref: "#/components/schemas/Id" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "200":
+          description: A page of comments
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessagePage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /chats/{chat_id}/messages/{message_id}/comments-enabled:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      tags: [chats]
+      operationId: setPostComments
+      summary: Turn comments on or off for one channel post
+      description: Owner and admins only. Existing comments stay readable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommentsEnabledRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "204":
+          description: Changed
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
   /chats/{chat_id}/media:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -3018,6 +3085,16 @@ paths:
           in: query
           description: Words to find; optional with `kind`
           schema: { type: string, minLength: 2, maxLength: 256 }
+        - name: chat_kind
+          in: query
+          required: false
+          description: "`channel` keeps only posts of subscribed channels."
+          schema: { $ref: "#/components/schemas/SearchChatKind" }
+        - name: include_comments
+          in: query
+          required: false
+          description: Also search the comments of channel posts. Off by default.
+          schema: { type: boolean, default: false }
         - name: kind
           in: query
           description: Only messages with this kind of attachment, or with a web link (`link`)
@@ -3741,6 +3818,87 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /groups/{chat_id}/comment-bans:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+    get:
+      tags: [groups]
+      operationId: listCommentBans
+      summary: Subscribers who may not comment in the channel
+      description: Owner, admins and moderators only. Newest first.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "200":
+          description: A page of comment bans
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupBanPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /groups/{chat_id}/comment-bans/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+      - $ref: "#/components/parameters/UserId"
+    put:
+      tags: [groups]
+      operationId: banCommenter
+      summary: Stop a subscriber from commenting
+      description: Owner, admins and moderators only. The subscriber keeps reading the channel. Idempotent.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "204":
+          description: Banned from commenting
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [groups]
+      operationId: unbanCommenter
+      summary: Let a subscriber comment again
+      description: Owner, admins and moderators only. Idempotent.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "204":
+          description: Lifted
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /groups/{chat_id}/comment-notifications:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+    put:
+      tags: [groups]
+      operationId: setCommentNotifications
+      summary: Get a push for every new comment on your own posts
+      description: |
+        Off by default. Without it you get pushes only for replies to your comments and for mentions. Only useful
+        for the owner and admins, who post.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommentsEnabledRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "204":
+          description: Changed
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
   /invites/{token}:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -3799,11 +3957,16 @@ paths:
       tags: [groups]
       operationId: searchPublicGroups
       summary: Search public groups by public name or group name
+      description: Send `q`, `mode` or both. `mode=channel` without `q` lists every public channel, for "Discover".
       parameters:
         - name: q
           in: query
-          required: true
+          required: false
           schema: { type: string, minLength: 2, maxLength: 64 }
+        - name: mode
+          in: query
+          required: false
+          schema: { $ref: "#/components/schemas/GroupMode" }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/After"
       responses:
@@ -8835,6 +8998,25 @@ components:
             author's own reads do not count. `post_stats` events update it.
           type: [integer, "null"]
           minimum: 0
+        thread_root_id:
+          description: Set on a comment of a channel post (the post it belongs to); `null` for posts and other messages.
+          oneOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        parent_id:
+          description: Set on a reply inside a comment thread (the top-level comment it hangs under); `null` otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        comment_count:
+          description: |
+            Channel posts: all comments and replies. Top-level comments: their replies. `null` elsewhere. `post_stats`
+            events update it.
+          type: [integer, "null"]
+          minimum: 0
+        comments_enabled:
+          description: Channel posts only (`null` elsewhere) - whether new comments are accepted on this post.
+          type: [boolean, "null"]
         read_by:
           type: array
           items: { $ref: "#/components/schemas/ReadReceipt" }
@@ -9213,6 +9395,13 @@ components:
           maxItems: 10
           uniqueItems: true
           items: { $ref: "#/components/schemas/AttachmentRef" }
+        thread_root_id:
+          description: |
+            Sends a comment on this channel post instead of a post. Every subscriber may comment unless comments are
+            off for the channel or the post (`403`), the caller is banned from commenting (`403`), or slow mode holds
+            (`429`). `reply_to` may name another comment of the same post: the comment is then a reply, listed under
+            that comment's top-level comment. Polls cannot be comments.
+          $ref: "#/components/schemas/Id"
         reply_to:
           oneOf:
             - $ref: "#/components/schemas/Id"
@@ -9768,6 +9957,13 @@ components:
       properties:
         id: { $ref: "#/components/schemas/Id" }
         group_mode: { $ref: "#/components/schemas/GroupMode" }
+        comments_enabled:
+          type: boolean
+          description: Channels only - whether subscribers may comment on posts.
+        comment_slow_mode: { $ref: "#/components/schemas/CommentSlowMode" }
+        notify_comments:
+          type: boolean
+          description: Channels only - whether the caller gets a push for every new comment on their own posts.
         member_count:
           type: integer
           minimum: 0
@@ -9813,6 +10009,27 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 64 }
         description: { type: [string, "null"], maxLength: 500 }
+        comments_enabled:
+          type: boolean
+          description: Channels only - whether subscribers may comment on posts.
+        comment_slow_mode: { $ref: "#/components/schemas/CommentSlowMode" }
+    CommentSlowMode:
+      type: integer
+      description: Channels only - seconds a subscriber waits between two comments; 0 is off. Owner, admins and moderators are exempt.
+      enum: [0, 10, 30, 60, 300, 900, 3600]
+    MessageSearchScope:
+      type: string
+      description: Inside a channel - `all` (posts and comments, the default), `posts` or `comments`.
+      enum: [all, posts, comments]
+    SearchChatKind:
+      type: string
+      description: "`channel` keeps only subscribed channels."
+      enum: [channel]
+    CommentsEnabledRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
     AddParticipantRequest:
       type: object
       required: [user_id]

@@ -60,6 +60,7 @@ type Store interface {
 	Polls() postgres.PollRepository
 	Chats() postgres.ChatRepository
 	ChannelStats() postgres.ChannelStatsRepository
+	ChannelComments() postgres.ChannelCommentRepository
 }
 
 // Fanout renders events for every recipient and publishes them. It implements messages.Notifier and is
@@ -72,6 +73,7 @@ type Fanout struct {
 	reacts   func(ctx context.Context, chatID int64, ids []int64) (map[int64][]scylla.Reaction, error)
 	replies  ReplyLookup
 	online   func(ctx context.Context, userIDs ...int64) (map[int64]bool, error)
+	threads  func(ctx context.Context, chatID, rootID int64) ([]int64, error)
 	ids      messages.IDSource
 	basePath string
 	log      *slog.Logger
@@ -79,9 +81,14 @@ type Fanout struct {
 	stats    statsQueue
 }
 
+type statsKey struct {
+	chatID int64
+	rootID int64
+}
+
 type statsQueue struct {
 	mu    sync.Mutex
-	dirty map[int64]map[int64]bool
+	dirty map[statsKey]map[int64]bool
 }
 
 var _ messages.Notifier = (*Fanout)(nil)
@@ -102,6 +109,7 @@ type FanoutDeps struct {
 	Reactions func(ctx context.Context, chatID int64, ids []int64) (map[int64][]scylla.Reaction, error)
 	Replies   ReplyLookup
 	Online    func(ctx context.Context, userIDs ...int64) (map[int64]bool, error)
+	Threads   func(ctx context.Context, chatID, rootID int64) ([]int64, error)
 	// IDs numbers the events (event_id).
 	IDs      messages.IDSource
 	BasePath string
@@ -127,7 +135,7 @@ func NewFanout(d FanoutDeps) *Fanout {
 	if d.Metrics == nil {
 		d.Metrics = noFanoutMetrics{}
 	}
-	return &Fanout{bus: d.Bus, dir: d.Directory, store: d.Store, members: d.Members, reacts: d.Reactions, replies: d.Replies, online: d.Online, ids: d.IDs, basePath: d.BasePath, log: d.Log, metrics: d.Metrics}
+	return &Fanout{bus: d.Bus, dir: d.Directory, store: d.Store, members: d.Members, reacts: d.Reactions, replies: d.Replies, online: d.Online, threads: d.Threads, ids: d.IDs, basePath: d.BasePath, log: d.Log, metrics: d.Metrics}
 }
 
 // eventID numbers an event; without an id source (Redis lost the node lease) the event still goes out.
@@ -357,7 +365,11 @@ func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recip
 	if !ok {
 		return
 	}
-	withNewPostStats(&shared, m)
+	commentsOn := true
+	if chat, err := f.store.Chats().Get(ctx, m.ChatID); err == nil {
+		commentsOn = chat.CommentsEnabled
+	}
+	withNewPostStats(&shared, m, commentsOn)
 	raw, err := f.encode("message", m.ChatID, map[string]any{"message": shared}, "")
 	if err != nil {
 		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "message")
@@ -377,7 +389,7 @@ func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recip
 	if !ok {
 		return
 	}
-	withNewPostStats(&own, m)
+	withNewPostStats(&own, m, commentsOn)
 	ownRaw, err := f.encode("message", m.ChatID, map[string]any{"message": own}, clientTempID)
 	if err != nil {
 		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "message")
@@ -386,12 +398,12 @@ func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recip
 	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: m.ChatID, Event: ownRaw}, []int64{sender})
 }
 
-func withNewPostStats(msg *httpapi.Message, m scylla.Message) {
+func withNewPostStats(msg *httpapi.Message, m scylla.Message, commentsOn bool) {
 	if m.Type == scylla.TypeSystem || m.Deleted {
 		return
 	}
-	views, counts := 0, []httpapi.ReactionCount{}
-	msg.ViewCount, msg.ReactionCounts = &views, &counts
+	views, counts, comments := 0, []httpapi.ReactionCount{}, 0
+	msg.ViewCount, msg.ReactionCounts, msg.CommentCount, msg.CommentsEnabled = &views, &counts, &comments, &commentsOn
 }
 
 func (f *Fanout) channelEdit(ctx context.Context, m scylla.Message, recipients []int64) {
@@ -418,19 +430,24 @@ func (f *Fanout) channelEdit(ctx context.Context, m scylla.Message, recipients [
 
 const PostStatsEvery = 10 * time.Second
 
-func (f *Fanout) PostStatsChanged(_ context.Context, chatID int64, messageIDs []int64) {
+func (f *Fanout) PostStatsChanged(ctx context.Context, chatID int64, messageIDs []int64) {
+	f.CommentStatsChanged(ctx, chatID, 0, messageIDs)
+}
+
+func (f *Fanout) CommentStatsChanged(_ context.Context, chatID, rootID int64, messageIDs []int64) {
 	if len(messageIDs) == 0 {
 		return
 	}
 	f.stats.mu.Lock()
 	defer f.stats.mu.Unlock()
 	if f.stats.dirty == nil {
-		f.stats.dirty = map[int64]map[int64]bool{}
+		f.stats.dirty = map[statsKey]map[int64]bool{}
 	}
-	ids := f.stats.dirty[chatID]
+	key := statsKey{chatID: chatID, rootID: rootID}
+	ids := f.stats.dirty[key]
 	if ids == nil {
 		ids = map[int64]bool{}
-		f.stats.dirty[chatID] = ids
+		f.stats.dirty[key] = ids
 	}
 	for _, id := range messageIDs {
 		ids[id] = true
@@ -455,24 +472,41 @@ func (f *Fanout) FlushPostStats(ctx context.Context) {
 	dirty := f.stats.dirty
 	f.stats.dirty = nil
 	f.stats.mu.Unlock()
-	for chatID, set := range dirty {
+	for key, set := range dirty {
 		ids := make([]int64, 0, len(set))
 		for id := range set {
 			ids = append(ids, id)
 		}
 		slices.Sort(ids)
-		f.publishStats(ctx, chatID, ids)
+		f.publishStats(ctx, key, ids)
 	}
 }
 
 type postStatsItem struct {
-	MessageID      string                  `json:"message_id"`
-	ViewCount      int                     `json:"view_count"`
-	ReactionCounts []httpapi.ReactionCount `json:"reaction_counts"`
+	MessageID       string                  `json:"message_id"`
+	ViewCount       int                     `json:"view_count"`
+	ReactionCounts  []httpapi.ReactionCount `json:"reaction_counts"`
+	CommentCount    int                     `json:"comment_count"`
+	CommentsEnabled *bool                   `json:"comments_enabled,omitempty"`
 }
 
-func (f *Fanout) publishStats(ctx context.Context, chatID int64, ids []int64) {
-	if f.members == nil {
+func (f *Fanout) publishStats(ctx context.Context, key statsKey, ids []int64) {
+	chatID := key.chatID
+	var recipients []int64
+	if key.rootID == 0 {
+		if f.members == nil {
+			return
+		}
+		members, err := f.members(ctx, chatID)
+		if err != nil {
+			f.log.WarnContext(ctx, "post stats members", "error", err, "chat_id", chatID)
+			return
+		}
+		recipients = f.onlineAmong(ctx, members)
+	} else {
+		recipients = f.threadViewers(ctx, chatID, key.rootID)
+	}
+	if len(recipients) == 0 {
 		return
 	}
 	stats, err := f.store.ChannelStats().Stats(ctx, chatID, ids)
@@ -480,22 +514,47 @@ func (f *Fanout) publishStats(ctx context.Context, chatID int64, ids []int64) {
 		f.log.WarnContext(ctx, "post stats", "error", err, "chat_id", chatID)
 		return
 	}
-	members, err := f.members(ctx, chatID)
+	comments := f.store.ChannelComments()
+	counts, err := comments.Counts(ctx, chatID, ids)
 	if err != nil {
-		f.log.WarnContext(ctx, "post stats members", "error", err, "chat_id", chatID)
+		f.log.WarnContext(ctx, "comment counts", "error", err, "chat_id", chatID)
 		return
+	}
+	var off map[int64]bool
+	if key.rootID == 0 {
+		if off, err = comments.PostsWithoutComments(ctx, chatID, ids); err != nil {
+			f.log.WarnContext(ctx, "post comments", "error", err, "chat_id", chatID)
+			return
+		}
 	}
 	items := make([]postStatsItem, 0, len(ids))
 	for _, id := range ids {
 		st := stats[id]
-		items = append(items, postStatsItem{MessageID: idString(id), ViewCount: int(st.Views), ReactionCounts: httpapi.PresentReactionCounts(st.Reactions)})
+		item := postStatsItem{MessageID: idString(id), ViewCount: int(st.Views), ReactionCounts: httpapi.PresentReactionCounts(st.Reactions), CommentCount: int(counts[id])}
+		if key.rootID == 0 {
+			enabled := !off[id]
+			item.CommentsEnabled = &enabled
+		}
+		items = append(items, item)
 	}
 	raw, err := f.encode("post_stats", chatID, map[string]any{"items": items}, "")
 	if err != nil {
 		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "post_stats")
 		return
 	}
-	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: chatID, Event: raw}, f.onlineAmong(ctx, members))
+	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: chatID, Event: raw}, recipients)
+}
+
+func (f *Fanout) threadViewers(ctx context.Context, chatID, rootID int64) []int64 {
+	if f.threads == nil {
+		return nil
+	}
+	viewers, err := f.threads(ctx, chatID, rootID)
+	if err != nil {
+		f.log.WarnContext(ctx, "thread viewers", "error", err, "chat_id", chatID)
+		return nil
+	}
+	return viewers
 }
 
 func (f *Fanout) publishSame(ctx context.Context, fr frame, recipients []int64) {

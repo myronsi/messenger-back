@@ -201,6 +201,31 @@ func (q *Queries) ListBlocksBetween(ctx context.Context, arg ListBlocksBetweenPa
 	return items, nil
 }
 
+const listChannelIDsOfUser = `-- name: ListChannelIDsOfUser :many
+SELECT p.chat_id FROM participants p JOIN chats c ON c.id = p.chat_id
+WHERE p.user_id = $1 AND c.group_mode = 'channel'
+`
+
+func (q *Queries) ListChannelIDsOfUser(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listChannelIDsOfUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var chat_id int64
+		if err := rows.Scan(&chat_id); err != nil {
+			return nil, err
+		}
+		items = append(items, chat_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChatIDsOfUser = `-- name: ListChatIDsOfUser :many
 SELECT chat_id FROM participants WHERE user_id = $1
 `

@@ -67,6 +67,14 @@ func (r *recorder) ChannelPostCreated(ctx context.Context, m scylla.Message, rec
 
 func (r *recorder) PostStatsChanged(context.Context, int64, []int64) {}
 
+func (r *recorder) CommentStatsChanged(context.Context, int64, int64, []int64) {}
+
+func (r *recorder) CommentCreated(context.Context, scylla.Message, string) {}
+
+func (r *recorder) CommentEdited(context.Context, scylla.Message) {}
+
+func (r *recorder) CommentDeleted(context.Context, scylla.Message) {}
+
 func (r *recorder) MessageDeleted(_ context.Context, _, _ int64, scope string, recipients []int64) {
 	r.mu.Lock()
 	r.deleted = append(r.deleted, scope)

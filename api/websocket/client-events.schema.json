@@ -19,6 +19,12 @@
       "$ref": "client/read.schema.json"
     },
     {
+      "$ref": "client/thread_open.schema.json"
+    },
+    {
+      "$ref": "client/thread_close.schema.json"
+    },
+    {
       "$ref": "client/reaction_add.schema.json"
     },
     {

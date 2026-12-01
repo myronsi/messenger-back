@@ -193,6 +193,8 @@ type Chat struct {
 	Background             *Background
 	PublicName             *string
 	GroupMode              GroupMode
+	CommentsEnabled        bool
+	CommentSlowMode        int
 }
 
 func (c Chat) IsChannel() bool { return c.GroupMode == ModeChannel }
@@ -280,6 +282,7 @@ type Participant struct {
 	JoinedAt          time.Time
 	IsRequest         bool
 	Engaged           bool
+	NotifyComments    bool
 }
 
 // RoleEvent is a change of a group member's role. ActorID is nil when the actor's account is gone.

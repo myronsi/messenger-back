@@ -36,12 +36,13 @@ type Member struct {
 
 // GroupView is a group as one member sees it.
 type GroupView struct {
-	Chat        postgres.Chat
-	OwnerID     int64
-	MyRole      postgres.Role
-	Members     []Member
-	MemberCount int
-	Background  *users.Background
+	Chat           postgres.Chat
+	OwnerID        int64
+	MyRole         postgres.Role
+	Members        []Member
+	MemberCount    int
+	NotifyComments bool
+	Background     *users.Background
 }
 
 // GroupNotifier delivers group changes (realtime.Fanout).
@@ -161,9 +162,13 @@ func (s *Service) groupViews(ctx context.Context, chatID int64, viewers []int64,
 	}
 	ids := make([]int64, len(ps))
 	roles := make(map[int64]postgres.Role, len(ps))
+	notify := map[int64]bool{}
 	owner := int64(0)
 	for i, p := range ps {
 		ids[i], roles[p.UserID] = p.UserID, p.Role
+		if p.NotifyComments {
+			notify[p.UserID] = true
+		}
 		if p.Role == postgres.RoleOwner {
 			owner = p.UserID
 		}
@@ -184,7 +189,7 @@ func (s *Service) groupViews(ctx context.Context, chatID int64, viewers []int64,
 		if !member {
 			continue
 		}
-		g := GroupView{Chat: chat, OwnerID: owner, MyRole: role, Members: []Member{}, MemberCount: len(ps), Background: background}
+		g := GroupView{Chat: chat, OwnerID: owner, MyRole: role, Members: []Member{}, MemberCount: len(ps), NotifyComments: notify[v], Background: background}
 		if withMembers {
 			people, err := s.d.Directory.ForViewer(ctx, v, ids)
 			if err != nil {

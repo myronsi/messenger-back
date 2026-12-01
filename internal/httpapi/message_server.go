@@ -130,6 +130,9 @@ func (m *MessageServer) renderWith(ctx context.Context, viewer, chatID int64, ms
 		if st, ok := deco.Stats[msg.ID]; ok {
 			parts.Stats = &st
 		}
+		if c, ok := deco.Comments[msg.ID]; ok {
+			parts.Comments = &c
+		}
 		if f := msg.Forwarded; f != nil && f.SenderID != nil {
 			parts.ForwardLink = links[*f.SenderID]
 		}
@@ -290,6 +293,10 @@ func (m *MessageServer) SendMessage(w http.ResponseWriter, r *http.Request, chat
 	if !ok {
 		return
 	}
+	root, ok := optionalID(w, "thread_root_id", body.ThreadRootId)
+	if !ok {
+		return
+	}
 	req := messages.SendRequest{
 		ChatID: id, SenderID: p.UserID, ClientTempID: body.ClientTempId, Type: string(body.Type), Content: body.Content,
 	}
@@ -317,6 +324,9 @@ func (m *MessageServer) SendMessage(w http.ResponseWriter, r *http.Request, chat
 	}
 	if reply != 0 {
 		req.ReplyTo = &reply
+	}
+	if root != 0 {
+		req.ThreadRootID = &root
 	}
 	if body.StickerId != nil {
 		sticker, ok := parseID(w, "sticker_id", *body.StickerId)

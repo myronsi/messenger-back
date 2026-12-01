@@ -160,6 +160,10 @@ type searchAccess struct {
 	pg *postgres.Store
 }
 
+func (a searchAccess) ChannelIDs(ctx context.Context, userID int64) ([]int64, error) {
+	return a.pg.Social().ChannelIDs(ctx, userID)
+}
+
 func (a searchAccess) ChatIDs(ctx context.Context, userID int64) ([]int64, error) {
 	return a.pg.Social().ChatIDs(ctx, userID)
 }
@@ -197,6 +201,7 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 	modSvc := moderation.New(moderation.Deps{Store: store, Cache: modCache})
 	deps := messages.Deps{
 		Messages: resolver, Store: store, Members: members, Unread: unread, Dedup: redis.NewDedup(rdb, prefix, 0), IDs: gen, Moderation: modSvc,
+		SlowMode: redis.NewSlowMode(rdb, prefix), Threads: redis.NewThreadWatch(rdb, prefix),
 		Changes: store.Sync(), Imports: repo,
 	}
 	var index *search.Index

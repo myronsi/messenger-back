@@ -268,7 +268,7 @@ func (c *conn) ack(ev clientEvent, data any) []byte {
 func (c *conn) sendRequest(ev clientEvent) messages.SendRequest {
 	return messages.SendRequest{
 		ChatID: ev.ChatID, SenderID: c.userID, ClientTempID: ev.ClientTempID, Type: ev.Message.Type,
-		Content: ev.Message.Content, AttachmentID: ev.Message.AttachmentID, ReplyTo: ev.Message.ReplyTo,
+		Content: ev.Message.Content, AttachmentID: ev.Message.AttachmentID, ReplyTo: ev.Message.ReplyTo, ThreadRootID: ev.Message.ThreadRootID,
 	}
 }
 
@@ -329,6 +329,8 @@ func (c *conn) handle(ev clientEvent) {
 		err = svc.Delete(ctx, c.userID, ev.ChatID, ev.Delete.MessageID, ev.Delete.Scope)
 	case "read":
 		_, err = svc.Read(ctx, c.userID, ev.ChatID, ev.Target.MessageID)
+	case "thread_open", "thread_close":
+		err = svc.WatchThread(ctx, c.userID, ev.ChatID, ev.Target.MessageID, ev.Type == "thread_open")
 	case "reaction_add", "reaction_remove":
 		err = svc.React(ctx, c.userID, ev.ChatID, ev.Reaction.MessageID, ev.Reaction.Emoji, ev.Type == "reaction_add")
 	case "typing":
@@ -371,6 +373,8 @@ func errorCode(err error) (code, msg string) {
 		return "blocked_by_user", "one of you blocked the other"
 	case errors.Is(err, messages.ErrInvalid):
 		return "validation_failed", err.Error()
+	case errors.Is(err, messages.ErrRateLimited):
+		return "rate_limited", err.Error()
 	}
 	return "internal_error", "something went wrong, try again"
 }

@@ -79,6 +79,9 @@ func (s *Service) Pin(ctx context.Context, userID, chatID, messageID int64, scop
 	if m.Deleted {
 		return Pin{}, ErrNotFound
 	}
+	if m.ThreadRootID != nil {
+		return Pin{}, invalid("comments cannot be pinned")
+	}
 	if err := s.requireNotHidden(ctx, userID, m); err != nil {
 		return Pin{}, err
 	}

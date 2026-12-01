@@ -5,7 +5,8 @@
 ## Endpoints
 
 - `GET /search/messages?q=` searches every chat of the caller. Filters: `chat_id`, `sender_id`, `type` (`text`, `file`, `voice`), `from`, `to`.
-- `GET /chats/{id}/messages/search?q=` searches one chat (`404` for a chat the caller is not in).
+- `GET /chats/{id}/messages/search?q=` searches one chat (`404` for a chat the caller is not in). In a channel it covers posts and comments; `in=posts` or `in=comments` narrows it. A comment hit carries `thread_root_id`, so the app opens the thread at it.
+- Comments of channel posts are indexed with `thread_root_id` (mapping version 4: run `worker reindex` once after deploying it; until then comments are only indexed as they are written). `GET /search/messages` leaves comments out unless `include_comments=true`; `chat_kind=channel` keeps only the caller's channels. A rebuild walks every comment lane of a chat after its timeline.
 
 Both answer a `MessageSearchPage`:
 - **Order and paging:** newest first, paged with `search_after` on (creation time, message id). The cursor is opaque; one that is not ours is `400`.
@@ -30,7 +31,7 @@ Both answer a `MessageSearchPage`:
 | `hidden_for` | `keyword` array: users who deleted the message for themselves |
 | `created_at` | `date` |
 
-The mapping is strict, with 1 shard and `SEARCH_REPLICAS` replicas (1 by default; the dev stack, a single node, uses 0). Its version (`MappingVersion` in `internal/search/index.go`, now 2) is stored in `_meta.mapping_version` of the template and of each index. The worker installs the newest template on start, but an existing index keeps its mapping: the worker logs a warning when the index behind the alias is older, and `worker reindex` builds a new index with the new mapping. Searches keep working on the older index meanwhile, without what the newer mapping adds.
+The mapping is strict, with 1 shard and `SEARCH_REPLICAS` replicas (1 by default; the dev stack, a single node, uses 0). Its version (`MappingVersion` in `internal/search/index.go`, now 4) is stored in `_meta.mapping_version` of the template and of each index. The worker installs the newest template on start, but an existing index keeps its mapping: the worker logs a warning when the index behind the alias is older, and `worker reindex` builds a new index with the new mapping. Searches keep working on the older index meanwhile, without what the newer mapping adds.
 
 ## Keeping it current
 

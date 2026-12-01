@@ -50,6 +50,26 @@ PostgreSQL ([message-types.md](message-types.md)).
 The bucket of a Snowflake ID is computed from the ID; a v1 message's bucket comes from its creation time and is
 looked up in `message_locations`.
 
+**Comments of channel posts** (migration `000008`) live apart from the timeline, so paging a channel never reads
+them:
+
+| Table | Key | Purpose |
+|---|---|---|
+| `thread_messages` | `((chat_id, lane_id, bucket), message_id DESC)` | the comments, with the columns of `messages` plus `thread_root_id` and `parent_id` |
+| `thread_buckets` | `((chat_id, lane_id), bucket DESC)` | the buckets of a lane |
+| `chat_threads` | `(chat_id, root_id)` | the posts of a chat that have comments |
+| `thread_lanes` | `((chat_id, root_id), lane_id)` | the lanes of a post's thread |
+
+A **lane** is one list:
+- the top-level comments of a post have `lane_id` = the post id;
+- the replies under a top-level comment have `lane_id` = that comment's id.
+
+`message_locations` of a comment also holds `lane_id` and `root_id`. A lookup by id tries `messages` first and, on
+a miss, reads the location and then the lane, so every path that takes a message id (edit, delete, reactions,
+reports, replies, media access, push, search) finds comments: 3 reads for a comment, 1 for a post as before.
+`Page` takes `Lane` (0 is the timeline). Deleting a chat or clearing its history removes the lanes of the posts it
+removes.
+
 ## Operations
 
 - **Insert** writes the bucket and the location (in parallel) before the message, so

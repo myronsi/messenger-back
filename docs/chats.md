@@ -143,4 +143,30 @@ A channel is a group with `group_mode = channel`, created with `POST /groups` an
 - **Views:** a post's `view_count` counts the subscribers who read up to it at least once. It moves with the read marker: when a subscriber's marker moves forward, every post between the old and the new marker gains one view (at most 200 per read; the subscriber's first read counts only the post it reads; the author's own reads never count). Stored in `channel_post_views`.
 - **Reactions:** counts only. Channel reactions live in PostgreSQL (`channel_reactions`, one row per user and emoji), and triggers keep `channel_reaction_counts` in step, also when an account is deleted. A message carries `reaction_counts` and, in `reactions`, only the caller's own reactions; nobody, the owner included, sees who reacted. `reaction_add` / `reaction_remove` go only to the reacting user's own sessions.
 - **`post_stats`:** view and reaction changes are merged per post and sent at most every 10 s (`realtime.PostStatsEvery`) to the subscribers who are online, the same frame for all of them. An edited post is also rendered once, with its counts, for the online subscribers.
-- **Not yet built** (later milestones of the channels plan): poll votes still go to every member as they happen, built-in comments, tags and search.
+- **Not yet built** (later milestones of the channels plan): poll votes still go to every member as they happen, and channel tags.
+
+### Comments
+
+Every channel post has a comment thread inside the channel, two levels deep: top-level comments, and replies under
+each of them.
+- **Writing:** `POST /chats/{id}/messages` (or the WebSocket `message` event) with `thread_root_id` = the post.
+  - With `reply_to` = a top-level comment, the comment is a reply under it.
+  - With `reply_to` = a reply, it is a reply under the same top-level comment and quotes the reply.
+  - Every subscriber may comment, edit and delete their own comments, and react (counts only).
+  - Owner, admins and moderators delete any comment.
+  - Polls cannot be comments.
+- **Reading:** `GET /chats/{id}/messages/{post}/comments` pages the top-level comments; `GET /chats/{id}/messages/{comment}/comments` pages the replies of a top-level comment. Commenters are shown by name and avatar, but commenting creates no contact, presence or read-receipt link.
+- **Out of the timeline:** comments never show in the channel's history, unread count, chat order, media and link lists, or pins (`422` for a comment). A read marker cannot point at a comment (`422`).
+- **Counts:** a post's `comment_count` counts all its comments and replies; a top-level comment's counts its replies (`channel_comment_counts`). Deleting a comment for everyone lowers both.
+- **Controls:**
+  - `PATCH /groups/{id}` with `comments_enabled` and `comment_slow_mode` (0, 10, 30, 60, 300, 900 or 3600 seconds; owner, admins and moderators are exempt). A comment within the slow mode is `429`.
+  - `PUT /chats/{id}/messages/{post}/comments-enabled` turns one post's comments on or off. A comment where comments are off is `403`.
+  - `PUT`/`DELETE /groups/{id}/comment-bans/{user_id}` (owner, admins, moderators) stops a subscriber from commenting; they keep reading.
+- **Live:**
+  - the app sends `thread_open` with the post id while the thread is on screen (again at least every 2 minutes) and `thread_close` when it leaves;
+  - new, edited and deleted comments go only to those users (a Redis sorted set per post, entries expire after 2 minutes) and to the author;
+  - comment counts reach everyone through `post_stats`, merged every 10 s.
+- **Pushes:**
+  - go to the author of the comment that was answered and to `@mentioned` subscribers;
+  - post authors who opted in with `PUT /groups/{id}/comment-notifications` also get one for every comment on their posts;
+  - there is never a push to all subscribers.

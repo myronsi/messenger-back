@@ -29,6 +29,10 @@ func PresentGroup(g chats.GroupView, basePath string) Group {
 		CreatedAt: utc(g.Chat.CreatedAt), Members: make([]GroupMember, len(g.Members)),
 		GroupMode: presentGroupMode(g.Chat), MemberCount: g.MemberCount,
 	}
+	if g.Chat.IsChannel() {
+		on, slow, notify := g.Chat.CommentsEnabled, CommentSlowMode(g.Chat.CommentSlowMode), g.NotifyComments
+		out.CommentsEnabled, out.CommentSlowMode, out.NotifyComments = &on, &slow, &notify
+	}
 	out.PublicName = g.Chat.PublicName
 	if g.Chat.Name != nil {
 		out.Name = *g.Chat.Name
@@ -150,12 +154,28 @@ func (c *ChatServer) UpdateGroup(w http.ResponseWriter, r *http.Request, chatID 
 		return
 	}
 	var (
-		name    *string
-		setDesc bool
-		desc    *string
+		name     *string
+		setDesc  bool
+		desc     *string
+		comments *bool
+		slow     *int
 	)
 	for k, v := range raw {
 		switch k {
+		case "comments_enabled":
+			var on bool
+			if json.Unmarshal(v, &on) != nil {
+				WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "comments_enabled", Message: "a boolean"})
+				return
+			}
+			comments = &on
+		case "comment_slow_mode":
+			var n int
+			if json.Unmarshal(v, &n) != nil {
+				WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "comment_slow_mode", Message: "an integer"})
+				return
+			}
+			slow = &n
 		case "name":
 			var n string
 			if json.Unmarshal(v, &n) != nil {
@@ -174,7 +194,19 @@ func (c *ChatServer) UpdateGroup(w http.ResponseWriter, r *http.Request, chatID 
 			return
 		}
 	}
-	g, err := c.o.Service.UpdateGroup(r.Context(), p.UserID, id, name, setDesc, desc)
+	var (
+		g   chats.GroupView
+		err error
+	)
+	if name != nil || setDesc {
+		g, err = c.o.Service.UpdateGroup(r.Context(), p.UserID, id, name, setDesc, desc)
+	}
+	if err == nil && (comments != nil || slow != nil) {
+		g, err = c.o.Service.SetCommentSettings(r.Context(), p.UserID, id, comments, slow)
+	}
+	if err == nil && name == nil && !setDesc && comments == nil && slow == nil {
+		g, err = c.o.Service.UpdateGroup(r.Context(), p.UserID, id, nil, false, nil)
+	}
 	c.writeGroup(w, r, http.StatusOK, g, err, "update group")
 }
 

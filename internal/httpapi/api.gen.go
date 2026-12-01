@@ -425,6 +425,39 @@ func (e ClearHistoryRequestScope) Valid() bool {
 	}
 }
 
+// Defines values for CommentSlowMode.
+const (
+	N0    CommentSlowMode = 0
+	N10   CommentSlowMode = 10
+	N30   CommentSlowMode = 30
+	N300  CommentSlowMode = 300
+	N3600 CommentSlowMode = 3600
+	N60   CommentSlowMode = 60
+	N900  CommentSlowMode = 900
+)
+
+// Valid indicates whether the value is a known member of the CommentSlowMode enum.
+func (e CommentSlowMode) Valid() bool {
+	switch e {
+	case N0:
+		return true
+	case N10:
+		return true
+	case N30:
+		return true
+	case N300:
+		return true
+	case N3600:
+		return true
+	case N60:
+		return true
+	case N900:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConnectionProvider.
 const (
 	Bluesky  ConnectionProvider = "bluesky"
@@ -1013,6 +1046,27 @@ func (e MessageImportSenderState) Valid() bool {
 	}
 }
 
+// Defines values for MessageSearchScope.
+const (
+	MessageSearchScopeAll      MessageSearchScope = "all"
+	MessageSearchScopeComments MessageSearchScope = "comments"
+	MessageSearchScopePosts    MessageSearchScope = "posts"
+)
+
+// Valid indicates whether the value is a known member of the MessageSearchScope enum.
+func (e MessageSearchScope) Valid() bool {
+	switch e {
+	case MessageSearchScopeAll:
+		return true
+	case MessageSearchScopeComments:
+		return true
+	case MessageSearchScopePosts:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MessageType.
 const (
 	MessageTypeContact  MessageType = "contact"
@@ -1367,6 +1421,21 @@ func (e ReportSubjectType) Valid() bool {
 	case ReportSubjectTypeStickerPack:
 		return true
 	case ReportSubjectTypeUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SearchChatKind.
+const (
+	SearchChatKindChannel SearchChatKind = "channel"
+)
+
+// Valid indicates whether the value is a known member of the SearchChatKind enum.
+func (e SearchChatKind) Valid() bool {
+	switch e {
+	case SearchChatKindChannel:
 		return true
 	default:
 		return false
@@ -1837,19 +1906,19 @@ func (e CreateAttachmentPlaybackParamsVariant) Valid() bool {
 
 // Defines values for ListChatsParamsFolder.
 const (
-	All      ListChatsParamsFolder = "all"
-	Main     ListChatsParamsFolder = "main"
-	Requests ListChatsParamsFolder = "requests"
+	ListChatsParamsFolderAll      ListChatsParamsFolder = "all"
+	ListChatsParamsFolderMain     ListChatsParamsFolder = "main"
+	ListChatsParamsFolderRequests ListChatsParamsFolder = "requests"
 )
 
 // Valid indicates whether the value is a known member of the ListChatsParamsFolder enum.
 func (e ListChatsParamsFolder) Valid() bool {
 	switch e {
-	case All:
+	case ListChatsParamsFolderAll:
 		return true
-	case Main:
+	case ListChatsParamsFolderMain:
 		return true
-	case Requests:
+	case ListChatsParamsFolderRequests:
 		return true
 	default:
 		return false
@@ -2510,6 +2579,14 @@ type ClientSettings struct {
 // ClientTempId Client-generated ID that makes sending idempotent and ties acks and errors to the send.
 type ClientTempId = string
 
+// CommentSlowMode Channels only - seconds a subscriber waits between two comments; 0 is off. Owner, admins and moderators are exempt.
+type CommentSlowMode int
+
+// CommentsEnabledRequest defines model for CommentsEnabledRequest.
+type CommentsEnabledRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
 // CommonGroup defines model for CommonGroup.
 type CommonGroup struct {
 	AvatarUrl *string `json:"avatar_url"`
@@ -2950,9 +3027,15 @@ type Group struct {
 	AvatarUrl *string `json:"avatar_url"`
 
 	// Background The banner and page background of the group profile; set by the owner and admins.
-	Background  *ProfileBackground `json:"background"`
-	CreatedAt   Timestamp          `json:"created_at"`
-	Description *string            `json:"description"`
+	Background *ProfileBackground `json:"background"`
+
+	// CommentSlowMode Channels only - seconds a subscriber waits between two comments; 0 is off. Owner, admins and moderators are exempt.
+	CommentSlowMode *CommentSlowMode `json:"comment_slow_mode,omitempty"`
+
+	// CommentsEnabled Channels only - whether subscribers may comment on posts.
+	CommentsEnabled *bool     `json:"comments_enabled,omitempty"`
+	CreatedAt       Timestamp `json:"created_at"`
+	Description     *string   `json:"description"`
 
 	// GroupMode `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
 	// each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
@@ -2973,6 +3056,9 @@ type Group struct {
 	// MyRole A moderator may delete other members' messages; owners and admins also manage the group.
 	MyRole GroupRole `json:"my_role"`
 	Name   string    `json:"name"`
+
+	// NotifyComments Channels only - whether the caller gets a push for every new comment on their own posts.
+	NotifyComments *bool `json:"notify_comments,omitempty"`
 
 	// OwnerId Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
@@ -3338,6 +3424,13 @@ type Message struct {
 	// ClientTempId Client-generated ID that makes sending idempotent and ties acks and errors to the send.
 	ClientTempId *ClientTempId `json:"client_temp_id,omitempty"`
 
+	// CommentCount Channel posts: all comments and replies. Top-level comments: their replies. `null` elsewhere. `post_stats`
+	// events update it.
+	CommentCount *int `json:"comment_count,omitempty"`
+
+	// CommentsEnabled Channel posts only (`null` elsewhere) - whether new comments are accepted on this post.
+	CommentsEnabled *bool `json:"comments_enabled,omitempty"`
+
 	// Contact The shared user of a `contact` message; absent for other types, when deleted and in chat-list previews.
 	Contact *ContactCard `json:"contact,omitempty"`
 
@@ -3372,6 +3465,9 @@ type Message struct {
 
 	// ModerationReason Why moderation removed the message; only for its sender, absent for everyone else.
 	ModerationReason *ModerationRemovalReason `json:"moderation_reason,omitempty"`
+
+	// ParentId Set on a reply inside a comment thread (the top-level comment it hangs under); `null` otherwise.
+	ParentId *Id `json:"parent_id,omitempty"`
 
 	// Poll The poll of a `poll` message as the requesting user sees it; absent for other types, when deleted and in chat-list previews.
 	Poll *Poll `json:"poll,omitempty"`
@@ -3412,6 +3508,9 @@ type Message struct {
 	// `history_imported` opens and `history_import_ended` closes an imported history; both carry `import`, and
 	// `actor` is the importer. `imported_note` is a line of the export that is not a message; its text is `text`.
 	SystemEvent *SystemEvent `json:"system_event,omitempty"`
+
+	// ThreadRootId Set on a comment of a channel post (the post it belongs to); `null` for posts and other messages.
+	ThreadRootId *Id `json:"thread_root_id,omitempty"`
 
 	// Type `poll`, `contact` and `location` carry their data in `Message.poll`, `Message.contact` and
 	// `Message.location`. For older clients their `content` holds a short plain-text summary: `📊 <question>`,
@@ -3475,6 +3574,9 @@ type MessageSearchPage struct {
 	// NextCursor Opaque cursor; `null` when there are no more results.
 	NextCursor *Cursor `json:"next_cursor"`
 }
+
+// MessageSearchScope Inside a channel - `all` (posts and comments, the default), `posts` or `comments`.
+type MessageSearchScope string
 
 // MessageType `poll`, `contact` and `location` carry their data in `Message.poll`, `Message.contact` and
 // `Message.location`. For older clients their `content` holds a short plain-text summary: `📊 <question>`,
@@ -4309,6 +4411,9 @@ type ReportUserRequest struct {
 	Reason ReportReason `json:"reason"`
 }
 
+// SearchChatKind `channel` keeps only subscribed channels.
+type SearchChatKind string
+
 // SearchHit defines model for SearchHit.
 type SearchHit struct {
 	// Highlight Plain-text excerpt of the matching text or file name; never HTML. The matched words are
@@ -4386,8 +4491,17 @@ type SendMessageRequest struct {
 	//
 	//
 	// Examples: 7217400317439950848
-	StickerId *Id                    `json:"sticker_id,omitempty"`
-	Type      SendMessageRequestType `json:"type"`
+	StickerId *Id `json:"sticker_id,omitempty"`
+
+	// ThreadRootId Sends a comment on this channel post instead of a post. Every subscriber may comment unless comments are
+	// off for the channel or the post (`403`), the caller is banned from commenting (`403`), or slow mode holds
+	// (`429`). `reply_to` may name another comment of the same post: the comment is then a reply, listed under
+	// that comment's top-level comment. Polls cannot be comments.
+	//
+	//
+	// Examples: 7217400317439950848
+	ThreadRootId *Id                    `json:"thread_root_id,omitempty"`
+	Type         SendMessageRequestType `json:"type"`
 }
 
 // SendMessageRequestType defines model for SendMessageRequest.Type.
@@ -4830,8 +4944,13 @@ type UpdateCustomEmojiRequest struct {
 
 // UpdateGroupRequest defines model for UpdateGroupRequest.
 type UpdateGroupRequest struct {
-	Description *string `json:"description,omitempty"`
-	Name        *string `json:"name,omitempty"`
+	// CommentSlowMode Channels only - seconds a subscriber waits between two comments; 0 is off. Owner, admins and moderators are exempt.
+	CommentSlowMode *CommentSlowMode `json:"comment_slow_mode,omitempty"`
+
+	// CommentsEnabled Channels only - whether subscribers may comment on posts.
+	CommentsEnabled *bool   `json:"comments_enabled,omitempty"`
+	Description     *string `json:"description,omitempty"`
+	Name            *string `json:"name,omitempty"`
 }
 
 // UpdateInviteLinkRequest Fields left out stay as they are; `null` clears the expiry or the limit.
@@ -6021,7 +6140,8 @@ type ForwardMessagesParams struct {
 
 // SearchMessagesParams defines parameters for SearchMessages.
 type SearchMessagesParams struct {
-	Q string `form:"q" json:"q"`
+	Q  string              `form:"q" json:"q"`
+	In *MessageSearchScope `form:"in,omitempty" json:"in,omitempty"`
 
 	// Limit Page size
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -6029,6 +6149,30 @@ type SearchMessagesParams struct {
 	// After Opaque `next_cursor` of the previous page
 	After *After `form:"after,omitempty" json:"after,omitempty"`
 
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// ListCommentsParams defines parameters for ListComments.
+type ListCommentsParams struct {
+	// Limit Page size
+	Limit  *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+	Before *Id    `form:"before,omitempty" json:"before,omitempty"`
+	After  *Id    `form:"after,omitempty" json:"after,omitempty"`
+	Around *Id    `form:"around,omitempty" json:"around,omitempty"`
+
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// SetPostCommentsParams defines parameters for SetPostComments.
+type SetPostCommentsParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -6423,6 +6567,48 @@ type ListGroupBansParams struct {
 
 // UnbanGroupUserParams defines parameters for UnbanGroupUser.
 type UnbanGroupUserParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// ListCommentBansParams defines parameters for ListCommentBans.
+type ListCommentBansParams struct {
+	// Limit Page size
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// After Opaque `next_cursor` of the previous page
+	After *After `form:"after,omitempty" json:"after,omitempty"`
+
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// UnbanCommenterParams defines parameters for UnbanCommenter.
+type UnbanCommenterParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// BanCommenterParams defines parameters for BanCommenter.
+type BanCommenterParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// SetCommentNotificationsParams defines parameters for SetCommentNotifications.
+type SetCommentNotificationsParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -7234,7 +7420,8 @@ type ForwardMessageParams struct {
 
 // SearchPublicGroupsParams defines parameters for SearchPublicGroups.
 type SearchPublicGroupsParams struct {
-	Q string `form:"q" json:"q"`
+	Q    *string    `form:"q,omitempty" json:"q,omitempty"`
+	Mode *GroupMode `form:"mode,omitempty" json:"mode,omitempty"`
 
 	// Limit Page size
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -7327,6 +7514,12 @@ type RejectRequestParams struct {
 type SearchAllMessagesParams struct {
 	// Q Words to find; optional with `kind`
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// ChatKind `channel` keeps only posts of subscribed channels.
+	ChatKind *SearchChatKind `form:"chat_kind,omitempty" json:"chat_kind,omitempty"`
+
+	// IncludeComments Also search the comments of channel posts. Off by default.
+	IncludeComments *bool `form:"include_comments,omitempty" json:"include_comments,omitempty"`
 
 	// Kind Only messages with this kind of attachment, or with a web link (`link`)
 	Kind *MediaKind `form:"kind,omitempty" json:"kind,omitempty"`
@@ -7778,6 +7971,9 @@ type DeleteMessagesJSONRequestBody = DeleteMessagesRequest
 // ForwardMessagesJSONRequestBody defines body for ForwardMessages for application/json ContentType.
 type ForwardMessagesJSONRequestBody = ForwardMessagesRequest
 
+// SetPostCommentsJSONRequestBody defines body for SetPostComments for application/json ContentType.
+type SetPostCommentsJSONRequestBody = CommentsEnabledRequest
+
 // PinMessageJSONRequestBody defines body for PinMessage for application/json ContentType.
 type PinMessageJSONRequestBody = PinMessageRequest
 
@@ -7819,6 +8015,9 @@ type SetGroupAvatarJSONRequestBody = SetAvatarRequest
 
 // SetGroupBackgroundJSONRequestBody defines body for SetGroupBackground for application/json ContentType.
 type SetGroupBackgroundJSONRequestBody = SetBackgroundRequest
+
+// SetCommentNotificationsJSONRequestBody defines body for SetCommentNotifications for application/json ContentType.
+type SetCommentNotificationsJSONRequestBody = CommentsEnabledRequest
 
 // CreateGroupInviteLinkJSONRequestBody defines body for CreateGroupInviteLink for application/json ContentType.
 type CreateGroupInviteLinkJSONRequestBody = CreateInviteLinkRequest
@@ -8474,6 +8673,12 @@ type ServerInterface interface {
 	// SearchMessages Search messages in a chat
 	// (GET /chats/{chat_id}/messages/search)
 	SearchMessages(w http.ResponseWriter, r *http.Request, chatId ChatId, params SearchMessagesParams)
+	// ListComments Comments of a channel post, or replies of a top-level comment
+	// (GET /chats/{chat_id}/messages/{message_id}/comments)
+	ListComments(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ListCommentsParams)
+	// SetPostComments Turn comments on or off for one channel post
+	// (PUT /chats/{chat_id}/messages/{message_id}/comments-enabled)
+	SetPostComments(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params SetPostCommentsParams)
 	// UnpinMessage Unpin a message
 	// (DELETE /chats/{chat_id}/messages/{message_id}/pin)
 	UnpinMessage(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params UnpinMessageParams)
@@ -8597,6 +8802,18 @@ type ServerInterface interface {
 	// UnbanGroupUser Lift a ban
 	// (DELETE /groups/{chat_id}/bans/{user_id})
 	UnbanGroupUser(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params UnbanGroupUserParams)
+	// ListCommentBans Subscribers who may not comment in the channel
+	// (GET /groups/{chat_id}/comment-bans)
+	ListCommentBans(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListCommentBansParams)
+	// UnbanCommenter Let a subscriber comment again
+	// (DELETE /groups/{chat_id}/comment-bans/{user_id})
+	UnbanCommenter(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params UnbanCommenterParams)
+	// BanCommenter Stop a subscriber from commenting
+	// (PUT /groups/{chat_id}/comment-bans/{user_id})
+	BanCommenter(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params BanCommenterParams)
+	// SetCommentNotifications Get a push for every new comment on your own posts
+	// (PUT /groups/{chat_id}/comment-notifications)
+	SetCommentNotifications(w http.ResponseWriter, r *http.Request, chatId ChatId, params SetCommentNotificationsParams)
 	// GetGroupEmoji The group's emoji
 	// (GET /groups/{chat_id}/emoji)
 	GetGroupEmoji(w http.ResponseWriter, r *http.Request, chatId ChatId, params GetGroupEmojiParams)
@@ -13447,6 +13664,19 @@ func (siw *ServerInterfaceWrapper) SearchMessages(w http.ResponseWriter, r *http
 		return
 	}
 
+	// ------------- Optional query parameter "in" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "in", r.URL.Query(), &params.In, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "in"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "in", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
@@ -13515,6 +13745,214 @@ func (siw *ServerInterfaceWrapper) SearchMessages(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SearchMessages(w, r, chatId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListComments operation middleware
+func (siw *ServerInterfaceWrapper) ListComments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "message_id" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "message_id", r.PathValue("message_id"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "message_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCommentsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "around" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "around", r.URL.Query(), &params.Around, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "around"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "around", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListComments(w, r, chatId, messageId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPostComments operation middleware
+func (siw *ServerInterfaceWrapper) SetPostComments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "message_id" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "message_id", r.PathValue("message_id"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "message_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetPostCommentsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPostComments(w, r, chatId, messageId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16507,6 +16945,326 @@ func (siw *ServerInterfaceWrapper) UnbanGroupUser(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UnbanGroupUser(w, r, chatId, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCommentBans operation middleware
+func (siw *ServerInterfaceWrapper) ListCommentBans(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCommentBansParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCommentBans(w, r, chatId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnbanCommenter operation middleware
+func (siw *ServerInterfaceWrapper) UnbanCommenter(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UnbanCommenterParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnbanCommenter(w, r, chatId, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BanCommenter operation middleware
+func (siw *ServerInterfaceWrapper) BanCommenter(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params BanCommenterParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BanCommenter(w, r, chatId, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetCommentNotifications operation middleware
+func (siw *ServerInterfaceWrapper) SetCommentNotifications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetCommentNotificationsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetCommentNotifications(w, r, chatId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22512,15 +23270,28 @@ func (siw *ServerInterfaceWrapper) SearchPublicGroups(w http.ResponseWriter, r *
 	// Parameter object where we will unmarshal all parameters from the context
 	var params SearchPublicGroupsParams
 
-	// ------------- Required query parameter "q" -------------
+	// ------------- Optional query parameter "q" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "mode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mode", r.URL.Query(), &params.Mode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mode", Err: err})
 		}
 		return
 	}
@@ -23213,6 +23984,32 @@ func (siw *ServerInterfaceWrapper) SearchAllMessages(w http.ResponseWriter, r *h
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "chat_kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "chat_kind", r.URL.Query(), &params.ChatKind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "chat_kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_comments" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_comments", r.URL.Query(), &params.IncludeComments, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_comments"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_comments", Err: err})
 		}
 		return
 	}
@@ -25935,6 +26732,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/unsent", wrapper.ListUnsentMessages)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/chats/{chat_id}/unsent/{client_temp_id}", wrapper.DeleteUnsentMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages/search", wrapper.SearchMessages)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/comments", wrapper.ListComments)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/comments-enabled", wrapper.SetPostComments)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/media", wrapper.ListChatMedia)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/messages/{message_id}", wrapper.DeleteMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/messages/{message_id}", wrapper.EditMessage)
@@ -25988,6 +26787,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{chat_id}/public-name", wrapper.SetGroupPublicName)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{chat_id}/bans", wrapper.ListGroupBans)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{chat_id}/bans/{user_id}", wrapper.UnbanGroupUser)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{chat_id}/comment-bans", wrapper.ListCommentBans)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{chat_id}/comment-bans/{user_id}", wrapper.UnbanCommenter)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{chat_id}/comment-bans/{user_id}", wrapper.BanCommenter)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{chat_id}/comment-notifications", wrapper.SetCommentNotifications)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invites/{token}", wrapper.GetInvite)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invites/{token}/join", wrapper.JoinByInvite)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-groups", wrapper.SearchPublicGroups)
@@ -33469,6 +34272,225 @@ func (response SearchMessages429ApplicationProblemPlusJSONResponse) VisitSearchM
 	return err
 }
 
+type ListCommentsRequestObject struct {
+	ChatId    ChatId    `json:"chat_id"`
+	MessageId MessageId `json:"message_id"`
+	Params    ListCommentsParams
+}
+
+type ListCommentsResponseObject interface {
+	VisitListCommentsResponse(w http.ResponseWriter) error
+}
+
+type ListComments200JSONResponse MessagePage
+
+func (response ListComments200JSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListComments400ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListComments401ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListComments404ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ListComments422ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListComments426ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPostCommentsRequestObject struct {
+	ChatId    ChatId    `json:"chat_id"`
+	MessageId MessageId `json:"message_id"`
+	Params    SetPostCommentsParams
+	Body      *SetPostCommentsJSONRequestBody
+}
+
+type SetPostCommentsResponseObject interface {
+	VisitSetPostCommentsResponse(w http.ResponseWriter) error
+}
+
+type SetPostComments204Response struct {
+}
+
+func (response SetPostComments204Response) VisitSetPostCommentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPostComments400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SetPostComments400ApplicationProblemPlusJSONResponse) VisitSetPostCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPostComments401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SetPostComments401ApplicationProblemPlusJSONResponse) VisitSetPostCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPostComments403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response SetPostComments403ApplicationProblemPlusJSONResponse) VisitSetPostCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPostComments404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response SetPostComments404ApplicationProblemPlusJSONResponse) VisitSetPostCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPostComments422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response SetPostComments422ApplicationProblemPlusJSONResponse) VisitSetPostCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPostComments426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response SetPostComments426ApplicationProblemPlusJSONResponse) VisitSetPostCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UnpinMessageRequestObject struct {
 	ChatId    ChatId    `json:"chat_id"`
 	MessageId MessageId `json:"message_id"`
@@ -34571,6 +35593,22 @@ func (response MarkChatRead404ApplicationProblemPlusJSONResponse) VisitMarkChatR
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkChatRead422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response MarkChatRead422ApplicationProblemPlusJSONResponse) VisitMarkChatReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -37498,6 +38536,403 @@ type UnbanGroupUser426ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UnbanGroupUser426ApplicationProblemPlusJSONResponse) VisitUnbanGroupUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCommentBansRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	Params ListCommentBansParams
+}
+
+type ListCommentBansResponseObject interface {
+	VisitListCommentBansResponse(w http.ResponseWriter) error
+}
+
+type ListCommentBans200JSONResponse GroupBanPage
+
+func (response ListCommentBans200JSONResponse) VisitListCommentBansResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCommentBans400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListCommentBans400ApplicationProblemPlusJSONResponse) VisitListCommentBansResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCommentBans401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListCommentBans401ApplicationProblemPlusJSONResponse) VisitListCommentBansResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCommentBans403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListCommentBans403ApplicationProblemPlusJSONResponse) VisitListCommentBansResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCommentBans404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListCommentBans404ApplicationProblemPlusJSONResponse) VisitListCommentBansResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCommentBans426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListCommentBans426ApplicationProblemPlusJSONResponse) VisitListCommentBansResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnbanCommenterRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	UserId UserId `json:"user_id"`
+	Params UnbanCommenterParams
+}
+
+type UnbanCommenterResponseObject interface {
+	VisitUnbanCommenterResponse(w http.ResponseWriter) error
+}
+
+type UnbanCommenter204Response struct {
+}
+
+func (response UnbanCommenter204Response) VisitUnbanCommenterResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UnbanCommenter400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UnbanCommenter400ApplicationProblemPlusJSONResponse) VisitUnbanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnbanCommenter401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UnbanCommenter401ApplicationProblemPlusJSONResponse) VisitUnbanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnbanCommenter403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UnbanCommenter403ApplicationProblemPlusJSONResponse) VisitUnbanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnbanCommenter404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response UnbanCommenter404ApplicationProblemPlusJSONResponse) VisitUnbanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnbanCommenter426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response UnbanCommenter426ApplicationProblemPlusJSONResponse) VisitUnbanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BanCommenterRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	UserId UserId `json:"user_id"`
+	Params BanCommenterParams
+}
+
+type BanCommenterResponseObject interface {
+	VisitBanCommenterResponse(w http.ResponseWriter) error
+}
+
+type BanCommenter204Response struct {
+}
+
+func (response BanCommenter204Response) VisitBanCommenterResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type BanCommenter400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response BanCommenter400ApplicationProblemPlusJSONResponse) VisitBanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BanCommenter401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response BanCommenter401ApplicationProblemPlusJSONResponse) VisitBanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BanCommenter403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response BanCommenter403ApplicationProblemPlusJSONResponse) VisitBanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BanCommenter404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response BanCommenter404ApplicationProblemPlusJSONResponse) VisitBanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BanCommenter426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response BanCommenter426ApplicationProblemPlusJSONResponse) VisitBanCommenterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCommentNotificationsRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	Params SetCommentNotificationsParams
+	Body   *SetCommentNotificationsJSONRequestBody
+}
+
+type SetCommentNotificationsResponseObject interface {
+	VisitSetCommentNotificationsResponse(w http.ResponseWriter) error
+}
+
+type SetCommentNotifications204Response struct {
+}
+
+func (response SetCommentNotifications204Response) VisitSetCommentNotificationsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetCommentNotifications400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SetCommentNotifications400ApplicationProblemPlusJSONResponse) VisitSetCommentNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCommentNotifications401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SetCommentNotifications401ApplicationProblemPlusJSONResponse) VisitSetCommentNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCommentNotifications404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response SetCommentNotifications404ApplicationProblemPlusJSONResponse) VisitSetCommentNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCommentNotifications422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response SetCommentNotifications422ApplicationProblemPlusJSONResponse) VisitSetCommentNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCommentNotifications426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response SetCommentNotifications426ApplicationProblemPlusJSONResponse) VisitSetCommentNotificationsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -51422,6 +52857,12 @@ type StrictServerInterface interface {
 	// SearchMessages Search messages in a chat
 	// (GET /chats/{chat_id}/messages/search)
 	SearchMessages(ctx context.Context, request SearchMessagesRequestObject) (SearchMessagesResponseObject, error)
+	// ListComments Comments of a channel post, or replies of a top-level comment
+	// (GET /chats/{chat_id}/messages/{message_id}/comments)
+	ListComments(ctx context.Context, request ListCommentsRequestObject) (ListCommentsResponseObject, error)
+	// SetPostComments Turn comments on or off for one channel post
+	// (PUT /chats/{chat_id}/messages/{message_id}/comments-enabled)
+	SetPostComments(ctx context.Context, request SetPostCommentsRequestObject) (SetPostCommentsResponseObject, error)
 	// UnpinMessage Unpin a message
 	// (DELETE /chats/{chat_id}/messages/{message_id}/pin)
 	UnpinMessage(ctx context.Context, request UnpinMessageRequestObject) (UnpinMessageResponseObject, error)
@@ -51545,6 +52986,18 @@ type StrictServerInterface interface {
 	// UnbanGroupUser Lift a ban
 	// (DELETE /groups/{chat_id}/bans/{user_id})
 	UnbanGroupUser(ctx context.Context, request UnbanGroupUserRequestObject) (UnbanGroupUserResponseObject, error)
+	// ListCommentBans Subscribers who may not comment in the channel
+	// (GET /groups/{chat_id}/comment-bans)
+	ListCommentBans(ctx context.Context, request ListCommentBansRequestObject) (ListCommentBansResponseObject, error)
+	// UnbanCommenter Let a subscriber comment again
+	// (DELETE /groups/{chat_id}/comment-bans/{user_id})
+	UnbanCommenter(ctx context.Context, request UnbanCommenterRequestObject) (UnbanCommenterResponseObject, error)
+	// BanCommenter Stop a subscriber from commenting
+	// (PUT /groups/{chat_id}/comment-bans/{user_id})
+	BanCommenter(ctx context.Context, request BanCommenterRequestObject) (BanCommenterResponseObject, error)
+	// SetCommentNotifications Get a push for every new comment on your own posts
+	// (PUT /groups/{chat_id}/comment-notifications)
+	SetCommentNotifications(ctx context.Context, request SetCommentNotificationsRequestObject) (SetCommentNotificationsResponseObject, error)
 	// GetGroupEmoji The group's emoji
 	// (GET /groups/{chat_id}/emoji)
 	GetGroupEmoji(ctx context.Context, request GetGroupEmojiRequestObject) (GetGroupEmojiResponseObject, error)
@@ -53899,6 +55352,69 @@ func (sh *strictHandler) SearchMessages(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// ListComments operation middleware
+func (sh *strictHandler) ListComments(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ListCommentsParams) {
+	var request ListCommentsRequestObject
+
+	request.ChatId = chatId
+	request.MessageId = messageId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListComments(ctx, request.(ListCommentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListComments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCommentsResponseObject); ok {
+		if err := validResponse.VisitListCommentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPostComments operation middleware
+func (sh *strictHandler) SetPostComments(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params SetPostCommentsParams) {
+	var request SetPostCommentsRequestObject
+
+	request.ChatId = chatId
+	request.MessageId = messageId
+	request.Params = params
+
+	var body SetPostCommentsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPostComments(ctx, request.(SetPostCommentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPostComments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPostCommentsResponseObject); ok {
+		if err := validResponse.VisitSetPostCommentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UnpinMessage operation middleware
 func (sh *strictHandler) UnpinMessage(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params UnpinMessageParams) {
 	var request UnpinMessageRequestObject
@@ -55103,6 +56619,123 @@ func (sh *strictHandler) UnbanGroupUser(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UnbanGroupUserResponseObject); ok {
 		if err := validResponse.VisitUnbanGroupUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCommentBans operation middleware
+func (sh *strictHandler) ListCommentBans(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListCommentBansParams) {
+	var request ListCommentBansRequestObject
+
+	request.ChatId = chatId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListCommentBans(ctx, request.(ListCommentBansRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCommentBans")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCommentBansResponseObject); ok {
+		if err := validResponse.VisitListCommentBansResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnbanCommenter operation middleware
+func (sh *strictHandler) UnbanCommenter(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params UnbanCommenterParams) {
+	var request UnbanCommenterRequestObject
+
+	request.ChatId = chatId
+	request.UserId = userId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UnbanCommenter(ctx, request.(UnbanCommenterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnbanCommenter")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnbanCommenterResponseObject); ok {
+		if err := validResponse.VisitUnbanCommenterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BanCommenter operation middleware
+func (sh *strictHandler) BanCommenter(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params BanCommenterParams) {
+	var request BanCommenterRequestObject
+
+	request.ChatId = chatId
+	request.UserId = userId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.BanCommenter(ctx, request.(BanCommenterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BanCommenter")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BanCommenterResponseObject); ok {
+		if err := validResponse.VisitBanCommenterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetCommentNotifications operation middleware
+func (sh *strictHandler) SetCommentNotifications(w http.ResponseWriter, r *http.Request, chatId ChatId, params SetCommentNotificationsParams) {
+	var request SetCommentNotificationsRequestObject
+
+	request.ChatId = chatId
+	request.Params = params
+
+	var body SetCommentNotificationsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetCommentNotifications(ctx, request.(SetCommentNotificationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetCommentNotifications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetCommentNotificationsResponseObject); ok {
+		if err := validResponse.VisitSetCommentNotificationsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -34,12 +34,20 @@
                 "items": {
                   "$ref": "../../openapi.yaml#/components/schemas/ReactionCount"
                 }
+              },
+              "comment_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "comments_enabled": {
+                "type": "boolean"
               }
             },
             "required": [
               "message_id",
               "view_count",
-              "reaction_counts"
+              "reaction_counts",
+              "comment_count"
             ]
           }
         }

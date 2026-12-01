@@ -15,6 +15,10 @@ type Notifier interface {
 	MessageCreated(ctx context.Context, m scylla.Message, recipients []int64, clientTempID string)
 	ChannelPostCreated(ctx context.Context, m scylla.Message, recipients []int64, clientTempID string)
 	PostStatsChanged(ctx context.Context, chatID int64, messageIDs []int64)
+	CommentStatsChanged(ctx context.Context, chatID, rootID int64, messageIDs []int64)
+	CommentCreated(ctx context.Context, m scylla.Message, clientTempID string)
+	CommentEdited(ctx context.Context, m scylla.Message)
+	CommentDeleted(ctx context.Context, m scylla.Message)
 	MessageEdited(ctx context.Context, m scylla.Message, recipients []int64)
 	// MessageDeleted for everyone (recipients: the members) or for the user only (recipients: the user).
 	MessageDeleted(ctx context.Context, chatID, messageID int64, scope string, recipients []int64)
@@ -53,6 +57,10 @@ var _ Notifier = NopNotifier{}
 func (NopNotifier) MessageCreated(context.Context, scylla.Message, []int64, string)               {}
 func (NopNotifier) ChannelPostCreated(context.Context, scylla.Message, []int64, string)           {}
 func (NopNotifier) PostStatsChanged(context.Context, int64, []int64)                              {}
+func (NopNotifier) CommentStatsChanged(context.Context, int64, int64, []int64)                    {}
+func (NopNotifier) CommentCreated(context.Context, scylla.Message, string)                        {}
+func (NopNotifier) CommentEdited(context.Context, scylla.Message)                                 {}
+func (NopNotifier) CommentDeleted(context.Context, scylla.Message)                                {}
 func (NopNotifier) MessageEdited(context.Context, scylla.Message, []int64)                        {}
 func (NopNotifier) MessageDeleted(context.Context, int64, int64, string, []int64)                 {}
 func (NopNotifier) MessageRemoved(context.Context, scylla.Message, []int64)                       {}

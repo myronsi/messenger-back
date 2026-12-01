@@ -69,7 +69,10 @@ A chat the user is not in looks like a chat that does not exist (`not_found`).
 (`ChannelPostCreated`): it is rendered once as a stranger sees the author, and the same frame is published only to
 the members that presence reports online (checked 1,000 at a time; when presence cannot answer, to all of them).
 View and reaction changes of channel posts are collected per post and flushed every 10 s as one `post_stats` frame
-per channel to its online members (`RunPostStats`). Each API instance flushes its own changes. What travels on `user:{id}` is a small frame around the
+per channel to its online members (`RunPostStats`). Each API instance flushes its own changes.
+Comments go only to the users who have the post's thread open: the client events `thread_open` and `thread_close`
+keep a Redis sorted set `thread:{chat}:{post}` (entries expire after 2 minutes, so a client re-sends `thread_open`
+while the thread stays on screen). Comment `post_stats` (reply counts, reactions) go to the same users. What travels on `user:{id}` is a small frame around the
 client event, so the receiving gateway can apply these rules before forwarding:
 
 - **Removed from a chat:** (sent by the chat and group endpoints, #53) the removal (`chat_deleted`) marks the chat
