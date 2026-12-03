@@ -93,6 +93,7 @@ func (s *Service) History(ctx context.Context, userID int64, q scylla.PageQuery)
 type Decorations struct {
 	Reactions map[int64][]scylla.Reaction
 	Stats     map[int64]postgres.PostStats
+	Channel   *postgres.Chat
 	Comments  map[int64]CommentInfo
 	// Readers are the other members who share read receipts, with how far they read.
 	Readers []postgres.ReadMarker
@@ -109,11 +110,15 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 		}
 	}
 	d := Decorations{Replies: s.replyOrigins(ctx, userID, chatID, msgs)}
-	channel, err := s.isChannel(ctx, chatID)
-	if err != nil {
-		return Decorations{}, err
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return Decorations{}, ErrNotFound
 	}
-	if channel {
+	if err != nil {
+		return Decorations{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if chat.IsChannel() {
+		d.Channel = &chat
 		return s.decorateChannel(ctx, userID, chatID, idList, msgs, d)
 	}
 	if len(idList) > 0 {
@@ -298,6 +303,14 @@ func (s *Service) forwardSources(ctx context.Context, userID, chatID int64, mess
 				name = src.Import.SenderName
 			}
 			origin = &scylla.Forwarded{MessageID: src.ID, SenderID: src.SenderID, SenderName: name}
+			if src.ThreadRootID == nil {
+				if chat, err := s.d.Store.Chats().Get(ctx, chatID); err == nil && chat.IsChannel() && chat.Name != nil {
+					origin.SenderID, origin.SenderName = nil, *chat.Name
+					if chat.SignPosts && name != "" {
+						origin.SenderName = *chat.Name + " · " + name
+					}
+				}
+			}
 		}
 		out = append(out, forwardSource{src, origin})
 	}

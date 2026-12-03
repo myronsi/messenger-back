@@ -146,3 +146,24 @@ func (s *Service) SetChannelFlags(ctx context.Context, userID, chatID int64, sen
 	s.changed(ctx, chatID)
 	return s.group(ctx, userID, chatID)
 }
+
+func (s *Service) SetSignPosts(ctx context.Context, userID, chatID int64, sign bool) (GroupView, error) {
+	if err := s.allow(ctx, userID, moderation.ManageGroup, 0); err != nil {
+		return GroupView{}, err
+	}
+	if err := s.requireGroupMember(ctx, userID, chatID); err != nil {
+		return GroupView{}, err
+	}
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if err != nil {
+		return GroupView{}, notFoundOr(err)
+	}
+	if !chat.IsChannel() {
+		return GroupView{}, fmt.Errorf("%w: only channels sign posts", ErrInvalid)
+	}
+	if _, err := s.d.Store.ChannelTopics().SetSignPostsAs(ctx, chatID, userID, sign); err != nil {
+		return GroupView{}, groupError(err)
+	}
+	s.changed(ctx, chatID)
+	return s.group(ctx, userID, chatID)
+}

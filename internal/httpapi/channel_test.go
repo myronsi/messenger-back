@@ -400,3 +400,52 @@ func TestChannelSensitiveAndRecommendable(t *testing.T) {
 		t.Fatalf("sensitive on a group: %d %s", r.Code, r.Body)
 	}
 }
+
+func TestChannelPostsShowTheChannelUnlessSigned(t *testing.T) {
+	e := newChatEnv(t)
+	owner, bob := e.register(t, "owner"), e.register(t, "bob")
+	cid := e.channel(t, owner, "News", bob)
+	post := e.send(t, owner, cid, "o-1", "Hello").json()["id"].(string)
+	find := func(s session) map[string]any {
+		t.Helper()
+		all, _ := e.history(t, s, cid, "")
+		for _, m := range all {
+			if m["id"] == post {
+				return m
+			}
+		}
+		t.Fatal("post missing")
+		return nil
+	}
+	if m := find(bob); m["sender"] != nil || m["signature"] != nil {
+		t.Fatalf("an unsigned post names its author: %v %v", m["sender"], m["signature"])
+	}
+	if m := find(owner); m["sender"] == nil {
+		t.Fatal("the author lost their own post")
+	}
+	for _, c := range items(t, e.do(t, request{method: http.MethodGet, path: "/chats", token: bob.access})) {
+		if c["id"] == cid && c["last_message"].(map[string]any)["sender"] != nil {
+			t.Fatalf("chat list names the author: %v", c["last_message"])
+		}
+	}
+	direct := e.create(t, bob, e.uid(t, owner), "").json()["id"].(string)
+	fw := e.do(t, request{method: http.MethodPost, path: "/messages/" + post + "/forward", token: bob.access, body: map[string]any{"chat_ids": []string{direct}}})
+	if fw.Code != http.StatusCreated {
+		t.Fatalf("forward: %d %s", fw.Code, fw.Body)
+	}
+	all, _ := e.history(t, bob, direct, "")
+	from := all[len(all)-1]["forwarded_from"].(map[string]any)
+	if from["sender_name"] != "News" || from["sender_id"] != nil {
+		t.Fatalf("forwarded from: %v", from)
+	}
+
+	if r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + cid, token: bob.access, body: map[string]any{"sign_posts": true}}); r.Code != http.StatusForbidden {
+		t.Fatalf("a subscriber turns on signing: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + cid, token: owner.access, body: map[string]any{"sign_posts": true}}); r.Code != http.StatusOK || r.json()["sign_posts"] != true {
+		t.Fatalf("turn on signing: %d %s", r.Code, r.Body)
+	}
+	if m := find(bob); m["signature"] != "Display owner" || m["sender"] == nil {
+		t.Fatalf("a signed post: %v %v", m["signature"], m["sender"])
+	}
+}

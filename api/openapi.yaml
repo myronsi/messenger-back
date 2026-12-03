@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.61
+  version: 2.1.0-alpha.62
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -8955,7 +8955,9 @@ components:
         chat_id: { $ref: "#/components/schemas/Id" }
         type: { $ref: "#/components/schemas/MessageType" }
         sender:
-          description: "`null` for system messages."
+          description: |
+            `null` for system messages, and for channel posts when the channel does not sign posts (shown as the
+            channel), except for the post's own author. Comments always carry their sender.
           oneOf:
             - $ref: "#/components/schemas/User"
             - type: "null"
@@ -9010,6 +9012,9 @@ components:
             author's own reads do not count. `post_stats` events update it.
           type: [integer, "null"]
           minimum: 0
+        signature:
+          description: Channel posts of a channel that signs posts - the author's display name; `null` otherwise.
+          type: [string, "null"]
         thread_root_id:
           description: Set on a comment of a channel post (the post it belongs to); `null` for posts and other messages.
           oneOf:
@@ -9983,6 +9988,9 @@ components:
           maxItems: 5
           description: Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
           items: { type: string, minLength: 1, maxLength: 24 }
+        sign_posts:
+          type: boolean
+          description: Channels only - posts carry the author's name (`Message.signature`); off shows posts as the channel. Owner and admins change it.
         sensitive:
           type: boolean
           description: Channels only - 18+ content. Set by the owner (staff can set it too); apps label the channel 18+.
@@ -10056,6 +10064,9 @@ components:
             dropped and letters are lowercased, so `#Game Dev` becomes `gamedev`. After cleaning a tag has 1 to 24
             letters or digits; duplicates collapse. A tag on the staff blocklist is `422`.
           items: { type: string, minLength: 1, maxLength: 64 }
+        sign_posts:
+          type: boolean
+          description: Channels only - posts carry the author's name (`Message.signature`); off shows posts as the channel. Owner and admins change it.
         sensitive:
           type: boolean
           description: Channels only - 18+ content. Owner only (`403` for admins); apps label the channel 18+.

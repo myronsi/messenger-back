@@ -25,3 +25,6 @@ SET sensitive = COALESCE(sqlc.narg(sensitive)::boolean, sensitive),
     recommendable = COALESCE(sqlc.narg(recommendable)::boolean, recommendable)
 WHERE id = @id AND group_mode = 'channel'
 RETURNING *;
+
+-- name: SetSignPosts :one
+UPDATE chats SET sign_posts = @sign_posts WHERE id = @id AND group_mode = 'channel' RETURNING *;

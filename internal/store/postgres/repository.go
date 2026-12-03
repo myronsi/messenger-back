@@ -199,7 +199,10 @@ type Chat struct {
 	Tags                   []string
 	Sensitive              bool
 	Recommendable          bool
+	SignPosts              bool
 }
+
+func (c Chat) PostsHideAuthor() bool { return c.IsChannel() && !c.SignPosts }
 
 func (c Chat) IsChannel() bool { return c.GroupMode == ModeChannel }
 

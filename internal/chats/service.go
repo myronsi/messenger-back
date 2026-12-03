@@ -469,7 +469,7 @@ func (s *Service) render(ctx context.Context, viewer int64, entries []postgres.C
 		if m.Forwarded != nil && m.Forwarded.SenderID != nil {
 			last.ForwardLink = links[*m.Forwarded.SenderID]
 		}
-		if m.SenderID != nil {
+		if m.SenderID != nil && (!e.Chat.PostsHideAuthor() || m.ThreadRootID != nil || *m.SenderID == viewer) {
 			v := people[*m.SenderID]
 			last.Sender = &v
 		}

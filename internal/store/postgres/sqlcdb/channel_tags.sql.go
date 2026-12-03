@@ -178,6 +178,49 @@ func (q *Queries) SetChannelTopics(ctx context.Context, arg SetChannelTopicsPara
 	return i, err
 }
 
+const setSignPosts = `-- name: SetSignPosts :one
+UPDATE chats SET sign_posts = $1 WHERE id = $2 AND group_mode = 'channel' RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable
+`
+
+type SetSignPostsParams struct {
+	SignPosts bool
+	ID        int64
+}
+
+func (q *Queries) SetSignPosts(ctx context.Context, arg SetSignPostsParams) (Chat, error) {
+	row := q.db.QueryRow(ctx, setSignPosts, arg.SignPosts, arg.ID)
+	var i Chat
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.Description,
+		&i.AvatarUrl,
+		&i.DirectKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarAttachmentID,
+		&i.LastMessageID,
+		&i.LastActivityAt,
+		&i.ClearedBeforeMessageID,
+		&i.BackgroundKind,
+		&i.BackgroundAttachmentID,
+		&i.BackgroundPreset,
+		&i.BackgroundColors,
+		&i.PublicName,
+		&i.GroupMode,
+		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
+		&i.Category,
+		&i.Tags,
+		&i.Sensitive,
+		&i.Recommendable,
+	)
+	return i, err
+}
+
 const stripBlockedTag = `-- name: StripBlockedTag :execrows
 UPDATE chats SET tags = array_remove(tags, $1::text) WHERE tags @> ARRAY[$1::text]
 `

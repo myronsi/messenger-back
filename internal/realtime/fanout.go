@@ -366,8 +366,10 @@ func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recip
 		return
 	}
 	commentsOn := true
-	if chat, err := f.store.Chats().Get(ctx, m.ChatID); err == nil {
+	chat, chatErr := f.store.Chats().Get(ctx, m.ChatID)
+	if chatErr == nil {
 		commentsOn = chat.CommentsEnabled
+		signPost(&shared, chat, m)
 	}
 	withNewPostStats(&shared, m, commentsOn)
 	raw, err := f.encode("message", m.ChatID, map[string]any{"message": shared}, "")
@@ -390,12 +392,34 @@ func (f *Fanout) ChannelPostCreated(ctx context.Context, m scylla.Message, recip
 		return
 	}
 	withNewPostStats(&own, m, commentsOn)
+	if chatErr == nil && chat.SignPosts {
+		own.Signature = signatureOf(own)
+	}
 	ownRaw, err := f.encode("message", m.ChatID, map[string]any{"message": own}, clientTempID)
 	if err != nil {
 		f.log.ErrorContext(ctx, "encode event", "error", err, "type", "message")
 		return
 	}
 	f.publishSame(ctx, frame{Kind: kindEvent, ChatID: m.ChatID, Event: ownRaw}, []int64{sender})
+}
+
+func signatureOf(msg httpapi.Message) *string {
+	if msg.Sender == nil {
+		return nil
+	}
+	name := msg.Sender.DisplayName
+	return &name
+}
+
+func signPost(msg *httpapi.Message, chat postgres.Chat, m scylla.Message) {
+	if m.ThreadRootID != nil || m.Type == scylla.TypeSystem {
+		return
+	}
+	if chat.SignPosts {
+		msg.Signature = signatureOf(*msg)
+		return
+	}
+	msg.Sender = nil
 }
 
 func withNewPostStats(msg *httpapi.Message, m scylla.Message, commentsOn bool) {
@@ -410,6 +434,9 @@ func (f *Fanout) channelEdit(ctx context.Context, m scylla.Message, recipients [
 	shared, ok := f.renderMessage(ctx, m, []int64{stranger}, nil, "")[stranger]
 	if !ok {
 		return
+	}
+	if chat, err := f.store.Chats().Get(ctx, m.ChatID); err == nil {
+		signPost(&shared, chat, m)
 	}
 	if !m.Deleted {
 		stats, err := f.store.ChannelStats().Stats(ctx, m.ChatID, []int64{m.ID})
