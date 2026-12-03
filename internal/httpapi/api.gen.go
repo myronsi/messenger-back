@@ -3140,6 +3140,9 @@ type Group struct {
 	// Sensitive Channels only - 18+ content. Set by the owner (staff can set it too); apps label the channel 18+.
 	Sensitive *bool `json:"sensitive,omitempty"`
 
+	// SignPosts Channels only - posts carry the author's name (`Message.signature`); off shows posts as the channel. Owner and admins change it.
+	SignPosts *bool `json:"sign_posts,omitempty"`
+
 	// Tags Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
 	Tags *[]string `json:"tags,omitempty"`
 }
@@ -3566,8 +3569,12 @@ type Message struct {
 	ReplyPreview *ReplyPreview `json:"reply_preview,omitempty"`
 	ReplyTo      *Id           `json:"reply_to"`
 
-	// Sender `null` for system messages.
+	// Sender `null` for system messages, and for channel posts when the channel does not sign posts (shown as the
+	// channel), except for the post's own author. Comments always carry their sender.
 	Sender *User `json:"sender"`
+
+	// Signature Channel posts of a channel that signs posts - the author's display name; `null` otherwise.
+	Signature *string `json:"signature,omitempty"`
 
 	// Sticker The sticker of a `sticker` message; absent for other types and when deleted. `attachment` carries the
 	// same image, so older clients show a sticker as a picture.
@@ -5045,6 +5052,9 @@ type UpdateGroupRequest struct {
 
 	// Sensitive Channels only - 18+ content. Owner only (`403` for admins); apps label the channel 18+.
 	Sensitive *bool `json:"sensitive,omitempty"`
+
+	// SignPosts Channels only - posts carry the author's name (`Message.signature`); off shows posts as the channel. Owner and admins change it.
+	SignPosts *bool `json:"sign_posts,omitempty"`
 
 	// Tags Public channels only; replaces all tags. Each tag is cleaned: a leading `#`, spaces and punctuation are
 	// dropped and letters are lowercased, so `#Game Dev` becomes `gamedev`. After cleaning a tag has 1 to 24

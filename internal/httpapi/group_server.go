@@ -35,6 +35,8 @@ func PresentGroup(g chats.GroupView, basePath string) Group {
 		out.Category, out.Tags = presentTopics(g.Chat)
 		sensitive, recommendable := g.Chat.Sensitive, g.Chat.Recommendable
 		out.Sensitive, out.Recommendable = &sensitive, &recommendable
+		signs := g.Chat.SignPosts
+		out.SignPosts = &signs
 	}
 	out.PublicName = g.Chat.PublicName
 	if g.Chat.Name != nil {
@@ -180,9 +182,17 @@ func (c *ChatServer) UpdateGroup(w http.ResponseWriter, r *http.Request, chatID 
 		slow     *int
 		topics   chats.TopicsChange
 		flags    [2]*bool
+		sign     *bool
 	)
 	for k, v := range raw {
 		switch k {
+		case "sign_posts":
+			var on bool
+			if json.Unmarshal(v, &on) != nil {
+				WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: k, Message: "a boolean"})
+				return
+			}
+			sign = &on
 		case "sensitive", "recommendable":
 			var on bool
 			if json.Unmarshal(v, &on) != nil {
@@ -251,10 +261,13 @@ func (c *ChatServer) UpdateGroup(w http.ResponseWriter, r *http.Request, chatID 
 	if err == nil && (topics.SetCategory || topics.SetTags) {
 		g, err = c.o.Service.SetChannelTopics(r.Context(), p.UserID, id, topics)
 	}
+	if err == nil && sign != nil {
+		g, err = c.o.Service.SetSignPosts(r.Context(), p.UserID, id, *sign)
+	}
 	if err == nil && (flags[0] != nil || flags[1] != nil) {
 		g, err = c.o.Service.SetChannelFlags(r.Context(), p.UserID, id, flags[0], flags[1])
 	}
-	if err == nil && name == nil && !setDesc && comments == nil && slow == nil && !topics.SetCategory && !topics.SetTags && flags[0] == nil && flags[1] == nil {
+	if err == nil && name == nil && !setDesc && comments == nil && slow == nil && !topics.SetCategory && !topics.SetTags && flags[0] == nil && flags[1] == nil && sign == nil {
 		g, err = c.o.Service.UpdateGroup(r.Context(), p.UserID, id, nil, false, nil)
 	}
 	c.writeGroup(w, r, http.StatusOK, g, err, "update group")

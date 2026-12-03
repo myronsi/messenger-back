@@ -55,6 +55,9 @@ func TestChannelPostIsRenderedOnceForOnlineSubscribers(t *testing.T) {
 	if strings.Contains(bus.sent[bob], "Boss") {
 		t.Fatalf("a subscriber's contact name leaked into the shared post: %s", bus.sent[bob])
 	}
+	if !strings.Contains(bus.sent[bob], `"sender":null`) {
+		t.Fatalf("an unsigned channel post names its author: %s", bus.sent[bob])
+	}
 	if strings.Contains(bus.sent[bob], "tmp-1") {
 		t.Fatalf("the sender's client_temp_id went to subscribers: %s", bus.sent[bob])
 	}

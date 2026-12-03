@@ -211,6 +211,7 @@ type ChannelTopicRepository interface {
 	Block(ctx context.Context, tag string, staffRef *string) (int64, error)
 	Unblock(ctx context.Context, tag string) (bool, error)
 	SetFlagsAs(ctx context.Context, chatID, actorID int64, sensitive, recommendable *bool) (Chat, error)
+	SetSignPostsAs(ctx context.Context, chatID, actorID int64, sign bool) (Chat, error)
 }
 
 type channelTopicRepo struct{ s *Store }
@@ -291,6 +292,22 @@ func (r channelTopicRepo) SetFlagsAs(ctx context.Context, chatID, actorID int64,
 			return err
 		}
 		row, err := q.SetChannelFlags(ctx, sqlcdb.SetChannelFlagsParams{ID: chatID, Sensitive: sensitive, Recommendable: recommendable})
+		if err != nil {
+			return err
+		}
+		chat = chatFrom(row)
+		return nil
+	})
+	return chat, mapError(err)
+}
+
+func (r channelTopicRepo) SetSignPostsAs(ctx context.Context, chatID, actorID int64, sign bool) (Chat, error) {
+	var chat Chat
+	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		if err := actingIn(ctx, q, chatID, actorID, managers); err != nil {
+			return err
+		}
+		row, err := q.SetSignPosts(ctx, sqlcdb.SetSignPostsParams{ID: chatID, SignPosts: sign})
 		if err != nil {
 			return err
 		}

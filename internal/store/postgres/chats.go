@@ -42,6 +42,7 @@ func chatFrom(c sqlcdb.Chat) Chat {
 		Tags:                   c.Tags,
 		Sensitive:              c.Sensitive,
 		Recommendable:          c.Recommendable,
+		SignPosts:              c.SignPosts,
 	}
 }
 

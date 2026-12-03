@@ -190,6 +190,7 @@ type MessageParts struct {
 	ContactLoaded bool
 	Stats         *postgres.PostStats
 	Comments      *messages.CommentInfo
+	Signature     *string
 }
 
 func PresentReactionCounts(rs []postgres.ReactionCount) []ReactionCount {
@@ -301,6 +302,7 @@ func PresentMessage(m scylla.Message, p MessageParts) Message {
 		out.ViewCount, out.ReactionCounts = &views, &counts
 	}
 	out.ThreadRootId, out.ParentId = formatIDPtr(m.ThreadRootID), formatIDPtr(m.ParentID)
+	out.Signature = p.Signature
 	if c := p.Comments; c != nil {
 		n := int(c.Count)
 		out.CommentCount, out.CommentsEnabled = &n, c.Enabled

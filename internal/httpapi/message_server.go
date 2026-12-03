@@ -156,6 +156,15 @@ func (m *MessageServer) renderWith(ctx context.Context, viewer, chatID int64, ms
 			if *msg.SenderID == viewer {
 				parts.ClientTempID = clientTempID
 			}
+			if ch := deco.Channel; ch != nil && msg.ThreadRootID == nil && msg.Type != scylla.TypeSystem {
+				if ch.SignPosts {
+					name := v.DisplayName
+					parts.Signature = &name
+				}
+				if !ch.SignPosts && *msg.SenderID != viewer {
+					parts.Sender = nil
+				}
+			}
 		}
 		if msg.AttachmentID != nil {
 			parts.Attachment = files[uuid.UUID(*msg.AttachmentID)]

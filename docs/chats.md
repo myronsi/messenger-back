@@ -154,6 +154,14 @@ A public channel has one category from a fixed list and up to 5 tags (C11).
 - **Search:** `GET /public-groups` matches `q` against the start of a tag too, and filters by `category` and `tag` (GIN index on `chats.tags`). Tapping a tag on a card uses `tag`.
 - Private channels have no category or tags.
 
+### Signed posts
+
+`sign_posts` (owner and admins, `PATCH /groups/{id}`; default off) decides how a channel post shows its author (C4):
+- **Off:** the post is shown as the channel. `sender` is `null` for everyone except the post's own author (history, chat list, live events, edits). A post forwarded elsewhere names the channel, without a link to the author.
+- **On:** `sender` is set and `signature` carries the author's display name. A forwarded post names "channel · author".
+- The server always keeps the real sender, so reports and moderation see who posted. Comments always show their sender.
+- **Frontend 0.6.40** (production until the channels frontend ships) renders a `null` sender as "System" without an avatar and does not crash; it cannot create channels.
+
 ### Sensitive and recommendable
 
 Two channel settings, changed only by the owner (`PATCH /groups/{id}`; `403` for admins), for every channel:

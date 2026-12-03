@@ -2,6 +2,12 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.62
+
+- Signed channel posts (C4): `Group` and `UpdateGroupRequest` gain `sign_posts` (owner and admins). `Message` gains
+  `signature` (the author's display name on posts of a signing channel). Without signing, a channel post has
+  `sender: null` for everyone but its author (shown as the channel). Forwarded channel posts name the channel.
+
 ## 2.1.0-alpha.61
 
 - Channel settings `sensitive` (18+) and `recommendable` (on by default) on `Group` and `UpdateGroupRequest`; only the
