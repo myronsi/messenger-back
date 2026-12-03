@@ -171,3 +171,11 @@ func (s *Server) GetOpenGraphInvite(w http.ResponseWriter, r *http.Request, toke
 	}
 	s.public.GetOpenGraphInvite(w, r, token)
 }
+
+func (s *Server) ListPublicChannelPosts(w http.ResponseWriter, r *http.Request, publicName PublicNameParam, params ListPublicChannelPostsParams) {
+	if s.messages == nil {
+		s.AuthServer.ListPublicChannelPosts(w, r, publicName, params)
+		return
+	}
+	s.messages.ListPublicChannelPosts(w, r, publicName, params)
+}

@@ -2,6 +2,12 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.63
+
+- Read a public channel before subscribing (C6): `GET /public-groups/{public_name}/posts` returns its newest 50 posts
+  to any signed-in user who is not banned from it. Readers can open the files of these posts and report them with
+  the existing `POST /chats/{chat_id}/messages/{message_id}/report`.
+
 ## 2.1.0-alpha.62
 
 - Signed channel posts (C4): `Group` and `UpdateGroupRequest` gain `sign_posts` (owner and admins). `Message` gains
