@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.45.0](https://github.com/myronsi/messenger-back/compare/v1.44.0...v1.45.0) (2026-12-03)
+
+
+### Features
+
+* **channels:** category and tags for public channels ([#289](https://github.com/myronsi/messenger-back/issues/289)) ([fde3f25](https://github.com/myronsi/messenger-back/commit/fde3f25b1732824b10e045f177377275f88f288e))
+* **channels:** poll votes as batched counts ([#294](https://github.com/myronsi/messenger-back/issues/294)) ([bebfd3f](https://github.com/myronsi/messenger-back/commit/bebfd3f02d7223e59ea318e4123a14153fb98a02))
+* **channels:** read a public channel before subscribing ([#292](https://github.com/myronsi/messenger-back/issues/292)) ([6765dd0](https://github.com/myronsi/messenger-back/commit/6765dd03577c3a8d64b1c9fe2b9a95814ab57672))
+* **channels:** sensitive and recommendable channel settings ([#290](https://github.com/myronsi/messenger-back/issues/290)) ([fdd83ff](https://github.com/myronsi/messenger-back/commit/fdd83ff201aefd334a39143bc30cf46d8420056c))
+* **channels:** signed posts ([#291](https://github.com/myronsi/messenger-back/issues/291)) ([782503f](https://github.com/myronsi/messenger-back/commit/782503f53735d532085e4c86c16bc5dfe59bec7e))
+* **channels:** staff actions on whole channels ([#293](https://github.com/myronsi/messenger-back/issues/293)) ([9751a50](https://github.com/myronsi/messenger-back/commit/9751a504802c54e2810cbfc4809c8a3077f31bc1))
+
 ## [1.44.0](https://github.com/myronsi/messenger-back/compare/v1.43.0...v1.44.0) (2026-12-01)
 
 
