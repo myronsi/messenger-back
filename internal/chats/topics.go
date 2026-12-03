@@ -124,30 +124,23 @@ func (q PublicSearch) filter() (postgres.PublicGroupFilter, error) {
 }
 
 func (s *Service) SetChannelFlags(ctx context.Context, userID, chatID int64, sensitive, recommendable *bool) (GroupView, error) {
-	if err := s.allow(ctx, userID, moderation.ManageGroup, 0); err != nil {
-		return GroupView{}, err
-	}
-	if err := s.requireGroupMember(ctx, userID, chatID); err != nil {
-		return GroupView{}, err
-	}
-	chat, err := s.d.Store.Chats().Get(ctx, chatID)
-	if err != nil {
-		return GroupView{}, notFoundOr(err)
-	}
-	if !chat.IsChannel() {
-		return GroupView{}, fmt.Errorf("%w: only channels have these settings", ErrInvalid)
-	}
-	if _, err := s.d.Store.ChannelTopics().SetFlagsAs(ctx, chatID, userID, sensitive, recommendable); err != nil {
+	return s.updateChannel(ctx, userID, chatID, "only channels have these settings", func() error {
+		_, err := s.d.Store.ChannelTopics().SetFlagsAs(ctx, chatID, userID, sensitive, recommendable)
 		if errors.Is(err, postgres.ErrForbidden) {
-			return GroupView{}, fmt.Errorf("%w: only the owner changes sensitive and recommendable", ErrForbidden)
+			return fmt.Errorf("%w: only the owner changes sensitive and recommendable", ErrForbidden)
 		}
-		return GroupView{}, groupError(err)
-	}
-	s.changed(ctx, chatID)
-	return s.group(ctx, userID, chatID)
+		return err
+	})
 }
 
 func (s *Service) SetSignPosts(ctx context.Context, userID, chatID int64, sign bool) (GroupView, error) {
+	return s.updateChannel(ctx, userID, chatID, "only channels sign posts", func() error {
+		_, err := s.d.Store.ChannelTopics().SetSignPostsAs(ctx, chatID, userID, sign)
+		return err
+	})
+}
+
+func (s *Service) updateChannel(ctx context.Context, userID, chatID int64, notChannel string, apply func() error) (GroupView, error) {
 	if err := s.allow(ctx, userID, moderation.ManageGroup, 0); err != nil {
 		return GroupView{}, err
 	}
@@ -159,9 +152,12 @@ func (s *Service) SetSignPosts(ctx context.Context, userID, chatID int64, sign b
 		return GroupView{}, notFoundOr(err)
 	}
 	if !chat.IsChannel() {
-		return GroupView{}, fmt.Errorf("%w: only channels sign posts", ErrInvalid)
+		return GroupView{}, fmt.Errorf("%w: %s", ErrInvalid, notChannel)
 	}
-	if _, err := s.d.Store.ChannelTopics().SetSignPostsAs(ctx, chatID, userID, sign); err != nil {
+	if err := apply(); err != nil {
+		if errors.Is(err, ErrForbidden) {
+			return GroupView{}, err
+		}
 		return GroupView{}, groupError(err)
 	}
 	s.changed(ctx, chatID)
