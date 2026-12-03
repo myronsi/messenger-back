@@ -3,7 +3,9 @@ package redis
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,6 +18,7 @@ type delivery struct {
 // instance is one API process as far as Redis is concerned: its own client, bus and presence.
 type instance struct {
 	store    *Store
+	name     string
 	bus      *Bus
 	presence *Presence
 	got      chan delivery
@@ -24,11 +27,19 @@ type instance struct {
 
 func newInstance(t *testing.T, prefix, name string) *instance {
 	t.Helper()
-	s, err := New(os.Getenv("TEST_REDIS_URL"), Options{})
+	clientName := strings.TrimSuffix(prefix, ":") + "-" + name
+	u, err := url.Parse(os.Getenv("TEST_REDIS_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &instance{store: s, got: make(chan delivery, 16), resub: make(chan int64, 16)}
+	q := u.Query()
+	q.Set("client_name", clientName)
+	u.RawQuery = q.Encode()
+	s, err := New(u.String(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := &instance{store: s, name: clientName, got: make(chan delivery, 16), resub: make(chan int64, 16)}
 	in.bus, err = NewBus(s.Client(), BusOptions{
 		Prefix:        prefix,
 		Handler:       func(uid int64, p []byte) { in.got <- delivery{uid, string(p)} },
@@ -218,10 +229,7 @@ func TestBusReportsResubscriptions(t *testing.T) {
 	default:
 	}
 
-	// Drop every pub/sub connection on the server.
-	if err := b.store.Client().Do(ctx, "CLIENT", "KILL", "TYPE", "pubsub").Err(); err != nil {
-		t.Fatal(err)
-	}
+	killPubSub(t, b.store, a.name)
 	select {
 	case uid := <-a.resub:
 		if uid != 1 {
@@ -289,5 +297,33 @@ func TestBusPublishEachAndBroadcast(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("broadcast not received")
 		}
+	}
+}
+
+func killPubSub(t *testing.T, s *Store, clientName string) {
+	t.Helper()
+	ctx := context.Background()
+	list, err := s.Client().Do(ctx, "CLIENT", "LIST", "TYPE", "pubsub").Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	killed := 0
+	for _, line := range strings.Split(list, "\n") {
+		fields := map[string]string{}
+		for _, f := range strings.Fields(line) {
+			if k, v, ok := strings.Cut(f, "="); ok {
+				fields[k] = v
+			}
+		}
+		if fields["name"] != clientName || fields["id"] == "" {
+			continue
+		}
+		if err := s.Client().Do(ctx, "CLIENT", "KILL", "ID", fields["id"]).Err(); err != nil {
+			t.Fatal(err)
+		}
+		killed++
+	}
+	if killed == 0 {
+		t.Fatalf("no pub/sub connection named %q", clientName)
 	}
 }
