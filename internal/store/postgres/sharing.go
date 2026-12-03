@@ -175,7 +175,7 @@ func (r sharingRepo) SearchPublicGroups(ctx context.Context, f PublicGroupFilter
 			ClearedBeforeMessageID: row.ClearedBeforeMessageID, BackgroundKind: row.BackgroundKind,
 			BackgroundAttachmentID: row.BackgroundAttachmentID, BackgroundPreset: row.BackgroundPreset,
 			BackgroundColors: row.BackgroundColors, PublicName: row.PublicName, GroupMode: row.GroupMode,
-			CommentsEnabled: row.CommentsEnabled, CommentSlowMode: row.CommentSlowMode, Category: row.Category, Tags: row.Tags, Sensitive: row.Sensitive, Recommendable: row.Recommendable, SignPosts: row.SignPosts,
+			CommentsEnabled: row.CommentsEnabled, CommentSlowMode: row.CommentSlowMode, Category: row.Category, Tags: row.Tags, Sensitive: row.Sensitive, Recommendable: row.Recommendable, SignPosts: row.SignPosts, SuspendedAt: row.SuspendedAt, StaffSensitive: row.StaffSensitive, PublicNameLocked: row.PublicNameLocked,
 		}), MemberCount: int(row.MemberCount)}
 	}
 	return out, nil
@@ -278,11 +278,15 @@ func (r sharingRepo) ActiveInviteLink(ctx context.Context, token string) (Invite
 }
 
 func joinChat(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) (bool, error) {
-	if err := lockGroup(ctx, q, chatID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrNotGroup) {
-			return false, ErrNotFound
-		}
+	c, err := q.LockChat(ctx, chatID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
 		return false, err
+	}
+	if ChatType(c.Type) != ChatGroup || c.SuspendedAt != nil {
+		return false, ErrNotFound
 	}
 	if _, err := q.LockParticipant(ctx, sqlcdb.LockParticipantParams{ChatID: chatID, UserID: userID}); err == nil {
 		return false, nil

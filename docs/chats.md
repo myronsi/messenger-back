@@ -165,8 +165,20 @@ A public channel has one category from a fixed list and up to 5 tags (C11).
 ### Sensitive and recommendable
 
 Two channel settings, changed only by the owner (`PATCH /groups/{id}`; `403` for admins), for every channel:
-- `sensitive` (default off): the channel is 18+. `Group` and the public card carry it, so apps label it. Staff will be able to set it too (internal API, with the staff actions).
+- `sensitive` (default off): the channel is 18+. `Group` and the public card carry it, so apps label it. Staff can mark a channel 18+ too (`sensitive_by_staff`, see below); the owner cannot undo that.
 - `recommendable` (default on): whether the channel may be recommended to people who do not follow it. Nothing recommends channels yet; the coming "For you" feed reads it.
+
+### Staff actions
+
+The moderation team acts on whole channels through the internal API ([internal-api.md](internal-api.md#staff-actions-on-channels)):
+- **Remove the public name:** the name is cleared and `public_name_locked` is set; the owner cannot set a new one until staff allow it again.
+- **Suspend:** `suspended` on `Group`. Members still read; posts, edits and comments are refused (`403`); the public card, invite links, search, the preview and joining all answer as if the channel did not exist.
+- **Mark 18+:** `sensitive_by_staff` on `Group`; the public card's `sensitive` covers both flags.
+- **Remove topics:** the category and/or some tags; blocking a tag for every channel stays the tag blocklist.
+
+### Who may see a sensitive channel
+
+`audience.Gate.MaySee` (`internal/audience`) decides whether a viewer who is not a member may see a sensitive channel. The public card, search and Discover (`GET /public-groups`) and the preview call it; members always see their channels. Today it lets everyone see them. The feed fills it in from the birth year (decision A1: under 18 or no birth year never see sensitive channels), without touching the routes.
 
 ### Read before subscribing
 

@@ -35,6 +35,8 @@ All routes start with `/internal/v1`.
 | `GET /channel-tag-blocklist` | The tags no channel may use → `{"items": [{"tag", "staff_ref", "created_at"}]}` (at most 1000, by tag) | channels |
 | `PUT /channel-tag-blocklist/{tag}` | Block a tag (cleaned like a channel tag), optional `{"staff_ref"}`; it is removed from every channel at once → `{"tag", "removed_from_channels"}` | channels |
 | `DELETE /channel-tag-blocklist/{tag}` | Allow a tag again → `{"tag", "removed"}` | channels |
+| `GET /channels/{chat_id}` | A channel as staff see it and its last 100 staff actions, see below | channels |
+| `POST /channels/{chat_id}/actions` | A staff action on a whole channel, see below | channels |
 
 Rules and effects of the M2 actions (staff decisions, reporter notices): [moderation.md](moderation.md#staff-decisions).
 IDs are decimal strings in paths and bodies. Errors are JSON `{"error", "field"?, "message"?}`:
@@ -63,6 +65,28 @@ Later milestones of the moderation plan add more actions here (send an in-app no
   table above; a system message is `400` with `field` `message_id`.
 - The moderation service writes the audit entry (who, which report or case); the Messenger database only keeps
   the reason the sender sees. Find the ids in `content_reports` (`chat_id`, `message_id`).
+
+### Staff actions on channels
+
+`POST /internal/v1/channels/{chat_id}/actions` with `{"action", "reason_code", "reason_text"?, "staff_ref"?}`.
+`reason_code` uses the same rules as removing a message; `reason_text` is at most 1000 characters, `staff_ref`
+(the case or the staff member) at most 64.
+
+| `action` | Effect | Undo |
+|---|---|---|
+| `remove_public_name` | Clears the public name (free for others at once) and sets `public_name_locked`: the owner gets `403` when setting a new one | `unlock_public_name` (the old name is not restored) |
+| `suspend` | Members keep reading; nobody posts, edits or comments (`403`); the channel is not found by public name, invite link, search or preview, and nobody joins | `unsuspend` |
+| `mark_sensitive` | Sets `sensitive_by_staff`: the channel is 18+ whatever the owner sets | `unmark_sensitive` |
+| `remove_topics` | Removes the category (`"category": true`) and/or the given `"tags"` (at most 5, cleaned like channel tags). To keep a tag off every channel, use the tag blocklist | The owner sets topics again |
+
+- Every action is idempotent and answers `200` `{"channel", "changed"}`; `changed` is `false` when the channel
+  already was in that state. Every call is written to `channel_staff_actions`, also when nothing changed.
+- `channel` is `{"chat_id", "name", "public_name", "category", "tags", "sensitive", "sensitive_by_staff",
+  "suspended_at", "public_name_locked"}`. `GET /channels/{chat_id}` returns `{"channel", "actions"}`, the actions
+  newest first: `{"id", "action", "reason_code", "reason_text", "detail", "staff_ref", "created_at"}`.
+- Members see the change at once (a `group` update); apps show `suspended` and the 18+ label from `Group`.
+- Errors as in the table above: an unknown `action` is `400` with `field` `action`; a chat that is not a channel is
+  `404`.
 
 ## Read-only database user for the moderation service
 

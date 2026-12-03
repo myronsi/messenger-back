@@ -200,11 +200,18 @@ type Chat struct {
 	Sensitive              bool
 	Recommendable          bool
 	SignPosts              bool
+	SuspendedAt            *time.Time
+	StaffSensitive         bool
+	PublicNameLocked       bool
 }
 
 func (c Chat) PostsHideAuthor() bool { return c.IsChannel() && !c.SignPosts }
 
 func (c Chat) IsChannel() bool { return c.GroupMode == ModeChannel }
+
+func (c Chat) IsSensitive() bool { return c.Sensitive || c.StaffSensitive }
+
+func (c Chat) Suspended() bool { return c.SuspendedAt != nil }
 
 // ChatEntry is a chat in one user's list: the chat and the user's own relation to it.
 type ChatEntry struct {

@@ -89,7 +89,7 @@ UPDATE chats
 SET sensitive = COALESCE($1::boolean, sensitive),
     recommendable = COALESCE($2::boolean, recommendable)
 WHERE id = $3 AND group_mode = 'channel'
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked
 `
 
 type SetChannelFlagsParams struct {
@@ -128,6 +128,9 @@ func (q *Queries) SetChannelFlags(ctx context.Context, arg SetChannelFlagsParams
 		&i.Tags,
 		&i.Sensitive,
 		&i.Recommendable,
+		&i.SuspendedAt,
+		&i.StaffSensitive,
+		&i.PublicNameLocked,
 	)
 	return i, err
 }
@@ -135,7 +138,7 @@ func (q *Queries) SetChannelFlags(ctx context.Context, arg SetChannelFlagsParams
 const setChannelTopics = `-- name: SetChannelTopics :one
 UPDATE chats SET category = $1, tags = $2::text[]
 WHERE id = $3 AND group_mode = 'channel'
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked
 `
 
 type SetChannelTopicsParams struct {
@@ -174,12 +177,15 @@ func (q *Queries) SetChannelTopics(ctx context.Context, arg SetChannelTopicsPara
 		&i.Tags,
 		&i.Sensitive,
 		&i.Recommendable,
+		&i.SuspendedAt,
+		&i.StaffSensitive,
+		&i.PublicNameLocked,
 	)
 	return i, err
 }
 
 const setSignPosts = `-- name: SetSignPosts :one
-UPDATE chats SET sign_posts = $1 WHERE id = $2 AND group_mode = 'channel' RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable
+UPDATE chats SET sign_posts = $1 WHERE id = $2 AND group_mode = 'channel' RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked
 `
 
 type SetSignPostsParams struct {
@@ -217,6 +223,9 @@ func (q *Queries) SetSignPosts(ctx context.Context, arg SetSignPostsParams) (Cha
 		&i.Tags,
 		&i.Sensitive,
 		&i.Recommendable,
+		&i.SuspendedAt,
+		&i.StaffSensitive,
+		&i.PublicNameLocked,
 	)
 	return i, err
 }

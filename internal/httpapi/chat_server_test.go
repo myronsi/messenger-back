@@ -120,6 +120,7 @@ type chatEnv struct {
 	msgs      *messages.Service
 	notes     *noteLog
 	media     *testMedia
+	chats     *chats.Service
 }
 
 type flakyMembers struct {
@@ -251,7 +252,7 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 			API:           api,
 			Authenticator: authSvc,
 		})},
-		store: store, events: ev, index: index, tokens: tokens, cacheDown: cacheDown, cleared: cleared, modCache: modCache, peersDone: peersDone, msgs: msgs, notes: notes, media: media,
+		store: store, events: ev, index: index, tokens: tokens, cacheDown: cacheDown, cleared: cleared, modCache: modCache, peersDone: peersDone, msgs: msgs, notes: notes, media: media, chats: svc,
 	}
 }
 

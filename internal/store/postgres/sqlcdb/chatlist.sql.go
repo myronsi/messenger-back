@@ -268,7 +268,7 @@ func (q *Queries) GetApprovalRequest(ctx context.Context, id int64) (ApprovalReq
 }
 
 const getChatEntry = `-- name: GetChatEntry :one
-SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable, p.role, p.last_read_message_id, p.archived_at, p.cleared_before_message_id AS my_cleared_before_message_id, p.hidden_at, p.is_request,
+SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable, c.suspended_at, c.staff_sensitive, c.public_name_locked, p.role, p.last_read_message_id, p.archived_at, p.cleared_before_message_id AS my_cleared_before_message_id, p.hidden_at, p.is_request,
        pin.pinned_at, pin.position AS pin_position,
        COALESCE(pin.pinned_at, c.last_activity_at)::timestamptz AS sort_at
 FROM participants p
@@ -309,6 +309,9 @@ type GetChatEntryRow struct {
 	Tags                     []string
 	Sensitive                bool
 	Recommendable            bool
+	SuspendedAt              *time.Time
+	StaffSensitive           bool
+	PublicNameLocked         bool
 	Role                     string
 	LastReadMessageID        *int64
 	ArchivedAt               *time.Time
@@ -350,6 +353,9 @@ func (q *Queries) GetChatEntry(ctx context.Context, arg GetChatEntryParams) (Get
 		&i.Tags,
 		&i.Sensitive,
 		&i.Recommendable,
+		&i.SuspendedAt,
+		&i.StaffSensitive,
+		&i.PublicNameLocked,
 		&i.Role,
 		&i.LastReadMessageID,
 		&i.ArchivedAt,
@@ -364,7 +370,7 @@ func (q *Queries) GetChatEntry(ctx context.Context, arg GetChatEntryParams) (Get
 }
 
 const getChatWithRequestHolders = `-- name: GetChatWithRequestHolders :one
-SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable,
+SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable, c.suspended_at, c.staff_sensitive, c.public_name_locked,
        (CASE WHEN c.type = 'direct'
              THEN ARRAY(SELECT p.user_id FROM participants p WHERE p.chat_id = c.id AND p.is_request ORDER BY p.user_id)
              ELSE '{}' END)::bigint[] AS request_holders
@@ -407,13 +413,16 @@ func (q *Queries) GetChatWithRequestHolders(ctx context.Context, id int64) (GetC
 		&i.Chat.Tags,
 		&i.Chat.Sensitive,
 		&i.Chat.Recommendable,
+		&i.Chat.SuspendedAt,
+		&i.Chat.StaffSensitive,
+		&i.Chat.PublicNameLocked,
 		&i.RequestHolders,
 	)
 	return i, err
 }
 
 const listChatEntries = `-- name: ListChatEntries :many
-SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable, p.role, p.last_read_message_id, p.archived_at, p.cleared_before_message_id AS my_cleared_before_message_id, p.hidden_at, p.is_request,
+SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable, c.suspended_at, c.staff_sensitive, c.public_name_locked, p.role, p.last_read_message_id, p.archived_at, p.cleared_before_message_id AS my_cleared_before_message_id, p.hidden_at, p.is_request,
        pin.pinned_at, pin.position AS pin_position,
        COALESCE(pin.pinned_at, c.last_activity_at)::timestamptz AS sort_at
 FROM participants p
@@ -476,6 +485,9 @@ type ListChatEntriesRow struct {
 	Tags                     []string
 	Sensitive                bool
 	Recommendable            bool
+	SuspendedAt              *time.Time
+	StaffSensitive           bool
+	PublicNameLocked         bool
 	Role                     string
 	LastReadMessageID        *int64
 	ArchivedAt               *time.Time
@@ -535,6 +547,9 @@ func (q *Queries) ListChatEntries(ctx context.Context, arg ListChatEntriesParams
 			&i.Tags,
 			&i.Sensitive,
 			&i.Recommendable,
+			&i.SuspendedAt,
+			&i.StaffSensitive,
+			&i.PublicNameLocked,
 			&i.Role,
 			&i.LastReadMessageID,
 			&i.ArchivedAt,

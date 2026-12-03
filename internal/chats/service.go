@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/myronsi/messenger-back/internal/audience"
 	"github.com/myronsi/messenger-back/internal/events"
 	"github.com/myronsi/messenger-back/internal/messages"
 	"github.com/myronsi/messenger-back/internal/moderation"
@@ -61,6 +62,7 @@ type Store interface {
 	Polls() postgres.PollRepository
 	ChannelComments() postgres.ChannelCommentRepository
 	ChannelTopics() postgres.ChannelTopicRepository
+	ChannelStaff() postgres.ChannelStaffRepository
 }
 
 // MessageStore is the part of the message store the chat list reads.
@@ -123,6 +125,7 @@ type Deps struct {
 	DeleteFile func(ctx context.Context, key string) error
 	Calls      CallHooks
 	Moderation Moderation
+	Audience   audience.Gate
 	Log        *slog.Logger
 }
 

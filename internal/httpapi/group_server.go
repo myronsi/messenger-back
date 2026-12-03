@@ -37,6 +37,8 @@ func PresentGroup(g chats.GroupView, basePath string) Group {
 		out.Sensitive, out.Recommendable = &sensitive, &recommendable
 		signs := g.Chat.SignPosts
 		out.SignPosts = &signs
+		staff, suspended, locked := g.Chat.StaffSensitive, g.Chat.Suspended(), g.Chat.PublicNameLocked
+		out.SensitiveByStaff, out.Suspended, out.PublicNameLocked = &staff, &suspended, &locked
 	}
 	out.PublicName = g.Chat.PublicName
 	if g.Chat.Name != nil {

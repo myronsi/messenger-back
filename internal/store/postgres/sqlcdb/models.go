@@ -173,6 +173,17 @@ type ChannelReactionCount struct {
 	Count     int32
 }
 
+type ChannelStaffAction struct {
+	ID         int64
+	ChatID     int64
+	Action     string
+	ReasonCode string
+	ReasonText string
+	Detail     string
+	StaffRef   *string
+	CreatedAt  time.Time
+}
+
 type ChannelTagBlocklist struct {
 	Tag       string
 	StaffRef  *string
@@ -206,6 +217,9 @@ type Chat struct {
 	Tags                   []string
 	Sensitive              bool
 	Recommendable          bool
+	SuspendedAt            *time.Time
+	StaffSensitive         bool
+	PublicNameLocked       bool
 }
 
 type ChatBan struct {

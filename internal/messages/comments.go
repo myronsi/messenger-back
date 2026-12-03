@@ -45,6 +45,9 @@ func (s *Service) prepareComment(ctx context.Context, chat postgres.Chat, r *Sen
 	if !chat.IsChannel() {
 		return commentPlace{}, invalid("comments exist only in channels")
 	}
+	if chat.Suspended() {
+		return commentPlace{}, ErrSuspended
+	}
 	if r.Poll != nil {
 		return commentPlace{}, invalid("a comment cannot be a poll")
 	}

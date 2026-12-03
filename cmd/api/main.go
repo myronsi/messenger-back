@@ -286,6 +286,7 @@ func run() error {
 		Usage:    pg,
 		Messages: rt.messages,
 		Tags:     pg.ChannelTopics(),
+		Channels: chatSvc,
 	})
 
 	stopPprof := app.StartPprof(log, cfg.PprofAddr)
