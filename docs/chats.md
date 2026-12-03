@@ -168,6 +168,14 @@ Two channel settings, changed only by the owner (`PATCH /groups/{id}`; `403` for
 - `sensitive` (default off): the channel is 18+. `Group` and the public card carry it, so apps label it. Staff will be able to set it too (internal API, with the staff actions).
 - `recommendable` (default on): whether the channel may be recommended to people who do not follow it. Nothing recommends channels yet; the coming "For you" feed reads it.
 
+### Read before subscribing
+
+A signed-in user can read a channel with a public name before following it (C6):
+- `GET /public-groups/{public_name}/posts` returns the newest 50 posts (no comments, both cursors `null`). Older posts need a subscription. It works for members too and shares the per-user lookup rate limit with `GET /public-groups/{public_name}`.
+- Readers see posts the way a subscriber who did not write them does: unsigned posts have `sender: null`, and the counts of reactions, views and comments are shown. Reading counts no views and marks nothing read.
+- The files of the posts open for readers (`GET /attachments/{id}/content`), and readers can report a post with `POST /chats/{chat_id}/messages/{message_id}/report`. Comments stay closed to them.
+- A user banned from the channel, a group that is not a channel, and a channel without a public name answer `404`.
+
 ### Comments
 
 Every channel post has a comment thread inside the channel, two levels deep: top-level comments, and replies under

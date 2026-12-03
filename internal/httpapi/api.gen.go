@@ -7569,6 +7569,18 @@ type JoinPublicGroupParams struct {
 	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
 }
 
+// ListPublicChannelPostsParams defines parameters for ListPublicChannelPosts.
+type ListPublicChannelPostsParams struct {
+	// Limit Page size
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
 // GetPublicNameAvailabilityParams defines parameters for GetPublicNameAvailability.
 type GetPublicNameAvailabilityParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
@@ -9226,6 +9238,9 @@ type ServerInterface interface {
 	// JoinPublicGroup Join a public group
 	// (POST /public-groups/{public_name}/join)
 	JoinPublicGroup(w http.ResponseWriter, r *http.Request, publicName PublicNameParam, params JoinPublicGroupParams)
+	// ListPublicChannelPosts Read a public channel before subscribing
+	// (GET /public-groups/{public_name}/posts)
+	ListPublicChannelPosts(w http.ResponseWriter, r *http.Request, publicName PublicNameParam, params ListPublicChannelPostsParams)
 	// GetPublicNameAvailability Whether a public name is free for a group
 	// (GET /public-names/{public_name}/availability)
 	GetPublicNameAvailability(w http.ResponseWriter, r *http.Request, publicName PublicNameParam, params GetPublicNameAvailabilityParams)
@@ -23652,6 +23667,88 @@ func (siw *ServerInterfaceWrapper) JoinPublicGroup(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListPublicChannelPosts operation middleware
+func (siw *ServerInterfaceWrapper) ListPublicChannelPosts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "public_name" -------------
+	var publicName PublicNameParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "public_name", r.PathValue("public_name"), &publicName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "public_name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPublicChannelPostsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPublicChannelPosts(w, r, publicName, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetPublicNameAvailability operation middleware
 func (siw *ServerInterfaceWrapper) GetPublicNameAvailability(w http.ResponseWriter, r *http.Request) {
 
@@ -26937,6 +27034,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-groups", wrapper.SearchPublicGroups)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-groups/{public_name}", wrapper.GetPublicGroup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/public-groups/{public_name}/join", wrapper.JoinPublicGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-groups/{public_name}/posts", wrapper.ListPublicChannelPosts)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-names/{public_name}/availability", wrapper.GetPublicNameAvailability)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/mentions", wrapper.ListUnreadMentions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public/names/{public_name}", wrapper.GetPublicName)
@@ -48719,6 +48817,112 @@ func (response JoinPublicGroup429ApplicationProblemPlusJSONResponse) VisitJoinPu
 	return err
 }
 
+type ListPublicChannelPostsRequestObject struct {
+	PublicName PublicNameParam `json:"public_name"`
+	Params     ListPublicChannelPostsParams
+}
+
+type ListPublicChannelPostsResponseObject interface {
+	VisitListPublicChannelPostsResponse(w http.ResponseWriter) error
+}
+
+type ListPublicChannelPosts200JSONResponse MessagePage
+
+func (response ListPublicChannelPosts200JSONResponse) VisitListPublicChannelPostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicChannelPosts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListPublicChannelPosts400ApplicationProblemPlusJSONResponse) VisitListPublicChannelPostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicChannelPosts401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListPublicChannelPosts401ApplicationProblemPlusJSONResponse) VisitListPublicChannelPostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicChannelPosts404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListPublicChannelPosts404ApplicationProblemPlusJSONResponse) VisitListPublicChannelPostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicChannelPosts426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListPublicChannelPosts426ApplicationProblemPlusJSONResponse) VisitListPublicChannelPostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicChannelPosts429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ListPublicChannelPosts429ApplicationProblemPlusJSONResponse) VisitListPublicChannelPostsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetPublicNameAvailabilityRequestObject struct {
 	PublicName PublicNameParam `json:"public_name"`
 	Params     GetPublicNameAvailabilityParams
@@ -53436,6 +53640,9 @@ type StrictServerInterface interface {
 	// JoinPublicGroup Join a public group
 	// (POST /public-groups/{public_name}/join)
 	JoinPublicGroup(ctx context.Context, request JoinPublicGroupRequestObject) (JoinPublicGroupResponseObject, error)
+	// ListPublicChannelPosts Read a public channel before subscribing
+	// (GET /public-groups/{public_name}/posts)
+	ListPublicChannelPosts(ctx context.Context, request ListPublicChannelPostsRequestObject) (ListPublicChannelPostsResponseObject, error)
 	// GetPublicNameAvailability Whether a public name is free for a group
 	// (GET /public-names/{public_name}/availability)
 	GetPublicNameAvailability(ctx context.Context, request GetPublicNameAvailabilityRequestObject) (GetPublicNameAvailabilityResponseObject, error)
@@ -59769,6 +59976,33 @@ func (sh *strictHandler) JoinPublicGroup(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(JoinPublicGroupResponseObject); ok {
 		if err := validResponse.VisitJoinPublicGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPublicChannelPosts operation middleware
+func (sh *strictHandler) ListPublicChannelPosts(w http.ResponseWriter, r *http.Request, publicName PublicNameParam, params ListPublicChannelPostsParams) {
+	var request ListPublicChannelPostsRequestObject
+
+	request.PublicName = publicName
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPublicChannelPosts(ctx, request.(ListPublicChannelPostsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPublicChannelPosts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPublicChannelPostsResponseObject); ok {
+		if err := validResponse.VisitListPublicChannelPostsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

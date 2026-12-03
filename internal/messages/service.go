@@ -241,7 +241,11 @@ func (s *Service) Visible(ctx context.Context, viewerID, chatID, messageID int64
 // VisibleAttachment also verifies that the stored message references this attachment.
 func (s *Service) VisibleAttachment(ctx context.Context, viewerID, chatID, messageID int64, id uuid.UUID) (bool, error) {
 	attachment := gocql.UUID(id)
-	return s.visible(ctx, viewerID, chatID, messageID, &attachment)
+	ok, err := s.visible(ctx, viewerID, chatID, messageID, &attachment)
+	if err != nil || ok {
+		return ok, err
+	}
+	return s.previewAttachment(ctx, viewerID, chatID, messageID, attachment)
 }
 
 func (s *Service) visible(ctx context.Context, viewerID, chatID, messageID int64, attachment *gocql.UUID) (bool, error) {

@@ -28,7 +28,7 @@ func (s *Service) ReportWindow(ctx context.Context, userID, chatID, messageID in
 	if target, err := s.message(ctx, chatID, messageID); err == nil {
 		lane = target.Lane()
 	}
-	p, err := s.History(ctx, userID, scylla.PageQuery{ChatID: chatID, Lane: lane, Around: messageID, Limit: 4*ReportContextSide + 1})
+	p, err := s.readerPage(ctx, userID, scylla.PageQuery{ChatID: chatID, Lane: lane, Around: messageID, Limit: 4*ReportContextSide + 1})
 	if err != nil {
 		return ReportWindow{}, err
 	}

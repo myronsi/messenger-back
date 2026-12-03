@@ -46,11 +46,11 @@ WHERE chat_id = @chat_id AND message_id = ANY(@message_ids::bigint[]) AND drawin
 DELETE FROM attachment_links WHERE chat_id = @chat_id AND message_id = @message_id;
 
 -- name: AttachmentLinksForViewer :many
--- The messages through which the viewer could reach the attachment: links into chats the viewer is in.
 SELECT l.chat_id, l.message_id
 FROM attachment_links l
-JOIN participants p ON p.chat_id = l.chat_id AND p.user_id = @viewer_id
 WHERE l.attachment_id = @attachment_id
+  AND (EXISTS (SELECT 1 FROM participants p WHERE p.chat_id = l.chat_id AND p.user_id = @viewer_id)
+       OR EXISTS (SELECT 1 FROM chats c WHERE c.id = l.chat_id AND c.group_mode = 'channel' AND c.public_name IS NOT NULL))
 ORDER BY l.created_at DESC
 LIMIT 50;
 

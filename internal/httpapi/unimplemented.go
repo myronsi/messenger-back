@@ -672,6 +672,9 @@ func (Unimplemented) GetPublicGroup(w http.ResponseWriter, r *http.Request, _ Pu
 func (Unimplemented) JoinPublicGroup(w http.ResponseWriter, r *http.Request, _ PublicNameParam, _ JoinPublicGroupParams) {
 	notImplemented(w, r)
 }
+func (Unimplemented) ListPublicChannelPosts(w http.ResponseWriter, r *http.Request, _ PublicNameParam, _ ListPublicChannelPostsParams) {
+	notImplemented(w, r)
+}
 func (Unimplemented) GetPublicNameAvailability(w http.ResponseWriter, r *http.Request, _ PublicNameParam, _ GetPublicNameAvailabilityParams) {
 	notImplemented(w, r)
 }

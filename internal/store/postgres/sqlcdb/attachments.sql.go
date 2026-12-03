@@ -59,15 +59,16 @@ func (q *Queries) AttachmentAudience(ctx context.Context, attachmentID uuid.UUID
 const attachmentLinksForViewer = `-- name: AttachmentLinksForViewer :many
 SELECT l.chat_id, l.message_id
 FROM attachment_links l
-JOIN participants p ON p.chat_id = l.chat_id AND p.user_id = $1
-WHERE l.attachment_id = $2
+WHERE l.attachment_id = $1
+  AND (EXISTS (SELECT 1 FROM participants p WHERE p.chat_id = l.chat_id AND p.user_id = $2)
+       OR EXISTS (SELECT 1 FROM chats c WHERE c.id = l.chat_id AND c.group_mode = 'channel' AND c.public_name IS NOT NULL))
 ORDER BY l.created_at DESC
 LIMIT 50
 `
 
 type AttachmentLinksForViewerParams struct {
-	ViewerID     int64
 	AttachmentID uuid.UUID
+	ViewerID     int64
 }
 
 type AttachmentLinksForViewerRow struct {
@@ -75,9 +76,8 @@ type AttachmentLinksForViewerRow struct {
 	MessageID int64
 }
 
-// The messages through which the viewer could reach the attachment: links into chats the viewer is in.
 func (q *Queries) AttachmentLinksForViewer(ctx context.Context, arg AttachmentLinksForViewerParams) ([]AttachmentLinksForViewerRow, error) {
-	rows, err := q.db.Query(ctx, attachmentLinksForViewer, arg.ViewerID, arg.AttachmentID)
+	rows, err := q.db.Query(ctx, attachmentLinksForViewer, arg.AttachmentID, arg.ViewerID)
 	if err != nil {
 		return nil, err
 	}

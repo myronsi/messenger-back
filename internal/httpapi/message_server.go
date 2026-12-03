@@ -269,6 +269,28 @@ func (m *MessageServer) ListMessages(w http.ResponseWriter, r *http.Request, cha
 	writeJSONStatus(w, http.StatusOK, out)
 }
 
+func (m *MessageServer) ListPublicChannelPosts(w http.ResponseWriter, r *http.Request, name PublicNameParam, params ListPublicChannelPostsParams) {
+	p, ok := principalOr401(w, r)
+	if !ok {
+		return
+	}
+	if !allow(w, r, m.o.Limiter, RateGroupLookup, strconv.FormatInt(p.UserID, 10), m.o.Log) {
+		return
+	}
+	pv, err := m.o.Service.PreviewChannel(r.Context(), p.UserID, name, pageLimit(params.Limit))
+	if err != nil {
+		serviceError(w, r, m.o.Log, "channel preview", err)
+		return
+	}
+	items, err := m.render(r.Context(), p.UserID, pv.ChatID, pv.Page.Messages, "")
+	if err != nil {
+		serviceError(w, r, m.o.Log, "render messages", err)
+		return
+	}
+	noStore(w)
+	writeJSONStatus(w, http.StatusOK, MessagePage{Items: items})
+}
+
 func (m *MessageServer) drawings(ctx context.Context, chatID int64, msgs []scylla.Message) (map[int64]map[uuid.UUID][]byte, error) {
 	var withFiles []int64
 	for _, msg := range msgs {
