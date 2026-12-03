@@ -3134,14 +3134,24 @@ type Group struct {
 	// PublicName The group's public name (`/@name`); `null` for a private group.
 	PublicName *PublicName `json:"public_name"`
 
+	// PublicNameLocked Channels only - moderation removed the public name; setting a new one is `403` until moderation allows it again.
+	PublicNameLocked *bool `json:"public_name_locked,omitempty"`
+
 	// Recommendable Channels only - whether the channel may be recommended to people who do not follow it. On by default; only the owner changes it.
 	Recommendable *bool `json:"recommendable,omitempty"`
 
-	// Sensitive Channels only - 18+ content. Set by the owner (staff can set it too); apps label the channel 18+.
+	// Sensitive Channels only - the owner's 18+ setting. Apps label the channel 18+ when this or `sensitive_by_staff` is true.
 	Sensitive *bool `json:"sensitive,omitempty"`
+
+	// SensitiveByStaff Channels only - moderation marked the channel 18+. The owner cannot turn it off.
+	SensitiveByStaff *bool `json:"sensitive_by_staff,omitempty"`
 
 	// SignPosts Channels only - posts carry the author's name (`Message.signature`); off shows posts as the channel. Owner and admins change it.
 	SignPosts *bool `json:"sign_posts,omitempty"`
+
+	// Suspended Channels only - moderation suspended the channel. Members still read it, but nobody posts, edits or
+	// comments (`403`), nobody joins, and it is not found by public name, invite link, search or preview.
+	Suspended *bool `json:"suspended,omitempty"`
 
 	// Tags Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
 	Tags *[]string `json:"tags,omitempty"`
@@ -4171,7 +4181,7 @@ type PublicGroup struct {
 	// PublicName Set for a public group.
 	PublicName *PublicName `json:"public_name"`
 
-	// Sensitive Channels only - 18+ content; apps show an 18+ label.
+	// Sensitive Channels only - 18+ content, set by the owner or by moderation; apps show an 18+ label.
 	Sensitive *bool `json:"sensitive,omitempty"`
 
 	// Tags Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).

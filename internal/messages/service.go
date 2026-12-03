@@ -18,6 +18,7 @@ import (
 	"github.com/gocql/gocql"
 	"github.com/google/uuid"
 
+	"github.com/myronsi/messenger-back/internal/audience"
 	"github.com/myronsi/messenger-back/internal/drawing"
 	"github.com/myronsi/messenger-back/internal/emoji"
 	"github.com/myronsi/messenger-back/internal/events"
@@ -122,6 +123,7 @@ type Deps struct {
 	Directory  Directory
 	Maps       MapSigner
 	Imports    ImportStore
+	Audience   audience.Gate
 	Log        *slog.Logger
 }
 
@@ -281,9 +283,14 @@ func (s *Service) floor(ctx context.Context, chatID, userID int64) (int64, error
 
 var ErrNotPoster = fmt.Errorf("%w: only the owner and admins post in a channel", ErrForbidden)
 
+var ErrSuspended = fmt.Errorf("%w: moderation suspended this channel", ErrForbidden)
+
 func (s *Service) mayPost(ctx context.Context, chat postgres.Chat, userID int64) error {
 	if !chat.IsChannel() {
 		return nil
+	}
+	if chat.Suspended() {
+		return ErrSuspended
 	}
 	p, err := s.d.Store.Chats().Participant(ctx, chat.ID, userID)
 	if errors.Is(err, postgres.ErrNotFound) {

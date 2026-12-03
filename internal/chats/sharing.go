@@ -197,6 +197,9 @@ func (s *Service) InviteCard(ctx context.Context, token string) (GroupCard, erro
 	if err != nil {
 		return GroupCard{}, notFoundOr(err)
 	}
+	if chat.Suspended() {
+		return GroupCard{}, ErrNotFound
+	}
 	return s.card(ctx, chat)
 }
 
@@ -215,6 +218,9 @@ func (s *Service) PublicGroupCard(ctx context.Context, name string) (GroupCard, 
 	if err != nil {
 		return GroupCard{}, notFoundOr(err)
 	}
+	if chat.Suspended() {
+		return GroupCard{}, ErrNotFound
+	}
 	return s.card(ctx, chat)
 }
 
@@ -225,6 +231,15 @@ func (s *Service) preview(ctx context.Context, userID int64, card GroupCard, err
 	member, err := s.isMember(ctx, card.Chat.ID, userID)
 	if err != nil {
 		return GroupPreview{}, err
+	}
+	if !member {
+		ok, err := s.d.Audience.MaySee(ctx, userID, card.Chat)
+		if err != nil {
+			return GroupPreview{}, unavailable(err)
+		}
+		if !ok {
+			return GroupPreview{}, ErrNotFound
+		}
 	}
 	return GroupPreview{Card: card, MemberOf: member}, nil
 }
@@ -288,6 +303,15 @@ func (s *Service) SetPublicName(ctx context.Context, userID, chatID int64, name 
 			return GroupView{}, fmt.Errorf("%w: public_name is reserved", ErrInvalid)
 		}
 	}
+	if name != nil {
+		chat, err := s.d.Store.Chats().Get(ctx, chatID)
+		if err != nil {
+			return GroupView{}, notFoundOr(err)
+		}
+		if chat.PublicNameLocked {
+			return GroupView{}, fmt.Errorf("%w: moderation removed the public name of this channel", ErrForbidden)
+		}
+	}
 	if _, err := s.d.Store.Sharing().SetPublicNameAs(ctx, chatID, userID, name); err != nil {
 		return GroupView{}, sharingError(err)
 	}
@@ -332,13 +356,22 @@ func (s *Service) SearchPublicGroups(ctx context.Context, userID int64, search P
 		rows = rows[:limit]
 		next = idCursor(rows[len(rows)-1].Chat.ID)
 	}
-	out := make([]GroupPreview, len(rows))
-	for i, row := range rows {
+	out := make([]GroupPreview, 0, len(rows))
+	for _, row := range rows {
 		member, err := s.isMember(ctx, row.Chat.ID, userID)
 		if err != nil {
 			return nil, "", err
 		}
-		out[i] = GroupPreview{Card: GroupCard{Chat: row.Chat, MemberCount: row.MemberCount}, MemberOf: member}
+		if !member {
+			ok, err := s.d.Audience.MaySee(ctx, userID, row.Chat)
+			if err != nil {
+				return nil, "", unavailable(err)
+			}
+			if !ok {
+				continue
+			}
+		}
+		out = append(out, GroupPreview{Card: GroupCard{Chat: row.Chat, MemberCount: row.MemberCount}, MemberOf: member})
 	}
 	return out, next, nil
 }

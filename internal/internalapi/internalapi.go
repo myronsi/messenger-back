@@ -31,6 +31,7 @@ type Options struct {
 	Now           func() time.Time
 	Messages      MessageRemover
 	Tags          TagBlocklist
+	Channels      ChannelStaff
 }
 
 func Handler(opts Options) http.Handler {
@@ -51,6 +52,9 @@ func Handler(opts Options) http.Handler {
 	}
 	if opts.Tags != nil {
 		registerTags(mux, opts.Tags, log)
+	}
+	if opts.Channels != nil {
+		registerChannels(mux, opts.Channels, log)
 	}
 	return requireToken(opts.Token, opts.Log, mux)
 }

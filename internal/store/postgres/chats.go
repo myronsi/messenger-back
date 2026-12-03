@@ -43,6 +43,9 @@ func chatFrom(c sqlcdb.Chat) Chat {
 		Sensitive:              c.Sensitive,
 		Recommendable:          c.Recommendable,
 		SignPosts:              c.SignPosts,
+		SuspendedAt:            c.SuspendedAt,
+		StaffSensitive:         c.StaffSensitive,
+		PublicNameLocked:       c.PublicNameLocked,
 	}
 }
 

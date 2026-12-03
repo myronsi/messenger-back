@@ -27,8 +27,11 @@ func (s *Service) previewable(ctx context.Context, chatID, userID int64) (bool, 
 	if err != nil {
 		return false, err
 	}
-	if !chat.IsChannel() || chat.PublicName == nil {
+	if !chat.IsChannel() || chat.PublicName == nil || chat.Suspended() {
 		return false, nil
+	}
+	if ok, err := s.d.Audience.MaySee(ctx, userID, chat); err != nil || !ok {
+		return false, err
 	}
 	banned, err := s.d.Store.Sharing().Banned(ctx, chatID, userID)
 	if err != nil {

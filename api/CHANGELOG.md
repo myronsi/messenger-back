@@ -2,6 +2,13 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.64
+
+- Staff actions on channels: `Group` gains `sensitive_by_staff`, `suspended` and `public_name_locked`. A suspended
+  channel refuses posts, edits and comments with `403` and is not found by name, link, search or preview; a channel
+  whose public name moderation removed gets `403` when it sets a new one. `PublicGroup.sensitive` also covers the
+  staff mark.
+
 ## 2.1.0-alpha.63
 
 - Read a public channel before subscribing (C6): `GET /public-groups/{public_name}/posts` returns its newest 50 posts
