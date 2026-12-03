@@ -2,6 +2,13 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.65
+
+- Channel poll votes as counts (O8): a vote in a channel sends `poll_updated` only to the voter's own sessions. The
+  other subscribers get the new WebSocket event `poll_counts` (`message_id`, `version`, `total_voters`,
+  `option_counts`), merged every 10 s and sent to online subscribers who see the results. Closing a poll still sends
+  `poll_updated` to everyone.
+
 ## 2.1.0-alpha.64
 
 - Staff actions on channels: `Group` gains `sensitive_by_staff`, `suspended` and `public_name_locked`. A suspended

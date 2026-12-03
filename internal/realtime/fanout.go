@@ -89,6 +89,7 @@ type statsKey struct {
 type statsQueue struct {
 	mu    sync.Mutex
 	dirty map[statsKey]map[int64]bool
+	polls map[int64]map[int64]bool
 }
 
 var _ messages.Notifier = (*Fanout)(nil)
@@ -496,16 +497,14 @@ func (f *Fanout) RunPostStats(ctx context.Context, every time.Duration) {
 
 func (f *Fanout) FlushPostStats(ctx context.Context) {
 	f.stats.mu.Lock()
-	dirty := f.stats.dirty
-	f.stats.dirty = nil
+	dirty, polls := f.stats.dirty, f.stats.polls
+	f.stats.dirty, f.stats.polls = nil, nil
 	f.stats.mu.Unlock()
 	for key, set := range dirty {
-		ids := make([]int64, 0, len(set))
-		for id := range set {
-			ids = append(ids, id)
-		}
-		slices.Sort(ids)
-		f.publishStats(ctx, key, ids)
+		f.publishStats(ctx, key, sortedIDs(set))
+	}
+	for chatID, set := range polls {
+		f.publishPollCounts(ctx, chatID, sortedIDs(set))
 	}
 }
 
@@ -907,4 +906,13 @@ func (f *Fanout) ImportSenderChanged(ctx context.Context, c messages.ImportSende
 		sender["user_id"] = idString(*c.Sender.AssignedUserID)
 	}
 	f.same(ctx, "import_sender_update", c.ChatID, map[string]any{"import_id": idString(c.ImportID), "sender": sender}, recipients)
+}
+
+func sortedIDs(set map[int64]bool) []int64 {
+	ids := make([]int64, 0, len(set))
+	for id := range set {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
 }

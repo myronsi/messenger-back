@@ -24,9 +24,6 @@ SELECT message_id, option FROM poll_votes
 WHERE message_id = ANY(@message_ids::bigint[]) AND user_id = @user_id
 ORDER BY message_id, option;
 
--- name: AllPollVotes :many
-SELECT user_id, option FROM poll_votes WHERE message_id = @message_id ORDER BY user_id, option;
-
 -- name: DeleteUserPollVotes :execrows
 DELETE FROM poll_votes WHERE message_id = @message_id AND user_id = @user_id;
 
@@ -66,3 +63,11 @@ DELETE FROM polls WHERE chat_id = @chat_id AND message_id = ANY(@message_ids::bi
 
 -- name: DeletePollsUpTo :exec
 DELETE FROM polls WHERE chat_id = @chat_id AND message_id <= @up_to;
+
+-- name: PollVotesAmong :many
+SELECT user_id, option FROM poll_votes
+WHERE message_id = @message_id AND user_id = ANY(@user_ids::bigint[])
+ORDER BY user_id, option;
+
+-- name: ParticipantRolesAmong :many
+SELECT user_id, role FROM participants WHERE chat_id = @chat_id AND user_id = ANY(@user_ids::bigint[]);

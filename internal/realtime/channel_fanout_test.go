@@ -200,3 +200,81 @@ func TestCommentsGoOnlyToOpenThreads(t *testing.T) {
 		t.Fatalf("post stats with the comment count: %s", bus.sent[dave])
 	}
 }
+
+func TestPollCountsGoToOnlineVotersOnce(t *testing.T) {
+	pg := testenv.Postgres(t)
+	ctx := context.Background()
+	user := func(name string) int64 {
+		u, err := pg.Users().Register(ctx, name, name, "hash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.ID
+	}
+	owner, bob, carol, dave := user("owner"), user("bob"), user("carol"), user("dave")
+	channel, err := pg.Chats().CreateGroup(ctx, postgres.NewGroup{OwnerID: owner, Name: "News", Mode: postgres.ModeChannel, MemberIDs: []int64{bob, carol, dave}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.Polls().CreatePoll(ctx, postgres.Poll{MessageID: 60, ChatID: channel.ID, CreatorID: owner, Question: "Q", Options: []string{"A", "B"}, Anonymous: true}); err != nil {
+		t.Fatal(err)
+	}
+	for uid, opt := range map[int64]int{bob: 0, dave: 1} {
+		if _, _, err := pg.Polls().Vote(ctx, 60, uid, []int{opt}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	bus := &capturedBus{sent: map[int64]string{}}
+	gen, _ := ids.NewGenerator(1)
+	members := func(context.Context, int64) ([]int64, error) { return []int64{owner, bob, carol, dave}, nil }
+	online := func(_ context.Context, userIDs ...int64) (map[int64]bool, error) {
+		out := map[int64]bool{}
+		for _, uid := range userIDs {
+			out[uid] = uid != dave
+		}
+		return out, nil
+	}
+	f := NewFanout(FanoutDeps{Bus: bus, Directory: users.NewDirectory(pg, nil, "/api/v2"), Store: pg, IDs: gen, BasePath: "/api/v2", Online: online, Members: members})
+	f.PollCountsChanged(ctx, channel.ID, []int64{60})
+	f.PollCountsChanged(ctx, channel.ID, []int64{60})
+	f.FlushPostStats(ctx)
+
+	if _, ok := bus.sent[carol]; ok {
+		t.Fatal("a subscriber who did not vote got the counts")
+	}
+	if _, ok := bus.sent[dave]; ok {
+		t.Fatal("an offline voter got the counts")
+	}
+	if bus.sent[bob] == "" || bus.sent[bob] != bus.sent[owner] {
+		t.Fatalf("voter and creator got different counts:\nbob:   %s\nowner: %s", bus.sent[bob], bus.sent[owner])
+	}
+	var fr frame
+	if err := json.Unmarshal([]byte(bus.sent[bob]), &fr); err != nil {
+		t.Fatal(err)
+	}
+	var ev struct {
+		Type string `json:"type"`
+		Data struct {
+			MessageID    string `json:"message_id"`
+			TotalVoters  int    `json:"total_voters"`
+			OptionCounts []int  `json:"option_counts"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(fr.Event, &ev); err != nil || ev.Type != "poll_counts" || ev.Data.MessageID != "60" || ev.Data.TotalVoters != 2 || len(ev.Data.OptionCounts) != 2 || ev.Data.OptionCounts[1] != 1 {
+		t.Fatalf("event: %s %v", fr.Event, err)
+	}
+	if strings.Contains(string(fr.Event), "my_votes") {
+		t.Fatalf("shared counts carry personal votes: %s", fr.Event)
+	}
+
+	if _, _, err := pg.Polls().ClosePoll(ctx, 60, &owner, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	bus.sent = map[int64]string{}
+	f.PollCountsChanged(ctx, channel.ID, []int64{60})
+	f.FlushPostStats(ctx)
+	if bus.sent[carol] == "" {
+		t.Fatal("a closed poll's counts did not reach a subscriber who did not vote")
+	}
+}

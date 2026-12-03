@@ -39,6 +39,8 @@ type recorder struct {
 	reads      [][]int64
 	typing     []typingCall
 	pins       []pinCall
+	polls      [][]int64
+	pollCounts []int64
 }
 
 type typingCall struct {

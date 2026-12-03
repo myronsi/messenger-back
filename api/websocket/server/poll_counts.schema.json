@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ServerPollCountsEvent",
+  "description": "Channels: the vote counts of a poll changed. Merged: at most one per poll every 10 s, the same for everyone who gets it: online subscribers who voted, the poll's creator, and every online subscriber once the poll is closed. When version is higher than the one you have, set Poll.total_voters, each option's voter_count and Poll.version; keep my_votes and can_close.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "poll_counts"
+    },
+    "event_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "chat_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "data": {
+      "type": "object",
+      "properties": {
+        "message_id": {
+          "$ref": "../../openapi.yaml#/components/schemas/Id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_voters": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "option_counts": {
+          "type": "array",
+          "description": "Voters per option, in the order of Poll.options.",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "message_id",
+        "version",
+        "total_voters",
+        "option_counts"
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "event_id",
+    "chat_id",
+    "data"
+  ]
+}

@@ -177,7 +177,7 @@ func (s *Service) Vote(ctx context.Context, userID, chatID, messageID int64, opt
 		return PollView{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	if changed {
-		s.pollChanged(ctx, chatID, messageID)
+		s.votesChanged(ctx, chatID, messageID, userID)
 	}
 	return s.viewFor(ctx, updated, userID)
 }
@@ -257,6 +257,17 @@ func (s *Service) pollChanged(ctx context.Context, chatID, messageID int64) {
 	if members, err := s.Members(ctx, chatID); err == nil {
 		s.d.Notifier.PollChanged(ctx, chatID, messageID, members)
 	}
+	s.recordChange(ctx, postgres.SyncChange{ChatID: chatID, Kind: postgres.SyncPoll, MessageID: messageID})
+}
+
+func (s *Service) votesChanged(ctx context.Context, chatID, messageID, voter int64) {
+	channel, err := s.isChannel(ctx, chatID)
+	if err != nil || !channel {
+		s.pollChanged(ctx, chatID, messageID)
+		return
+	}
+	s.d.Notifier.PollChanged(ctx, chatID, messageID, []int64{voter})
+	s.d.Notifier.PollCountsChanged(ctx, chatID, []int64{messageID})
 	s.recordChange(ctx, postgres.SyncChange{ChatID: chatID, Kind: postgres.SyncPoll, MessageID: messageID})
 }
 

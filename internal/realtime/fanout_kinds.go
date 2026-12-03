@@ -21,7 +21,7 @@ func (f *Fanout) pollViews(ctx context.Context, chatID, messageID int64, recipie
 	if !ok {
 		return nil
 	}
-	votes, err := f.store.Polls().AllVotes(ctx, messageID)
+	votes, err := f.store.Polls().VotesAmong(ctx, messageID, recipients)
 	if err != nil {
 		f.log.WarnContext(ctx, "render poll votes", "error", err)
 		return nil
@@ -30,12 +30,9 @@ func (f *Fanout) pollViews(ctx context.Context, chatID, messageID int64, recipie
 	group := false
 	if chat, err := f.store.Chats().Get(ctx, chatID); err == nil && chat.Type == postgres.ChatGroup {
 		group = true
-		ps, err := f.store.Chats().Participants(ctx, chatID)
-		if err != nil {
+		if roles, err = f.store.Polls().RolesAmong(ctx, chatID, recipients); err != nil {
 			f.log.WarnContext(ctx, "render poll roles", "error", err)
-		}
-		for _, part := range ps {
-			roles[part.UserID] = part.Role
+			roles = map[int64]postgres.Role{}
 		}
 	}
 	now := time.Now()
@@ -90,4 +87,79 @@ func (f *Fanout) PollChanged(ctx context.Context, chatID, messageID int64, recip
 		frames[uid] = frame{Kind: kindEvent, ChatID: chatID, Event: raw}
 	}
 	f.publish(ctx, frames)
+}
+
+type pollCounts struct {
+	MessageID    string `json:"message_id"`
+	Version      int    `json:"version"`
+	TotalVoters  int    `json:"total_voters"`
+	OptionCounts []int  `json:"option_counts"`
+}
+
+func (f *Fanout) PollCountsChanged(_ context.Context, chatID int64, messageIDs []int64) {
+	if len(messageIDs) == 0 {
+		return
+	}
+	f.stats.mu.Lock()
+	defer f.stats.mu.Unlock()
+	if f.stats.polls == nil {
+		f.stats.polls = map[int64]map[int64]bool{}
+	}
+	ids := f.stats.polls[chatID]
+	if ids == nil {
+		ids = map[int64]bool{}
+		f.stats.polls[chatID] = ids
+	}
+	for _, id := range messageIDs {
+		ids[id] = true
+	}
+}
+
+func (f *Fanout) publishPollCounts(ctx context.Context, chatID int64, ids []int64) {
+	if f.members == nil {
+		return
+	}
+	members, err := f.members(ctx, chatID)
+	if err != nil {
+		f.log.WarnContext(ctx, "poll counts members", "error", err, "chat_id", chatID)
+		return
+	}
+	online := f.onlineAmong(ctx, members)
+	if len(online) == 0 {
+		return
+	}
+	polls, err := f.store.Polls().Polls(ctx, ids)
+	if err != nil {
+		f.log.WarnContext(ctx, "poll counts", "error", err, "chat_id", chatID)
+		return
+	}
+	now := time.Now()
+	for _, id := range ids {
+		p, ok := polls[id]
+		if !ok {
+			continue
+		}
+		audience := online
+		if !p.IsClosed(now) {
+			voted, err := f.store.Polls().VotesAmong(ctx, id, online)
+			if err != nil {
+				f.log.WarnContext(ctx, "poll counts voters", "error", err, "chat_id", chatID)
+				continue
+			}
+			audience = make([]int64, 0, len(voted)+1)
+			for _, uid := range online {
+				if len(voted[uid]) > 0 || uid == p.CreatorID {
+					audience = append(audience, uid)
+				}
+			}
+		}
+		counts := make([]int, len(p.Options))
+		copy(counts, p.Counts)
+		raw, err := f.encode("poll_counts", chatID, pollCounts{MessageID: idString(id), Version: p.Version, TotalVoters: p.Voters, OptionCounts: counts}, "")
+		if err != nil {
+			f.log.ErrorContext(ctx, "encode event", "error", err, "type", "poll_counts")
+			return
+		}
+		f.publishSame(ctx, frame{Kind: kindEvent, ChatID: chatID, Event: raw}, audience)
+	}
 }
