@@ -2,6 +2,12 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.61
+
+- Channel settings `sensitive` (18+) and `recommendable` (on by default) on `Group` and `UpdateGroupRequest`; only the
+  owner changes them (`403` for admins). `PublicGroup` gains `sensitive`. Staff can mark a channel sensitive later
+  through the internal API.
+
 ## 2.1.0-alpha.60
 
 - Channel category and tags (C11): `ChannelCategory` (16 values); `Group`, `UpdateGroupRequest` and `PublicGroup` gain

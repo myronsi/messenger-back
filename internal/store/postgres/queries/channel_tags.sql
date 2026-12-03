@@ -18,3 +18,10 @@ DELETE FROM channel_tag_blocklist WHERE tag = @tag;
 
 -- name: StripBlockedTag :execrows
 UPDATE chats SET tags = array_remove(tags, @tag::text) WHERE tags @> ARRAY[@tag::text];
+
+-- name: SetChannelFlags :one
+UPDATE chats
+SET sensitive = COALESCE(sqlc.narg(sensitive)::boolean, sensitive),
+    recommendable = COALESCE(sqlc.narg(recommendable)::boolean, recommendable)
+WHERE id = @id AND group_mode = 'channel'
+RETURNING *;

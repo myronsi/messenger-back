@@ -154,6 +154,12 @@ A public channel has one category from a fixed list and up to 5 tags (C11).
 - **Search:** `GET /public-groups` matches `q` against the start of a tag too, and filters by `category` and `tag` (GIN index on `chats.tags`). Tapping a tag on a card uses `tag`.
 - Private channels have no category or tags.
 
+### Sensitive and recommendable
+
+Two channel settings, changed only by the owner (`PATCH /groups/{id}`; `403` for admins), for every channel:
+- `sensitive` (default off): the channel is 18+. `Group` and the public card carry it, so apps label it. Staff will be able to set it too (internal API, with the staff actions).
+- `recommendable` (default on): whether the channel may be recommended to people who do not follow it. Nothing recommends channels yet; the coming "For you" feed reads it.
+
 ### Comments
 
 Every channel post has a comment thread inside the channel, two levels deep: top-level comments, and replies under

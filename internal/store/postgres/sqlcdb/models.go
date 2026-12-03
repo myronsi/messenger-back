@@ -204,6 +204,8 @@ type Chat struct {
 	CommentSlowMode        int32
 	Category               *string
 	Tags                   []string
+	Sensitive              bool
+	Recommendable          bool
 }
 
 type ChatBan struct {

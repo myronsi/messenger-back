@@ -2,6 +2,7 @@ package chats
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -120,4 +121,28 @@ func (q PublicSearch) filter() (postgres.PublicGroupFilter, error) {
 		f.Tag = &tag
 	}
 	return f, nil
+}
+
+func (s *Service) SetChannelFlags(ctx context.Context, userID, chatID int64, sensitive, recommendable *bool) (GroupView, error) {
+	if err := s.allow(ctx, userID, moderation.ManageGroup, 0); err != nil {
+		return GroupView{}, err
+	}
+	if err := s.requireGroupMember(ctx, userID, chatID); err != nil {
+		return GroupView{}, err
+	}
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if err != nil {
+		return GroupView{}, notFoundOr(err)
+	}
+	if !chat.IsChannel() {
+		return GroupView{}, fmt.Errorf("%w: only channels have these settings", ErrInvalid)
+	}
+	if _, err := s.d.Store.ChannelTopics().SetFlagsAs(ctx, chatID, userID, sensitive, recommendable); err != nil {
+		if errors.Is(err, postgres.ErrForbidden) {
+			return GroupView{}, fmt.Errorf("%w: only the owner changes sensitive and recommendable", ErrForbidden)
+		}
+		return GroupView{}, groupError(err)
+	}
+	s.changed(ctx, chatID)
+	return s.group(ctx, userID, chatID)
 }
