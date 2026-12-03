@@ -32,6 +32,9 @@ All routes start with `/internal/v1`.
 | `GET /pack-images/{attachment_id}` | The image file of a sticker or custom emoji that belongs to a pack (no other files), for the console's pack page; a `302` to a short-lived storage URL when signed URLs are on | M2 |
 | `GET /stats/usage?day=YYYY-MM-DD` | Counts for the daily statistics of the moderation service: `active_day` (accounts with a session used since 00:00 UTC of the day), `active_30d` (accounts with a session used in the 30 days before the end of the day, or before now for today), `storage_bytes` (stored files plus their converted versions, from `attachments.size` and `attachments.variants`), `as_of`. Only totals, no ids. `400` (`field`: `day`) for a malformed or future day | M5 |
 | `POST /chats/{chat_id}/messages/{message_id}/remove` | Removes a message on a moderation decision, see below | M3 |
+| `GET /channel-tag-blocklist` | The tags no channel may use → `{"items": [{"tag", "staff_ref", "created_at"}]}` (at most 1000, by tag) | channels |
+| `PUT /channel-tag-blocklist/{tag}` | Block a tag (cleaned like a channel tag), optional `{"staff_ref"}`; it is removed from every channel at once → `{"tag", "removed_from_channels"}` | channels |
+| `DELETE /channel-tag-blocklist/{tag}` | Allow a tag again → `{"tag", "removed"}` | channels |
 
 Rules and effects of the M2 actions (staff decisions, reporter notices): [moderation.md](moderation.md#staff-decisions).
 IDs are decimal strings in paths and bodies. Errors are JSON `{"error", "field"?, "message"?}`:

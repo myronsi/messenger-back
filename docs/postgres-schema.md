@@ -49,6 +49,7 @@ Changes compared to v1:
 - A direct chat has a `direct_key` (`"<low id>:<high id>"`, unique, checked by a constraint), so a pair of
   users can never have two chats, whichever of them creates it. Groups have a name and no key.
 - A group's `group_mode` is `group` or `channel` (migration 000065); a direct chat is always `group`.
+- Channel category and tags (migration 000068): `chats.category`, `chats.tags` (at most 5, GIN index for public groups), `channel_tag_blocklist`.
 - Channel comments (migration 000067): `chats.comments_enabled`, `chats.comment_slow_mode`, `participants.notify_comments`, `channel_comment_counts`, `channel_posts_without_comments` and `channel_comment_bans`. The comments themselves are in ScyllaDB ([messages.md](messages.md#tables)).
 - Channel post stats (migration 000066): `channel_reactions`, `channel_reaction_counts` (kept by a trigger on `channel_reactions`) and `channel_post_views`, all removed with their chat ([chats.md](chats.md#channels)).
 - `last_read_message_id` is a plain `BIGINT` without a foreign key: messages live in ScyllaDB.

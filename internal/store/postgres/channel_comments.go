@@ -197,3 +197,86 @@ func (r channelCommentRepo) SetNotify(ctx context.Context, chatID, userID int64,
 	}
 	return nil
 }
+
+type BlockedTag struct {
+	Tag       string
+	StaffRef  *string
+	CreatedAt time.Time
+}
+
+type ChannelTopicRepository interface {
+	SetTopicsAs(ctx context.Context, chatID, actorID int64, category *string, tags []string) (Chat, error)
+	Blocked(ctx context.Context, tags []string) ([]string, error)
+	Blocklist(ctx context.Context) ([]BlockedTag, error)
+	Block(ctx context.Context, tag string, staffRef *string) (int64, error)
+	Unblock(ctx context.Context, tag string) (bool, error)
+}
+
+type channelTopicRepo struct{ s *Store }
+
+var _ ChannelTopicRepository = channelTopicRepo{}
+
+func (s *Store) ChannelTopics() ChannelTopicRepository { return channelTopicRepo{s} }
+
+func (r channelTopicRepo) SetTopicsAs(ctx context.Context, chatID, actorID int64, category *string, tags []string) (Chat, error) {
+	var chat Chat
+	if tags == nil {
+		tags = []string{}
+	}
+	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		if err := actingIn(ctx, q, chatID, actorID, managers); err != nil {
+			return err
+		}
+		row, err := q.SetChannelTopics(ctx, sqlcdb.SetChannelTopicsParams{ID: chatID, Category: category, Tags: tags})
+		if err != nil {
+			return err
+		}
+		chat = chatFrom(row)
+		return nil
+	})
+	return chat, mapError(err)
+}
+
+func (r channelTopicRepo) Blocked(ctx context.Context, tags []string) ([]string, error) {
+	if len(tags) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	out, err := r.s.q.BlockedTags(ctx, tags)
+	return out, mapError(err)
+}
+
+func (r channelTopicRepo) Blocklist(ctx context.Context) ([]BlockedTag, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	rows, err := r.s.q.ListTagBlocklist(ctx)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	out := make([]BlockedTag, len(rows))
+	for i, row := range rows {
+		out[i] = BlockedTag{Tag: row.Tag, StaffRef: row.StaffRef, CreatedAt: row.CreatedAt}
+	}
+	return out, nil
+}
+
+func (r channelTopicRepo) Block(ctx context.Context, tag string, staffRef *string) (int64, error) {
+	var stripped int64
+	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		if err := q.AddBlockedTag(ctx, sqlcdb.AddBlockedTagParams{Tag: tag, StaffRef: staffRef}); err != nil {
+			return err
+		}
+		n, err := q.StripBlockedTag(ctx, tag)
+		stripped = n
+		return err
+	})
+	return stripped, mapError(err)
+}
+
+func (r channelTopicRepo) Unblock(ctx context.Context, tag string) (bool, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	n, err := r.s.q.RemoveBlockedTag(ctx, tag)
+	return n > 0, mapError(err)
+}

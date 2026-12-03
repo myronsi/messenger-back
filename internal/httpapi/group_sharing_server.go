@@ -46,6 +46,7 @@ func avatarRev(c postgres.Chat) string {
 func PresentPublicGroup(card chats.GroupCard, basePath, inviteToken string) PublicGroup {
 	c := card.Chat
 	out := PublicGroup{MemberCount: card.MemberCount, PublicName: c.PublicName, GroupMode: presentGroupMode(c)}
+	out.Category, out.Tags = presentTopics(c)
 	if c.Name != nil {
 		out.Name = *c.Name
 	}
@@ -382,14 +383,24 @@ func (c *ChatServer) SearchPublicGroups(w http.ResponseWriter, r *http.Request, 
 		m := postgres.GroupMode(*params.Mode)
 		mode = &m
 	}
-	if n := len([]rune(q)); (n < 2 && mode == nil) || n == 1 || n > 64 {
-		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "q", Message: "2 to 64 characters, or mode"})
+	search := chats.PublicSearch{Query: q, Mode: mode, Tag: params.Tag}
+	if params.Category != nil {
+		if !params.Category.Valid() {
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "category", Message: "unknown value"})
+			return
+		}
+		cat := string(*params.Category)
+		search.Category = &cat
+	}
+	filtered := mode != nil || search.Category != nil || search.Tag != nil
+	if n := len([]rune(q)); (n < 2 && !filtered) || n == 1 || n > 64 {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "q", Message: "2 to 64 characters, or a filter"})
 		return
 	}
 	if !c.lookupAllowed(w, r, p.UserID) {
 		return
 	}
-	items, next, err := c.o.Service.SearchPublicGroups(r.Context(), p.UserID, q, mode, cursorParam(params.After), pageLimit(params.Limit))
+	items, next, err := c.o.Service.SearchPublicGroups(r.Context(), p.UserID, search, cursorParam(params.After), pageLimit(params.Limit))
 	if err != nil {
 		serviceError(w, r, c.o.Log, "search public groups", err)
 		return

@@ -2,6 +2,12 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.60
+
+- Channel category and tags (C11): `ChannelCategory` (16 values); `Group`, `UpdateGroupRequest` and `PublicGroup` gain
+  `category` and `tags` (public channels only, up to 5 cleaned tags, a staff blocklist refuses some with `422`).
+- `searchPublicGroups` gains `category` and `tag`, and `q` also matches the start of a tag.
+
 ## 2.1.0-alpha.59
 
 - Built-in comments on channel posts, two levels deep. `SendMessageRequest.thread_root_id` (and the WebSocket
