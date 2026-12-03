@@ -149,7 +149,8 @@ The sender also receives the broadcast `message` event with the stored message (
 
 | `pin_update` | A message was pinned or unpinned for everyone (to all members) or only for you (`scope: me`, to your own sessions); carries `pinned_message_count` for you |
 
-| `poll_updated` | A vote changed or a poll closed; carries the whole `Poll` as you see it (results only once you voted, for the creator, or after closing). Keep the highest `version` |
+| `poll_updated` | A vote changed or a poll closed; carries the whole `Poll` as you see it (results only once you voted, for the creator, or after closing). Keep the highest `version`. In channels a vote sends it only to the voter's own sessions |
+| `poll_counts` | Channels: merged vote counts of a poll (`total_voters`, `option_counts`), at most one per poll every 10 s, to online subscribers who see the results. Apply when `version` is higher; keep `my_votes` |
 
 | `import_update` | An imported history of the chat started, finished or is being removed (to all members); reload the chat on `done` and `removing` |
 | `import_sender_update` | A name of an imported history was suggested for a member, declined, confirmed or withdrawn; suggestions and declines go only to the importer and that member |

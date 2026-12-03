@@ -33,6 +33,11 @@ Contract 2.1.0-alpha.47. Migrations: PostgreSQL `000058_message_types`, ScyllaDB
   answer, `422` for indexes out of range or two answers in a single-answer poll. The same vote again changes
   nothing. A change raises `version`, sends `poll_updated` (rendered per recipient, `realtime.Fanout.PollChanged`)
   and records a `poll` sync change, which `GET /sync/changes` turns into `message_updated`.
+- In channels (up to 10,000 subscribers) a vote does not render the poll for every member. `poll_updated` goes only
+  to the voter's own sessions, and the poll is queued for `poll_counts`: every 10 s (with `post_stats`,
+  `realtime.Fanout.FlushPostStats`) each changed poll is rendered once and sent to the online subscribers who see
+  its results (they voted or created it, or the poll is closed). Closing a poll still sends `poll_updated` to
+  everyone. Rendering a poll loads only the recipients' own votes and roles.
 - `GET …/poll/voters` lists voters of one option, newest vote first, only for public polls whose results the caller
   sees. Anonymous votes are stored with the voter (one vote per member, changing it), but no one else sees them.
 - Every API instance runs `RunPollCloser` every 30 s: it closes due polls with `FOR UPDATE SKIP LOCKED` (so

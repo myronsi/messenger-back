@@ -10,35 +10,6 @@ import (
 	"time"
 )
 
-const allPollVotes = `-- name: AllPollVotes :many
-SELECT user_id, option FROM poll_votes WHERE message_id = $1 ORDER BY user_id, option
-`
-
-type AllPollVotesRow struct {
-	UserID int64
-	Option int16
-}
-
-func (q *Queries) AllPollVotes(ctx context.Context, messageID int64) ([]AllPollVotesRow, error) {
-	rows, err := q.db.Query(ctx, allPollVotes, messageID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AllPollVotesRow{}
-	for rows.Next() {
-		var i AllPollVotesRow
-		if err := rows.Scan(&i.UserID, &i.Option); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const bumpPollVersion = `-- name: BumpPollVersion :one
 UPDATE polls SET version = version + 1 WHERE message_id = $1 RETURNING message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at
 `
@@ -318,6 +289,40 @@ func (q *Queries) LockPoll(ctx context.Context, messageID int64) (Poll, error) {
 	return i, err
 }
 
+const participantRolesAmong = `-- name: ParticipantRolesAmong :many
+SELECT user_id, role FROM participants WHERE chat_id = $1 AND user_id = ANY($2::bigint[])
+`
+
+type ParticipantRolesAmongParams struct {
+	ChatID  int64
+	UserIds []int64
+}
+
+type ParticipantRolesAmongRow struct {
+	UserID int64
+	Role   string
+}
+
+func (q *Queries) ParticipantRolesAmong(ctx context.Context, arg ParticipantRolesAmongParams) ([]ParticipantRolesAmongRow, error) {
+	rows, err := q.db.Query(ctx, participantRolesAmong, arg.ChatID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ParticipantRolesAmongRow{}
+	for rows.Next() {
+		var i ParticipantRolesAmongRow
+		if err := rows.Scan(&i.UserID, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pollCounts = `-- name: PollCounts :many
 SELECT message_id, option, count(*)::bigint AS votes
 FROM poll_votes WHERE message_id = ANY($1::bigint[])
@@ -419,6 +424,42 @@ func (q *Queries) PollVoters(ctx context.Context, arg PollVotersParams) ([]PollV
 	for rows.Next() {
 		var i PollVotersRow
 		if err := rows.Scan(&i.UserID, &i.VotedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pollVotesAmong = `-- name: PollVotesAmong :many
+SELECT user_id, option FROM poll_votes
+WHERE message_id = $1 AND user_id = ANY($2::bigint[])
+ORDER BY user_id, option
+`
+
+type PollVotesAmongParams struct {
+	MessageID int64
+	UserIds   []int64
+}
+
+type PollVotesAmongRow struct {
+	UserID int64
+	Option int16
+}
+
+func (q *Queries) PollVotesAmong(ctx context.Context, arg PollVotesAmongParams) ([]PollVotesAmongRow, error) {
+	rows, err := q.db.Query(ctx, pollVotesAmong, arg.MessageID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PollVotesAmongRow{}
+	for rows.Next() {
+		var i PollVotesAmongRow
+		if err := rows.Scan(&i.UserID, &i.Option); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -52,6 +52,9 @@
       "$ref": "server/post_stats.schema.json"
     },
     {
+      "$ref": "server/poll_counts.schema.json"
+    },
+    {
       "$ref": "server/import_update.schema.json"
     },
     {

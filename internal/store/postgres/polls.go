@@ -63,7 +63,8 @@ type PollRepository interface {
 	CreatePoll(ctx context.Context, p Poll) error
 	Polls(ctx context.Context, messageIDs []int64) (map[int64]Poll, error)
 	UserVotes(ctx context.Context, userID int64, messageIDs []int64) (map[int64][]int, error)
-	AllVotes(ctx context.Context, messageID int64) (map[int64][]int, error)
+	VotesAmong(ctx context.Context, messageID int64, userIDs []int64) (map[int64][]int, error)
+	RolesAmong(ctx context.Context, chatID int64, userIDs []int64) (map[int64]Role, error)
 	Vote(ctx context.Context, messageID, userID int64, options []int, now time.Time) (Poll, bool, error)
 	ClosePoll(ctx context.Context, messageID int64, by *int64, now time.Time) (Poll, bool, error)
 	CloseDuePolls(ctx context.Context, now time.Time, limit int) ([]Poll, error)
@@ -170,16 +171,36 @@ func (r pollRepo) UserVotes(ctx context.Context, userID int64, messageIDs []int6
 	return out, nil
 }
 
-func (r pollRepo) AllVotes(ctx context.Context, messageID int64) (map[int64][]int, error) {
+func (r pollRepo) VotesAmong(ctx context.Context, messageID int64, userIDs []int64) (map[int64][]int, error) {
+	out := map[int64][]int{}
+	if len(userIDs) == 0 {
+		return out, nil
+	}
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
-	rows, err := r.s.q.AllPollVotes(ctx, messageID)
+	rows, err := r.s.q.PollVotesAmong(ctx, sqlcdb.PollVotesAmongParams{MessageID: messageID, UserIds: userIDs})
 	if err != nil {
 		return nil, mapError(err)
 	}
-	out := map[int64][]int{}
 	for _, v := range rows {
 		out[v.UserID] = append(out[v.UserID], int(v.Option))
+	}
+	return out, nil
+}
+
+func (r pollRepo) RolesAmong(ctx context.Context, chatID int64, userIDs []int64) (map[int64]Role, error) {
+	out := map[int64]Role{}
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	rows, err := r.s.q.ParticipantRolesAmong(ctx, sqlcdb.ParticipantRolesAmongParams{ChatID: chatID, UserIds: userIDs})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	for _, p := range rows {
+		out[p.UserID] = Role(p.Role)
 	}
 	return out, nil
 }
