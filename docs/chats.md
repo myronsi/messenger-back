@@ -145,6 +145,15 @@ A channel is a group with `group_mode = channel`, created with `POST /groups` an
 - **`post_stats`:** view and reaction changes are merged per post and sent at most every 10 s (`realtime.PostStatsEvery`) to the subscribers who are online, the same frame for all of them. An edited post is also rendered once, with its counts, for the online subscribers.
 - **Not yet built** (later milestones of the channels plan): poll votes still go to every member as they happen, and channel tags.
 
+### Category and tags
+
+A public channel has one category from a fixed list and up to 5 tags (C11).
+- **Setting them:** `PATCH /groups/{id}` with `category` (one of the 16 values of `ChannelCategory`, or `null`) and `tags` (replaces all tags). Owner and admins only. A channel without a public name gets `422`; clearing them always works.
+- **Cleaning:** a leading `#`, spaces and punctuation are dropped and letters are lowercased (`#Game Dev` → `gamedev`); a tag keeps 1 to 24 letters or digits of any script; duplicates collapse.
+- **Blocklist:** `channel_tag_blocklist`, kept by staff through the internal API ([internal-api.md](internal-api.md)). A blocked tag cannot be set (`422`), and blocking a tag removes it from every channel that has it.
+- **Search:** `GET /public-groups` matches `q` against the start of a tag too, and filters by `category` and `tag` (GIN index on `chats.tags`). Tapping a tag on a card uses `tag`.
+- Private channels have no category or tags.
+
 ### Comments
 
 Every channel post has a comment thread inside the channel, two levels deep: top-level comments, and replies under

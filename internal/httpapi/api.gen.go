@@ -368,6 +368,66 @@ func (e CallSummaryKind) Valid() bool {
 	}
 }
 
+// Defines values for ChannelCategory.
+const (
+	ChannelCategoryArtDesign     ChannelCategory = "art_design"
+	ChannelCategoryBooks         ChannelCategory = "books"
+	ChannelCategoryBusiness      ChannelCategory = "business"
+	ChannelCategoryEducation     ChannelCategory = "education"
+	ChannelCategoryFinance       ChannelCategory = "finance"
+	ChannelCategoryFood          ChannelCategory = "food"
+	ChannelCategoryGaming        ChannelCategory = "gaming"
+	ChannelCategoryHealthFitness ChannelCategory = "health_fitness"
+	ChannelCategoryMoviesTv      ChannelCategory = "movies_tv"
+	ChannelCategoryMusic         ChannelCategory = "music"
+	ChannelCategoryNews          ChannelCategory = "news"
+	ChannelCategoryOther         ChannelCategory = "other"
+	ChannelCategoryScience       ChannelCategory = "science"
+	ChannelCategorySports        ChannelCategory = "sports"
+	ChannelCategoryTech          ChannelCategory = "tech"
+	ChannelCategoryTravel        ChannelCategory = "travel"
+)
+
+// Valid indicates whether the value is a known member of the ChannelCategory enum.
+func (e ChannelCategory) Valid() bool {
+	switch e {
+	case ChannelCategoryArtDesign:
+		return true
+	case ChannelCategoryBooks:
+		return true
+	case ChannelCategoryBusiness:
+		return true
+	case ChannelCategoryEducation:
+		return true
+	case ChannelCategoryFinance:
+		return true
+	case ChannelCategoryFood:
+		return true
+	case ChannelCategoryGaming:
+		return true
+	case ChannelCategoryHealthFitness:
+		return true
+	case ChannelCategoryMoviesTv:
+		return true
+	case ChannelCategoryMusic:
+		return true
+	case ChannelCategoryNews:
+		return true
+	case ChannelCategoryOther:
+		return true
+	case ChannelCategoryScience:
+		return true
+	case ChannelCategorySports:
+		return true
+	case ChannelCategoryTech:
+		return true
+	case ChannelCategoryTravel:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChatImportState.
 const (
 	ChatImportStateDone     ChatImportState = "done"
@@ -2435,6 +2495,9 @@ type ChangePasswordRequest struct {
 	NewPassword     *string `json:"new_password,omitempty"`
 }
 
+// ChannelCategory The fixed list of channel categories. Unknown values must be treated like `other`.
+type ChannelCategory string
+
 // Chat defines model for Chat.
 type Chat struct {
 	AvatarUrl *string   `json:"avatar_url"`
@@ -3029,6 +3092,9 @@ type Group struct {
 	// Background The banner and page background of the group profile; set by the owner and admins.
 	Background *ProfileBackground `json:"background"`
 
+	// Category Public channels only - the one category of the channel; `null` when none is set.
+	Category *ChannelCategory `json:"category,omitempty"`
+
 	// CommentSlowMode Channels only - seconds a subscriber waits between two comments; 0 is off. Owner, admins and moderators are exempt.
 	CommentSlowMode *CommentSlowMode `json:"comment_slow_mode,omitempty"`
 
@@ -3067,6 +3133,9 @@ type Group struct {
 
 	// PublicName The group's public name (`/@name`); `null` for a private group.
 	PublicName *PublicName `json:"public_name"`
+
+	// Tags Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
+	Tags *[]string `json:"tags,omitempty"`
 }
 
 // GroupBan defines model for GroupBan.
@@ -4073,8 +4142,11 @@ type ProfileMusic struct {
 // PublicGroup The card of a group for someone without an account. No members and no messages.
 type PublicGroup struct {
 	// AvatarUrl A public avatar URL (`/api/v2/public/names/…/avatar` or `/api/v2/public/invites/…/avatar`), or `null`.
-	AvatarUrl   *string `json:"avatar_url"`
-	Description *string `json:"description"`
+	AvatarUrl *string `json:"avatar_url"`
+
+	// Category Public channels only - the one category of the channel; `null` when none is set.
+	Category    *ChannelCategory `json:"category,omitempty"`
+	Description *string          `json:"description"`
 
 	// GroupMode `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
 	// each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
@@ -4085,6 +4157,9 @@ type PublicGroup struct {
 
 	// PublicName Set for a public group.
 	PublicName *PublicName `json:"public_name"`
+
+	// Tags Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
+	Tags *[]string `json:"tags,omitempty"`
 }
 
 // PublicName A username or a group's public name. One name space for both, unique ignoring case; links are `/@name` on the
@@ -4944,6 +5019,10 @@ type UpdateCustomEmojiRequest struct {
 
 // UpdateGroupRequest defines model for UpdateGroupRequest.
 type UpdateGroupRequest struct {
+	// Category Public channels only. `null` removes it. A channel without a public name gets `422` for a category or
+	// tags; clearing them always works.
+	Category *ChannelCategory `json:"category,omitempty"`
+
 	// CommentSlowMode Channels only - seconds a subscriber waits between two comments; 0 is off. Owner, admins and moderators are exempt.
 	CommentSlowMode *CommentSlowMode `json:"comment_slow_mode,omitempty"`
 
@@ -4951,6 +5030,11 @@ type UpdateGroupRequest struct {
 	CommentsEnabled *bool   `json:"comments_enabled,omitempty"`
 	Description     *string `json:"description,omitempty"`
 	Name            *string `json:"name,omitempty"`
+
+	// Tags Public channels only; replaces all tags. Each tag is cleaned: a leading `#`, spaces and punctuation are
+	// dropped and letters are lowercased, so `#Game Dev` becomes `gamedev`. After cleaning a tag has 1 to 24
+	// letters or digits; duplicates collapse. A tag on the staff blocklist is `422`.
+	Tags *[]string `json:"tags,omitempty"`
 }
 
 // UpdateInviteLinkRequest Fields left out stay as they are; `null` clears the expiry or the limit.
@@ -7422,6 +7506,12 @@ type ForwardMessageParams struct {
 type SearchPublicGroupsParams struct {
 	Q    *string    `form:"q,omitempty" json:"q,omitempty"`
 	Mode *GroupMode `form:"mode,omitempty" json:"mode,omitempty"`
+
+	// Category Only channels in this category.
+	Category *ChannelCategory `form:"category,omitempty" json:"category,omitempty"`
+
+	// Tag Only channels with this tag (cleaned like a tag that is set). Tapping a tag on a channel card uses it.
+	Tag *string `form:"tag,omitempty" json:"tag,omitempty"`
 
 	// Limit Page size
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -23292,6 +23382,32 @@ func (siw *ServerInterfaceWrapper) SearchPublicGroups(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mode"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "category" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "category", r.URL.Query(), &params.Category, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "category"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "category", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "tag" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "tag", r.URL.Query(), &params.Tag, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tag"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tag", Err: err})
 		}
 		return
 	}

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.59
+  version: 2.1.0-alpha.60
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -3957,7 +3957,9 @@ paths:
       tags: [groups]
       operationId: searchPublicGroups
       summary: Search public groups by public name or group name
-      description: Send `q`, `mode` or both. `mode=channel` without `q` lists every public channel, for "Discover".
+      description: |
+        Send `q`, `mode`, `category`, `tag` or any of them together. `q` matches the public name, the name and the
+        start of a tag. `mode=channel` without `q` lists every public channel, for "Discover".
       parameters:
         - name: q
           in: query
@@ -3967,6 +3969,16 @@ paths:
           in: query
           required: false
           schema: { $ref: "#/components/schemas/GroupMode" }
+        - name: category
+          in: query
+          required: false
+          description: Only channels in this category.
+          schema: { $ref: "#/components/schemas/ChannelCategory" }
+        - name: tag
+          in: query
+          required: false
+          description: Only channels with this tag (cleaned like a tag that is set). Tapping a tag on a channel card uses it.
+          schema: { type: string, minLength: 1, maxLength: 64 }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/After"
       responses:
@@ -9961,6 +9973,16 @@ components:
           type: boolean
           description: Channels only - whether subscribers may comment on posts.
         comment_slow_mode: { $ref: "#/components/schemas/CommentSlowMode" }
+        category:
+          description: Public channels only - the one category of the channel; `null` when none is set.
+          oneOf:
+            - $ref: "#/components/schemas/ChannelCategory"
+            - type: "null"
+        tags:
+          type: array
+          maxItems: 5
+          description: Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
+          items: { type: string, minLength: 1, maxLength: 24 }
         notify_comments:
           type: boolean
           description: Channels only - whether the caller gets a push for every new comment on their own posts.
@@ -10013,6 +10035,25 @@ components:
           type: boolean
           description: Channels only - whether subscribers may comment on posts.
         comment_slow_mode: { $ref: "#/components/schemas/CommentSlowMode" }
+        category:
+          description: |
+            Public channels only. `null` removes it. A channel without a public name gets `422` for a category or
+            tags; clearing them always works.
+          oneOf:
+            - $ref: "#/components/schemas/ChannelCategory"
+            - type: "null"
+        tags:
+          type: array
+          maxItems: 5
+          description: |
+            Public channels only; replaces all tags. Each tag is cleaned: a leading `#`, spaces and punctuation are
+            dropped and letters are lowercased, so `#Game Dev` becomes `gamedev`. After cleaning a tag has 1 to 24
+            letters or digits; duplicates collapse. A tag on the staff blocklist is `422`.
+          items: { type: string, minLength: 1, maxLength: 64 }
+    ChannelCategory:
+      type: string
+      description: The fixed list of channel categories. Unknown values must be treated like `other`.
+      enum: [news, tech, science, education, business, finance, gaming, music, movies_tv, art_design, books, sports, health_fitness, food, travel, other]
     CommentSlowMode:
       type: integer
       description: Channels only - seconds a subscriber waits between two comments; 0 is off. Owner, admins and moderators are exempt.
@@ -10085,6 +10126,16 @@ components:
       required: [name, public_name, description, avatar_url, member_count, group_mode]
       properties:
         name: { type: string }
+        category:
+          description: Public channels only - the one category of the channel; `null` when none is set.
+          oneOf:
+            - $ref: "#/components/schemas/ChannelCategory"
+            - type: "null"
+        tags:
+          type: array
+          maxItems: 5
+          description: Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
+          items: { type: string, minLength: 1, maxLength: 24 }
         group_mode: { $ref: "#/components/schemas/GroupMode" }
         public_name:
           description: Set for a public group.

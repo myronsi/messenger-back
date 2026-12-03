@@ -32,6 +32,7 @@ func PresentGroup(g chats.GroupView, basePath string) Group {
 	if g.Chat.IsChannel() {
 		on, slow, notify := g.Chat.CommentsEnabled, CommentSlowMode(g.Chat.CommentSlowMode), g.NotifyComments
 		out.CommentsEnabled, out.CommentSlowMode, out.NotifyComments = &on, &slow, &notify
+		out.Category, out.Tags = presentTopics(g.Chat)
 	}
 	out.PublicName = g.Chat.PublicName
 	if g.Chat.Name != nil {
@@ -50,6 +51,22 @@ func PresentGroup(g chats.GroupView, basePath string) Group {
 		out.Members[i] = GroupMember{User: PresentUser(m.User), Role: PresentRole(m.Role), JoinedAt: utc(m.JoinedAt)}
 	}
 	return out
+}
+
+func presentTopics(c postgres.Chat) (*ChannelCategory, *[]string) {
+	if !c.IsChannel() {
+		return nil, nil
+	}
+	tags := c.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	var cat *ChannelCategory
+	if c.Category != nil {
+		v := ChannelCategory(*c.Category)
+		cat = &v
+	}
+	return cat, &tags
 }
 
 func presentGroupMode(c postgres.Chat) GroupMode {
@@ -159,9 +176,22 @@ func (c *ChatServer) UpdateGroup(w http.ResponseWriter, r *http.Request, chatID 
 		desc     *string
 		comments *bool
 		slow     *int
+		topics   chats.TopicsChange
 	)
 	for k, v := range raw {
 		switch k {
+		case "category":
+			if json.Unmarshal(v, &topics.Category) != nil || (topics.Category != nil && !ChannelCategory(*topics.Category).Valid()) {
+				WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "category", Message: "a category or null"})
+				return
+			}
+			topics.SetCategory = true
+		case "tags":
+			if json.Unmarshal(v, &topics.Tags) != nil || topics.Tags == nil {
+				WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "tags", Message: "an array of strings"})
+				return
+			}
+			topics.SetTags = true
 		case "comments_enabled":
 			var on bool
 			if json.Unmarshal(v, &on) != nil {
@@ -204,7 +234,10 @@ func (c *ChatServer) UpdateGroup(w http.ResponseWriter, r *http.Request, chatID 
 	if err == nil && (comments != nil || slow != nil) {
 		g, err = c.o.Service.SetCommentSettings(r.Context(), p.UserID, id, comments, slow)
 	}
-	if err == nil && name == nil && !setDesc && comments == nil && slow == nil {
+	if err == nil && (topics.SetCategory || topics.SetTags) {
+		g, err = c.o.Service.SetChannelTopics(r.Context(), p.UserID, id, topics)
+	}
+	if err == nil && name == nil && !setDesc && comments == nil && slow == nil && !topics.SetCategory && !topics.SetTags {
 		g, err = c.o.Service.UpdateGroup(r.Context(), p.UserID, id, nil, false, nil)
 	}
 	c.writeGroup(w, r, http.StatusOK, g, err, "update group")

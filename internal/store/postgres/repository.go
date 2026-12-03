@@ -195,6 +195,8 @@ type Chat struct {
 	GroupMode              GroupMode
 	CommentsEnabled        bool
 	CommentSlowMode        int
+	Category               *string
+	Tags                   []string
 }
 
 func (c Chat) IsChannel() bool { return c.GroupMode == ModeChannel }

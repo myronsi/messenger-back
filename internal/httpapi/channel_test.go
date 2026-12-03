@@ -303,3 +303,73 @@ func TestChannelPostStatsCountViewsAndReactionsWithoutNames(t *testing.T) {
 		}
 	}
 }
+
+func TestChannelCategoryTagsAndSearch(t *testing.T) {
+	e := newChatEnv(t)
+	owner, bob := e.register(t, "owner"), e.register(t, "bob")
+	cid := e.channel(t, owner, "Rust weekly", bob)
+	patch := func(s session, id string, body map[string]any) reply {
+		t.Helper()
+		return e.do(t, request{method: http.MethodPatch, path: "/groups/" + id, token: s.access, body: body})
+	}
+	if r := patch(owner, cid, map[string]any{"category": "tech", "tags": []string{"rust"}}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("tags on a private channel: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPut, path: "/groups/" + cid + "/public-name", token: owner.access, body: map[string]any{"public_name": "rust_weekly"}}); r.Code != http.StatusOK {
+		t.Fatalf("public name: %d %s", r.Code, r.Body)
+	}
+	r := patch(owner, cid, map[string]any{"category": "tech", "tags": []string{"#Rust", "Systems Programming", "rust"}})
+	if r.Code != http.StatusOK || r.json()["category"] != "tech" {
+		t.Fatalf("set topics: %d %s", r.Code, r.Body)
+	}
+	if tags := r.json()["tags"].([]any); len(tags) != 2 || tags[0] != "rust" || tags[1] != "systemsprogramming" {
+		t.Fatalf("cleaned tags: %v", tags)
+	}
+	if r := patch(bob, cid, map[string]any{"tags": []string{"spam"}}); r.Code != http.StatusForbidden {
+		t.Fatalf("a subscriber sets tags: %d %s", r.Code, r.Body)
+	}
+	if r := patch(owner, cid, map[string]any{"category": "cooking"}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown category: %d %s", r.Code, r.Body)
+	}
+	if r := patch(owner, cid, map[string]any{"tags": []string{"a", "b", "c", "d", "e", "f"}}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("six tags: %d %s", r.Code, r.Body)
+	}
+	if _, err := e.store.ChannelTopics().Block(t.Context(), "badword", nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := patch(owner, cid, map[string]any{"tags": []string{"rust", "BadWord"}}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a blocked tag: %d %s", r.Code, r.Body)
+	}
+
+	other := e.channel(t, owner, "Daily cooking", bob)
+	e.do(t, request{method: http.MethodPut, path: "/groups/" + other + "/public-name", token: owner.access, body: map[string]any{"public_name": "daily_cooking"}})
+	patch(owner, other, map[string]any{"category": "food", "tags": []string{"recipes"}})
+
+	search := func(query string) []map[string]any {
+		t.Helper()
+		r := e.do(t, request{method: http.MethodGet, path: "/public-groups?" + query, token: bob.access})
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", query, r.Code, r.Body)
+		}
+		return items(t, r)
+	}
+	if got := search("category=tech"); len(got) != 1 || got[0]["group"].(map[string]any)["category"] != "tech" {
+		t.Fatalf("by category: %v", got)
+	}
+	if got := search("tag=%23Rust"); len(got) != 1 {
+		t.Fatalf("by tag: %v", got)
+	}
+	if got := search("q=recip"); len(got) != 1 || got[0]["group"].(map[string]any)["public_name"] != "daily_cooking" {
+		t.Fatalf("q matches a tag: %v", got)
+	}
+	if got := search("mode=channel&category=food"); len(got) != 1 {
+		t.Fatalf("discover by category: %v", got)
+	}
+	if r := e.do(t, request{method: http.MethodGet, path: "/public-groups?category=cooking", token: bob.access}); r.Code != http.StatusUnprocessableEntity && r.Code != http.StatusBadRequest {
+		t.Fatalf("unknown category filter: %d %s", r.Code, r.Body)
+	}
+
+	if r := patch(owner, cid, map[string]any{"category": nil, "tags": []string{}}); r.Code != http.StatusOK || r.json()["category"] != nil || len(r.json()["tags"].([]any)) != 0 {
+		t.Fatalf("clear topics: %d %s", r.Code, r.Body)
+	}
+}

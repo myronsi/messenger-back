@@ -12,8 +12,11 @@ RETURNING *;
 SELECT c.*, (SELECT count(*) FROM participants x WHERE x.chat_id = c.id)::int AS member_count
 FROM chats c
 WHERE c.public_name IS NOT NULL
-  AND (LOWER(c.public_name) LIKE LOWER(@prefix::text) || '%' OR LOWER(c.name) LIKE '%' || LOWER(@contains::text) || '%')
+  AND (LOWER(c.public_name) LIKE LOWER(@prefix::text) || '%' OR LOWER(c.name) LIKE '%' || LOWER(@contains::text) || '%'
+       OR EXISTS (SELECT 1 FROM unnest(c.tags) AS t WHERE t LIKE LOWER(@prefix::text) || '%'))
   AND (sqlc.narg(mode)::text IS NULL OR c.group_mode = sqlc.narg(mode)::text)
+  AND (sqlc.narg(category)::text IS NULL OR c.category = sqlc.narg(category)::text)
+  AND (sqlc.narg(tag)::text IS NULL OR c.tags @> ARRAY[sqlc.narg(tag)::text])
   AND (sqlc.narg(after_id)::bigint IS NULL OR c.id > sqlc.narg(after_id)::bigint)
 ORDER BY c.id
 LIMIT @max_rows;

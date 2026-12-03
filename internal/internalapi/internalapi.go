@@ -30,6 +30,7 @@ type Options struct {
 	Usage         UsageSource
 	Now           func() time.Time
 	Messages      MessageRemover
+	Tags          TagBlocklist
 }
 
 func Handler(opts Options) http.Handler {
@@ -47,6 +48,9 @@ func Handler(opts Options) http.Handler {
 	}
 	if opts.Messages != nil {
 		mux.HandleFunc("POST "+BasePath+"/chats/{chat_id}/messages/{message_id}/remove", removeMessage(opts.Messages, log))
+	}
+	if opts.Tags != nil {
+		registerTags(mux, opts.Tags, log)
 	}
 	return requireToken(opts.Token, opts.Log, mux)
 }

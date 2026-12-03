@@ -309,7 +309,11 @@ func (s *Service) PublicNameAvailable(ctx context.Context, name string) (bool, e
 	return false, nil
 }
 
-func (s *Service) SearchPublicGroups(ctx context.Context, userID int64, q string, mode *postgres.GroupMode, after string, limit int) ([]GroupPreview, string, error) {
+func (s *Service) SearchPublicGroups(ctx context.Context, userID int64, search PublicSearch, after string, limit int) ([]GroupPreview, string, error) {
+	filter, err := search.filter()
+	if err != nil {
+		return nil, "", err
+	}
 	var afterID *int64
 	if after != "" {
 		id, err := parseIDCursor(after)
@@ -319,7 +323,7 @@ func (s *Service) SearchPublicGroups(ctx context.Context, userID int64, q string
 		afterID = &id
 	}
 	limit = max(1, min(limit, 100))
-	rows, err := s.d.Store.Sharing().SearchPublicGroups(ctx, q, mode, afterID, limit+1)
+	rows, err := s.d.Store.Sharing().SearchPublicGroups(ctx, filter, afterID, limit+1)
 	if err != nil {
 		return nil, "", unavailable(err)
 	}

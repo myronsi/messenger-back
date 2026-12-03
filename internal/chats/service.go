@@ -60,6 +60,7 @@ type Store interface {
 	MessagePins() postgres.MessagePinRepository
 	Polls() postgres.PollRepository
 	ChannelComments() postgres.ChannelCommentRepository
+	ChannelTopics() postgres.ChannelTopicRepository
 }
 
 // MessageStore is the part of the message store the chat list reads.

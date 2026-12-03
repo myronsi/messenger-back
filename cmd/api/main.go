@@ -285,6 +285,7 @@ func run() error {
 		Moderation: modSvc, Accounts: authSvc, AfterDeletion: rt.accountDeleted(storage, callsSvc, log), Events: rt.events, PackImages: mediaSvc,
 		Usage:    pg,
 		Messages: rt.messages,
+		Tags:     pg.ChannelTopics(),
 	})
 
 	stopPprof := app.StartPprof(log, cfg.PprofAddr)
