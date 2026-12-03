@@ -40,6 +40,8 @@ func chatFrom(c sqlcdb.Chat) Chat {
 		CommentSlowMode:        int(c.CommentSlowMode),
 		Category:               c.Category,
 		Tags:                   c.Tags,
+		Sensitive:              c.Sensitive,
+		Recommendable:          c.Recommendable,
 	}
 }
 

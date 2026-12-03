@@ -47,6 +47,10 @@ func PresentPublicGroup(card chats.GroupCard, basePath, inviteToken string) Publ
 	c := card.Chat
 	out := PublicGroup{MemberCount: card.MemberCount, PublicName: c.PublicName, GroupMode: presentGroupMode(c)}
 	out.Category, out.Tags = presentTopics(c)
+	if c.IsChannel() {
+		sensitive := c.Sensitive
+		out.Sensitive = &sensitive
+	}
 	if c.Name != nil {
 		out.Name = *c.Name
 	}

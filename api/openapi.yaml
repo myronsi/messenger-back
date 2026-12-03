@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.60
+  version: 2.1.0-alpha.61
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -9983,6 +9983,12 @@ components:
           maxItems: 5
           description: Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
           items: { type: string, minLength: 1, maxLength: 24 }
+        sensitive:
+          type: boolean
+          description: Channels only - 18+ content. Set by the owner (staff can set it too); apps label the channel 18+.
+        recommendable:
+          type: boolean
+          description: Channels only - whether the channel may be recommended to people who do not follow it. On by default; only the owner changes it.
         notify_comments:
           type: boolean
           description: Channels only - whether the caller gets a push for every new comment on their own posts.
@@ -10050,6 +10056,12 @@ components:
             dropped and letters are lowercased, so `#Game Dev` becomes `gamedev`. After cleaning a tag has 1 to 24
             letters or digits; duplicates collapse. A tag on the staff blocklist is `422`.
           items: { type: string, minLength: 1, maxLength: 64 }
+        sensitive:
+          type: boolean
+          description: Channels only - 18+ content. Owner only (`403` for admins); apps label the channel 18+.
+        recommendable:
+          type: boolean
+          description: Channels only - whether the channel may be recommended to people who do not follow it. On by default; only the owner changes it.
     ChannelCategory:
       type: string
       description: The fixed list of channel categories. Unknown values must be treated like `other`.
@@ -10137,6 +10149,9 @@ components:
           description: Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
           items: { type: string, minLength: 1, maxLength: 24 }
         group_mode: { $ref: "#/components/schemas/GroupMode" }
+        sensitive:
+          type: boolean
+          description: Channels only - 18+ content; apps show an 18+ label.
         public_name:
           description: Set for a public group.
           oneOf:

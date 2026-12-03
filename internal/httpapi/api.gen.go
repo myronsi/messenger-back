@@ -3134,6 +3134,12 @@ type Group struct {
 	// PublicName The group's public name (`/@name`); `null` for a private group.
 	PublicName *PublicName `json:"public_name"`
 
+	// Recommendable Channels only - whether the channel may be recommended to people who do not follow it. On by default; only the owner changes it.
+	Recommendable *bool `json:"recommendable,omitempty"`
+
+	// Sensitive Channels only - 18+ content. Set by the owner (staff can set it too); apps label the channel 18+.
+	Sensitive *bool `json:"sensitive,omitempty"`
+
 	// Tags Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
 	Tags *[]string `json:"tags,omitempty"`
 }
@@ -4158,6 +4164,9 @@ type PublicGroup struct {
 	// PublicName Set for a public group.
 	PublicName *PublicName `json:"public_name"`
 
+	// Sensitive Channels only - 18+ content; apps show an 18+ label.
+	Sensitive *bool `json:"sensitive,omitempty"`
+
 	// Tags Public channels only - up to 5 tags (lowercase letters and digits, at most 24 characters).
 	Tags *[]string `json:"tags,omitempty"`
 }
@@ -5030,6 +5039,12 @@ type UpdateGroupRequest struct {
 	CommentsEnabled *bool   `json:"comments_enabled,omitempty"`
 	Description     *string `json:"description,omitempty"`
 	Name            *string `json:"name,omitempty"`
+
+	// Recommendable Channels only - whether the channel may be recommended to people who do not follow it. On by default; only the owner changes it.
+	Recommendable *bool `json:"recommendable,omitempty"`
+
+	// Sensitive Channels only - 18+ content. Owner only (`403` for admins); apps label the channel 18+.
+	Sensitive *bool `json:"sensitive,omitempty"`
 
 	// Tags Public channels only; replaces all tags. Each tag is cleaned: a leading `#`, spaces and punctuation are
 	// dropped and letters are lowercased, so `#Game Dev` becomes `gamedev`. After cleaning a tag has 1 to 24

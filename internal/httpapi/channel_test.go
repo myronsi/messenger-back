@@ -373,3 +373,30 @@ func TestChannelCategoryTagsAndSearch(t *testing.T) {
 		t.Fatalf("clear topics: %d %s", r.Code, r.Body)
 	}
 }
+
+func TestChannelSensitiveAndRecommendable(t *testing.T) {
+	e := newChatEnv(t)
+	owner, admin, bob := e.register(t, "owner"), e.register(t, "alice"), e.register(t, "bob")
+	cid := e.channel(t, owner, "Late night", admin, bob)
+	if g := e.do(t, request{method: http.MethodGet, path: "/groups/" + cid, token: bob.access}).json(); g["sensitive"] != false || g["recommendable"] != true {
+		t.Fatalf("defaults: %v", g)
+	}
+	if r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + cid + "/participants/" + e.uid(t, admin), token: owner.access, body: map[string]any{"role": "admin"}}); r.Code != http.StatusOK {
+		t.Fatalf("make admin: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + cid, token: admin.access, body: map[string]any{"sensitive": true}}); r.Code != http.StatusForbidden {
+		t.Fatalf("an admin marks the channel sensitive: %d %s", r.Code, r.Body)
+	}
+	r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + cid, token: owner.access, body: map[string]any{"sensitive": true, "recommendable": false}})
+	if r.Code != http.StatusOK || r.json()["sensitive"] != true || r.json()["recommendable"] != false {
+		t.Fatalf("owner sets both: %d %s", r.Code, r.Body)
+	}
+	e.do(t, request{method: http.MethodPut, path: "/groups/" + cid + "/public-name", token: owner.access, body: map[string]any{"public_name": "late_night"}})
+	if card := e.do(t, request{method: http.MethodGet, path: "/public-groups/late_night", token: bob.access}).json()["group"].(map[string]any); card["sensitive"] != true {
+		t.Fatalf("public card: %v", card)
+	}
+	gid := e.group(t, owner, "Team", bob)
+	if r := e.do(t, request{method: http.MethodPatch, path: "/groups/" + gid, token: owner.access, body: map[string]any{"sensitive": true}}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("sensitive on a group: %d %s", r.Code, r.Body)
+	}
+}

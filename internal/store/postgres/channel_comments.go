@@ -210,6 +210,7 @@ type ChannelTopicRepository interface {
 	Blocklist(ctx context.Context) ([]BlockedTag, error)
 	Block(ctx context.Context, tag string, staffRef *string) (int64, error)
 	Unblock(ctx context.Context, tag string) (bool, error)
+	SetFlagsAs(ctx context.Context, chatID, actorID int64, sensitive, recommendable *bool) (Chat, error)
 }
 
 type channelTopicRepo struct{ s *Store }
@@ -279,4 +280,22 @@ func (r channelTopicRepo) Unblock(ctx context.Context, tag string) (bool, error)
 	defer cancel()
 	n, err := r.s.q.RemoveBlockedTag(ctx, tag)
 	return n > 0, mapError(err)
+}
+
+var owners = []Role{RoleOwner}
+
+func (r channelTopicRepo) SetFlagsAs(ctx context.Context, chatID, actorID int64, sensitive, recommendable *bool) (Chat, error) {
+	var chat Chat
+	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		if err := actingIn(ctx, q, chatID, actorID, owners); err != nil {
+			return err
+		}
+		row, err := q.SetChannelFlags(ctx, sqlcdb.SetChannelFlagsParams{ID: chatID, Sensitive: sensitive, Recommendable: recommendable})
+		if err != nil {
+			return err
+		}
+		chat = chatFrom(row)
+		return nil
+	})
+	return chat, mapError(err)
 }
