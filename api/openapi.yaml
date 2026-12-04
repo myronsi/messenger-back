@@ -6929,7 +6929,8 @@ paths:
       description: |
         Matrix `POST /keys/upload` shape (see `docs/e2ee-keys.md`). The crypto device is the caller's session: `device_id`
         is the session ID and `user_id` is `@<user id>:<server name>`. `device_keys` must be signed by the device's own
-        ed25519 key and cannot change once stored. Stores at most 100 one-time keys per device.
+        ed25519 key and cannot change once stored. One-time and fallback keys use the algorithm `signed_curve25519`
+        only. Stores at most 100 one-time keys and one fallback key per device.
       requestBody:
         required: true
         content:
@@ -7075,8 +7076,8 @@ paths:
       description: |
         Matrix `PUT /sendToDevice` shape. Event types start with `m.`, `org.matrix.` or `io.messenger.`. The reach rule
         of `queryE2EEKeys` applies; messages to anyone else are dropped without an error. `*` means every device of
-        that user. Each inbox holds at most 1,000 messages or 8 MiB; messages to a full inbox are dropped. Every device
-        that received something gets `e2ee_sync`.
+        that user. Each inbox holds at most 1,000 messages or 8 MiB, and at most 200 of them from one other user;
+        messages over these limits are dropped. Every device that received something gets `e2ee_sync`.
       requestBody:
         required: true
         content:
@@ -7145,7 +7146,7 @@ paths:
       summary: Store an encrypted secret-storage entry
       description: |
         The first write needs only the session. Changing a stored entry needs `auth`, else `403` `reauth_required`.
-        At most 64 KiB per entry.
+        At most 64 KiB per entry, 32 entries and 256 KiB per user (`409` `limit_reached`).
       requestBody:
         required: true
         content:
@@ -7221,7 +7222,9 @@ paths:
       tags: [e2ee]
       operationId: updateE2EEBackup
       summary: Change the signatures in a backup's auth data
-      description: The algorithm and `auth_data.public_key` cannot change.
+      description: |
+        The algorithm and `auth_data.public_key` cannot change. Any other change to `auth_data` needs `auth`, else `403`
+        `reauth_required`; sending the stored `auth_data` again needs nothing.
       requestBody:
         required: true
         content:
@@ -7271,7 +7274,19 @@ paths:
     get:
       tags: [e2ee]
       operationId: getE2EEBackupKeys
-      summary: All keys of a backup version
+      summary: Keys of a backup version, one page at a time
+      description: |
+        Matrix `GET /room_keys/keys` shape, paged: at most `limit` keys (default and maximum 1,000) in room and
+        session order. When more keys follow, `next_batch` is set; send it back as `from` for the next page.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, maxLength: 1024 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 1000 }
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "200":
@@ -7583,7 +7598,7 @@ components:
           additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
         fallback_keys:
           type: object
-          maxProperties: 4
+          maxProperties: 1
           additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
     E2EEKeyCounts:
       type: object
@@ -7698,11 +7713,12 @@ components:
         next_batch: { type: string }
         to_device:
           type: object
-          required: [events]
+          required: [events, more]
           properties:
             events:
               type: array
               items: { $ref: "#/components/schemas/E2EEToDeviceEvent" }
+            more: { type: boolean, description: "More events are waiting: sync again with `next_batch` right away." }
         device_lists:
           type: object
           required: [changed, left]
@@ -7768,6 +7784,9 @@ components:
               sessions:
                 type: object
                 additionalProperties: { $ref: "#/components/schemas/E2EEKeyBackupData" }
+        next_batch:
+          type: string
+          description: Set when more keys follow; send it as `from` for the next page. Ignored on upload.
     E2EEBackupKeysResult:
       type: object
       required: [count, etag]

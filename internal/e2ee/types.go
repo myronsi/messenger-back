@@ -73,6 +73,7 @@ type DeviceLists struct {
 
 type ToDeviceEvents struct {
 	Events []ToDeviceEvent `json:"events"`
+	More   bool            `json:"more"`
 }
 
 type SyncResponse struct {
@@ -125,7 +126,8 @@ type RoomKeyBackup struct {
 }
 
 type BackupKeys struct {
-	Rooms map[string]RoomKeyBackup `json:"rooms"`
+	Rooms     map[string]RoomKeyBackup `json:"rooms"`
+	NextBatch string                   `json:"next_batch,omitempty"`
 }
 
 type BackupKeysResult struct {

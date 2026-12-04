@@ -1,15 +1,16 @@
 CREATE TABLE e2ee_to_device (
-    position          BIGSERIAL   PRIMARY KEY,
     session_id        UUID        NOT NULL REFERENCES e2ee_devices (session_id) ON DELETE CASCADE,
+    seq               BIGINT      NOT NULL,
     sender_user_id    BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     sender_session_id UUID        NOT NULL,
     event_type        TEXT        NOT NULL CHECK (length(event_type) BETWEEN 1 AND 255),
     content           JSONB       NOT NULL,
     size_bytes        INTEGER     NOT NULL CHECK (size_bytes > 0),
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (session_id, seq)
 );
 
-CREATE INDEX e2ee_to_device_session_idx ON e2ee_to_device (session_id, position);
+CREATE INDEX e2ee_to_device_sender_pair_idx ON e2ee_to_device (session_id, sender_user_id);
 CREATE INDEX e2ee_to_device_created_idx ON e2ee_to_device (created_at);
 CREATE INDEX e2ee_to_device_sender_idx ON e2ee_to_device (sender_user_id);
 
@@ -32,20 +33,21 @@ CREATE TABLE e2ee_account_data (
 );
 
 CREATE TABLE e2ee_backup_versions (
-    version    BIGSERIAL   PRIMARY KEY,
     user_id    BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    version    BIGINT      NOT NULL CHECK (version > 0),
     algorithm  TEXT        NOT NULL CHECK (length(algorithm) BETWEEN 1 AND 255),
     auth_data  JSONB       NOT NULL,
     etag       BIGINT      NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    PRIMARY KEY (user_id, version)
 );
 
 CREATE UNIQUE INDEX e2ee_backup_versions_current_idx ON e2ee_backup_versions (user_id) WHERE deleted_at IS NULL;
-CREATE INDEX e2ee_backup_versions_user_idx ON e2ee_backup_versions (user_id);
 
 CREATE TABLE e2ee_backup_keys (
-    version             BIGINT      NOT NULL REFERENCES e2ee_backup_versions (version) ON DELETE CASCADE,
+    user_id             BIGINT      NOT NULL,
+    version             BIGINT      NOT NULL,
     room_id             TEXT        NOT NULL CHECK (length(room_id) BETWEEN 1 AND 255),
     megolm_session_id   TEXT        NOT NULL CHECK (length(megolm_session_id) BETWEEN 1 AND 255),
     first_message_index INTEGER     NOT NULL CHECK (first_message_index >= 0),
@@ -54,5 +56,6 @@ CREATE TABLE e2ee_backup_keys (
     session_data        JSONB       NOT NULL,
     size_bytes          INTEGER     NOT NULL CHECK (size_bytes > 0),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (version, room_id, megolm_session_id)
+    PRIMARY KEY (user_id, version, room_id, megolm_session_id),
+    FOREIGN KEY (user_id, version) REFERENCES e2ee_backup_versions (user_id, version) ON DELETE CASCADE
 );

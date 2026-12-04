@@ -11,7 +11,7 @@ The front end keeps the setup flow behind a flag until milestone 2, so productio
 | `user_id` | `@<user id>:<E2EE_SERVER_NAME>` |
 | `device_id` | the session UUID |
 
-`E2EE_SERVER_NAME` defaults to `messenger`. It is part of every signed key, so **it must never change** once keys exist: a new name makes every stored signature invalid. It is brand-neutral on purpose.
+`E2EE_SERVER_NAME` has no default: while it is empty the `/e2ee` endpoints answer `501` and nothing is stored. Each installation sets its own brand-neutral name once: production `messenger`, staging `messenger-staging`, the development stack `messenger-dev` (`.env.example`). `deploy.sh` prints which name it deploys with and refuses a malformed one. The name is part of every signed key, so **it must never change once keys exist**: a new name makes every stored signature invalid.
 
 A device exists from its first `keys/upload` with `device_keys` until its session ends. Revoke, logout, "sign out other sessions" and recovery delete it at once (`SessionsEnded`); the worker also removes devices of expired sessions.
 
@@ -28,34 +28,46 @@ A device exists from its first `keys/upload` with `device_keys` until its sessio
 | syncE2EE | `GET /e2ee/sync?since=` | |
 | get/putE2EEAccountData | `/e2ee/account-data/{type}` | changing existing content |
 | get/createE2EEBackup | `/e2ee/room-keys/version` | replacing the current version |
-| getE2EEBackup / updateE2EEBackup | `/e2ee/room-keys/version/{version}` | |
+| getE2EEBackup / updateE2EEBackup | `/e2ee/room-keys/version/{version}` | changing `auth_data` |
 | deleteE2EEBackup | `POST /e2ee/room-keys/version/{version}/delete` | always |
-| get/putE2EEBackupKeys | `/e2ee/room-keys/keys?version=` | |
+| get/putE2EEBackupKeys | `/e2ee/room-keys/keys?version=` (GET is paged: `from`, `limit`, `next_batch`) | |
 
 Re-auth is an `auth` object in the body: `{"password": "...", "code": "..."}`. The code is the two-factor code or a backup code and is needed only when two-factor is on. A missing `auth` answers `403 reauth_required`; a wrong password or code answers like the other password checks.
 
 Delete is a `POST` because it carries `auth` in the body.
 
+There is no `DELETE /room-keys/keys`: without re-auth it would let a stolen session wipe the backup, and with re-auth it does nothing that deleting the version does not do.
+
+Backup versions count from 1 for each user, so a version number says nothing about other users.
+
 ## What the server checks
 
+- One-time and fallback keys: algorithm `signed_curve25519` only, one fallback key per device.
 - Device keys: `user_id` and `device_id` match the caller, and the device's own ed25519 signature verifies. A device cannot change its identity keys later (`409`). The `unsigned` part, which holds the device name, is dropped before storing.
 - Cross-signing keys: one ed25519 key each, the right usage, self-signing and user-signing keys signed by the master key. A new master key needs new self-signing and user-signing keys in the same request.
 - Signatures: a signature of an own device must come from the own self-signing key, a signature of the own master key from one of the own devices, a signature of another user's master key from the own user-signing key. The signed content must equal the stored key. Others fail per key (`M_INVALID_SIGNATURE`, `M_NOT_FOUND`) without failing the request.
 - To-device event types start with `m.`, `org.matrix.` or `io.messenger.`.
 - Account data types are only secret storage: `m.secret_storage.default_key`, `m.secret_storage.key.*`, `m.cross_signing.*`, `m.megolm_backup.v1`.
-- Backup updates cannot change the algorithm or `auth_data.public_key`. Backup keys are replaced only by a better copy (verified first, then the lower first message index, then the lower forwarded count).
+- Backup `auth_data.public_key` must be a string. Updates cannot change the algorithm or the public key. Backup keys are replaced only by a better copy (verified first, then the lower first message index, then the lower forwarded count).
 
 ## Who can see whom
 
-Query, claim and to-device reach only the caller's own user and users who share a **direct** chat with the caller (pending requests included). A block in either direction hides the users from each other. Unknown or hidden users get an empty answer, never an error, so the answer does not reveal whether a user exists. Other users never see device names or another user's user-signing key, and a signature made with a user-signing key is visible only to its signer.
+Query, claim and to-device reach only the caller's own user and users who share a **direct** chat with the caller (pending requests included). A block in either direction hides the users from each other, including from each other's `device_lists.changed` and `e2ee_sync`. Unknown or hidden users get an empty answer, never an error, so the answer does not reveal whether a user exists. Other users never see device names or another user's user-signing key, and a signature made with a user-signing key is visible only to its signer.
 
 Group chats join in milestone 4.
 
 ## Sync
 
-`GET /e2ee/sync` returns to-device events, changed device lists and the one-time key counts. `next_batch` is `v1.<to-device position>.<device-list position>`. Sending it back as `since` deletes the events up to that position. Device-list changes are kept for 30 days; an older `since` lists the caller and every peer as changed.
+`GET /e2ee/sync` returns to-device events, changed device lists and the one-time key counts. `next_batch` is `v1.<to-device position>.<device-list position>`. Sending it back as `since` deletes the events up to that position. `to_device.more` says more events wait: sync again at once. Device-list changes are kept for 30 days; an older `since` lists the caller and every peer as changed.
 
-The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the receiving sessions after a to-device message or a claim, and to the user and peers after a device-list change.
+Positions follow commit order, so acknowledging a position never skips a message that was still being written:
+
+- To-device: each device has its own counter in `e2ee_devices.to_device_seq`. A sender locks the receiving devices' rows, takes the next numbers and commits; a second sender to the same device waits for that commit.
+- Device lists: one counter row, `e2ee_device_list_stream`, locked by every change for the rest of its transaction. Changes are rare (new device, new cross-signing keys, signatures, sign-out), so the short wait does not matter.
+
+A signature made with the user-signing key is a change only for its signer (`only_for`), so other users learn nothing about who verified whom.
+
+The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the receiving sessions after a to-device message or a claim, and to the user and peers after a device-list change (a new device, new cross-signing keys, a signature of an own key, a sign-out). A signature of another user's key nudges only the signer.
 
 ## Limits
 
@@ -66,19 +78,20 @@ The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the re
 | Users per query | 1,000 |
 | To-device messages per request | 1,000 |
 | Size of one to-device message | 64 KiB |
-| Inbox per device | 1,000 entries / 8 MiB (new messages to a full inbox are dropped and logged) |
+| Inbox per device | 1,000 entries / 8 MiB, at most 200 from one other user (messages over it are dropped and logged) |
 | Events per sync | 100 |
-| Account data | 64 KiB per type |
+| Account data | 64 KiB per type, 32 types and 256 KiB per user |
 | Backup `auth_data` | 16 KiB |
 | Backup | 100,000 keys / 128 MiB |
 | One backup key | 8 KiB |
 | Backup keys per upload | 1,000 |
+| Backup keys per page | 1,000 |
 
-Every request body is also capped by `HTTP_MAX_BODY_BYTES` (1 MiB). Limits answer `409 limit_reached`; every endpoint has its own Redis rate limit per user.
+Every request body is also capped by `HTTP_MAX_BODY_BYTES` (1 MiB). Limits answer `409 limit_reached`. Every endpoint has its own Redis rate limit per user, except sync, which is limited per session so one device cannot use up another's budget. Reading backup keys allows 120 pages an hour.
 
 ## Retention
 
-The worker deletes, each maintenance run: devices of ended sessions, to-device events older than 30 days, to-device transaction ids older than 24 hours, and device-list changes older than 30 days.
+The worker deletes, each maintenance run and in batches of 1,000: devices of ended sessions (with the signatures of and by those devices), to-device events older than 30 days, to-device transaction ids older than 24 hours, and device-list changes older than 30 days. Sign-out normally deletes the device at once; the worker catches sessions that simply expired. It records the device-list change but sends no `e2ee_sync`: peers see it on their next sync.
 
 ## Stored data
 
@@ -94,4 +107,4 @@ All in PostgreSQL (migrations 000071 and 000072):
 | `e2ee_account_data` | secret storage, encrypted by the client |
 | `e2ee_backup_versions`, `e2ee_backup_keys` | the encrypted room-key backup |
 
-Everything a client uploads is either public or encrypted with a key the server never sees. Deleting an account deletes it all through foreign keys.
+Everything a client uploads is either public or encrypted with a key the server never sees. Deleting an account deletes it all through foreign keys. Its direct chats are deleted in the same transaction, so no peer can encrypt to it afterwards; telling peers through `device_lists.left` comes with group chats (milestone 4).

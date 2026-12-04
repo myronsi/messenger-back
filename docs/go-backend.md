@@ -57,6 +57,12 @@ make docker            # distroless, non-root image from go.Dockerfile
 - Authentication, sessions and 2FA are described in [auth.md](auth.md). Every route except a short allowlist needs a bearer token.
 - `POST /api/v2/calls/media-webhook` (LiveKit) is mounted outside the contract and authenticated by its signed body hash, not a bearer token ([calls.md](calls.md#implementation)).
 
+## End-to-end encryption key server
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `E2EE_SERVER_NAME` | empty | the name in every Matrix user ID (`@<id>:<name>`); empty turns the `/e2ee` endpoints off (`501`). Production `messenger`, staging `messenger-staging`, development `messenger-dev`. Never change it once keys exist ([e2ee-keys.md](e2ee-keys.md)) |
+
 ## Audio call settings
 
 Calls are off unless `CALLS_ENABLED=true`; then `CALLS_PUBLIC_URL`, `CALLS_API_URL`, `CALLS_API_KEY` and

@@ -23,6 +23,7 @@ var (
 	RateE2EESync        = redis.Rate{Name: "e2ee_sync", Rate: 240, Period: time.Minute, Burst: 240}
 	RateE2EEAccountData = redis.Rate{Name: "e2ee_account_data", Rate: 30, Period: time.Minute, Burst: 30}
 	RateE2EEBackup      = redis.Rate{Name: "e2ee_backup", Rate: 60, Period: time.Minute, Burst: 60}
+	RateE2EEBackupRead  = redis.Rate{Name: "e2ee_backup_read", Rate: 120, Period: time.Hour, Burst: 120}
 )
 
 type E2EEOptions struct {
@@ -44,7 +45,11 @@ func NewE2EEServer(o E2EEOptions) *E2EEServer {
 }
 
 func (s *Server) WithE2EE(e *E2EEServer) *Server {
-	if e != nil && s.AuthServer != nil {
+	if e == nil || e.o.Service == nil {
+		s.e2ee = nil
+		return s
+	}
+	if s.AuthServer != nil {
 		e.authFail = s.fail
 	}
 	s.e2ee = e
@@ -52,11 +57,19 @@ func (s *Server) WithE2EE(e *E2EEServer) *Server {
 }
 
 func (e *E2EEServer) begin(w http.ResponseWriter, r *http.Request, rate redis.Rate) (e2ee.Principal, bool) {
+	return e.beginFor(w, r, rate, false)
+}
+
+func (e *E2EEServer) beginFor(w http.ResponseWriter, r *http.Request, rate redis.Rate, perSession bool) (e2ee.Principal, bool) {
 	p, ok := principalOr401(w, r)
 	if !ok {
 		return e2ee.Principal{}, false
 	}
-	if !allow(w, r, e.o.Limiter, rate, strconv.FormatInt(p.UserID, 10), e.o.Log) {
+	subject := strconv.FormatInt(p.UserID, 10)
+	if perSession {
+		subject = p.SessionID.String()
+	}
+	if !allow(w, r, e.o.Limiter, rate, subject, e.o.Log) {
 		return e2ee.Principal{}, false
 	}
 	return e2ee.Principal{UserID: p.UserID, SessionID: p.SessionID}, true
@@ -191,7 +204,7 @@ func (e *E2EEServer) SendE2EEToDevice(w http.ResponseWriter, r *http.Request, ev
 }
 
 func (e *E2EEServer) SyncE2EE(w http.ResponseWriter, r *http.Request, params SyncE2EEParams) {
-	p, ok := e.begin(w, r, RateE2EESync)
+	p, ok := e.beginFor(w, r, RateE2EESync, true)
 	if !ok {
 		return
 	}
@@ -329,11 +342,18 @@ func (e *E2EEServer) PutE2EEBackupKeys(w http.ResponseWriter, r *http.Request, p
 }
 
 func (e *E2EEServer) GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params GetE2EEBackupKeysParams) {
-	p, ok := e.begin(w, r, RateE2EEBackup)
+	p, ok := e.begin(w, r, RateE2EEBackupRead)
 	if !ok {
 		return
 	}
-	out, err := e.o.Service.BackupKeys(r.Context(), p, params.Version)
+	from, limit := "", 0
+	if params.From != nil {
+		from = *params.From
+	}
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+	out, err := e.o.Service.BackupKeys(r.Context(), p, params.Version, from, limit)
 	if err != nil {
 		e.fail(w, r, "e2ee backup keys", err)
 		return

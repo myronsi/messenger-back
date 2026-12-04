@@ -347,10 +347,11 @@ func TestE2EEBackup(t *testing.T) {
 	if last.Keys != 1 || last.Etag <= first.Etag {
 		t.Fatalf("after upserts: %+v (first %+v)", last, first)
 	}
-	stored, err := repo.BackupKeys(ctx, a.ID, v1.Version)
+	page, err := repo.BackupKeys(ctx, a.ID, v1.Version, "", "", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
+	stored := page.Keys
 	if len(stored) != 1 || !stored[0].IsVerified || stored[0].FirstMessageIndex != 9 {
 		t.Fatalf("stored = %+v, want the verified key", stored)
 	}
@@ -370,7 +371,7 @@ func TestE2EEBackup(t *testing.T) {
 	if _, err = repo.PutBackupKeys(ctx, a.ID, v1.Version, []E2EEBackupKey{key(1, 0, true, "x")}, 10, 1<<20); !errors.Is(err, ErrConflict) {
 		t.Fatalf("write to a replaced version: err = %v", err)
 	}
-	if _, err = repo.BackupKeys(ctx, a.ID, v1.Version); !errors.Is(err, ErrNotFound) {
+	if _, err = repo.BackupKeys(ctx, a.ID, v1.Version, "", "", 100); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("keys of a replaced version: err = %v", err)
 	}
 	if err = repo.DeleteBackup(ctx, a.ID, v2.Version); err != nil {
@@ -389,10 +390,10 @@ func TestE2EEAccountData(t *testing.T) {
 	if _, err := repo.AccountData(ctx, a.ID, "m.secret_storage.default_key"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing account data: err = %v", err)
 	}
-	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k1"}`)); err != nil {
+	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k1"}`), accountDataLimits); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k2"}`)); err != nil {
+	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k2"}`), accountDataLimits); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repo.AccountData(ctx, a.ID, "m.secret_storage.default_key")

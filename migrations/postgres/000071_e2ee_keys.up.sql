@@ -2,6 +2,7 @@ CREATE TABLE e2ee_devices (
     session_id  UUID        PRIMARY KEY REFERENCES user_sessions (id) ON DELETE CASCADE,
     user_id     BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     device_keys JSONB       NOT NULL,
+    to_device_seq BIGINT    NOT NULL DEFAULT 0,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -50,11 +51,21 @@ CREATE TABLE e2ee_signatures (
 
 CREATE INDEX e2ee_signatures_signer_idx ON e2ee_signatures (signer_user_id);
 
+CREATE TABLE e2ee_device_list_stream (
+    singleton   BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+    position    BIGINT  NOT NULL DEFAULT 0,
+    purged_upto BIGINT  NOT NULL DEFAULT 0
+);
+
+INSERT INTO e2ee_device_list_stream DEFAULT VALUES;
+
 CREATE TABLE e2ee_device_list_changes (
-    position   BIGSERIAL   PRIMARY KEY,
-    user_id    BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    position   BIGINT      PRIMARY KEY,
+    user_id    BIGINT      NOT NULL,
+    only_for   BIGINT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX e2ee_device_list_changes_user_idx ON e2ee_device_list_changes (user_id, position);
+CREATE INDEX e2ee_device_list_changes_user_idx ON e2ee_device_list_changes (user_id, position) WHERE only_for IS NULL;
+CREATE INDEX e2ee_device_list_changes_only_for_idx ON e2ee_device_list_changes (only_for, position) WHERE only_for IS NOT NULL;
 CREATE INDEX e2ee_device_list_changes_created_idx ON e2ee_device_list_changes (created_at);

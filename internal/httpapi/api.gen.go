@@ -3006,7 +3006,9 @@ type E2EEBackupDeleteRequest struct {
 
 // E2EEBackupKeys defines model for E2EEBackupKeys.
 type E2EEBackupKeys struct {
-	Rooms map[string]struct {
+	// NextBatch Set when more keys follow; send it as `from` for the next page. Ignored on upload.
+	NextBatch *string `json:"next_batch,omitempty"`
+	Rooms     map[string]struct {
 		Sessions map[string]E2EEKeyBackupData `json:"sessions"`
 	} `json:"rooms"`
 }
@@ -3154,6 +3156,9 @@ type E2EESyncResponse struct {
 	NextBatch                    string        `json:"next_batch"`
 	ToDevice                     struct {
 		Events []E2EEToDeviceEvent `json:"events"`
+
+		// More More events are waiting: sync again with `next_batch` right away.
+		More bool `json:"more"`
 	} `json:"to_device"`
 
 	// UserId The caller as a Matrix user ID: `@<user id>:<server name>`.
@@ -6708,7 +6713,9 @@ type UploadE2EEKeysParams struct {
 
 // GetE2EEBackupKeysParams defines parameters for GetE2EEBackupKeys.
 type GetE2EEBackupKeysParams struct {
-	Version string `form:"version" json:"version"`
+	From    *string `form:"from,omitempty" json:"from,omitempty"`
+	Limit   *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Version string  `form:"version" json:"version"`
 
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
@@ -9262,7 +9269,7 @@ type ServerInterface interface {
 	// UploadE2EEKeys Publish the keys of the caller's crypto device
 	// (POST /e2ee/keys/upload)
 	UploadE2EEKeys(w http.ResponseWriter, r *http.Request, params UploadE2EEKeysParams)
-	// GetE2EEBackupKeys All keys of a backup version
+	// GetE2EEBackupKeys Keys of a backup version, one page at a time
 	// (GET /e2ee/room-keys/keys)
 	GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params GetE2EEBackupKeysParams)
 	// PutE2EEBackupKeys Add encrypted room keys to the current backup
@@ -16184,6 +16191,32 @@ func (siw *ServerInterfaceWrapper) GetE2EEBackupKeys(w http.ResponseWriter, r *h
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetE2EEBackupKeysParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
 
 	// ------------- Required query parameter "version" -------------
 
@@ -56304,7 +56337,7 @@ type StrictServerInterface interface {
 	// UploadE2EEKeys Publish the keys of the caller's crypto device
 	// (POST /e2ee/keys/upload)
 	UploadE2EEKeys(ctx context.Context, request UploadE2EEKeysRequestObject) (UploadE2EEKeysResponseObject, error)
-	// GetE2EEBackupKeys All keys of a backup version
+	// GetE2EEBackupKeys Keys of a backup version, one page at a time
 	// (GET /e2ee/room-keys/keys)
 	GetE2EEBackupKeys(ctx context.Context, request GetE2EEBackupKeysRequestObject) (GetE2EEBackupKeysResponseObject, error)
 	// PutE2EEBackupKeys Add encrypted room keys to the current backup

@@ -345,6 +345,7 @@ type E2eeAccountDatum struct {
 }
 
 type E2eeBackupKey struct {
+	UserID            int64
 	Version           int64
 	RoomID            string
 	MegolmSessionID   string
@@ -357,8 +358,8 @@ type E2eeBackupKey struct {
 }
 
 type E2eeBackupVersion struct {
-	Version   int64
 	UserID    int64
+	Version   int64
 	Algorithm string
 	AuthData  []byte
 	Etag      int64
@@ -375,17 +376,25 @@ type E2eeCrossSigningKey struct {
 }
 
 type E2eeDevice struct {
-	SessionID  uuid.UUID
-	UserID     int64
-	DeviceKeys []byte
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	SessionID   uuid.UUID
+	UserID      int64
+	DeviceKeys  []byte
+	ToDeviceSeq int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type E2eeDeviceListChange struct {
 	Position  int64
 	UserID    int64
+	OnlyFor   *int64
 	CreatedAt time.Time
+}
+
+type E2eeDeviceListStream struct {
+	Singleton  bool
+	Position   int64
+	PurgedUpto int64
 }
 
 type E2eeFallbackKey struct {
@@ -415,8 +424,8 @@ type E2eeSignature struct {
 }
 
 type E2eeToDevice struct {
-	Position        int64
 	SessionID       uuid.UUID
+	Seq             int64
 	SenderUserID    int64
 	SenderSessionID uuid.UUID
 	EventType       string

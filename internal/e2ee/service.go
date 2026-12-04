@@ -2,6 +2,7 @@ package e2ee
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,10 @@ type Config struct {
 	BackupBytes         int64
 	BackupKeyBytes      int
 	MaxBackupUpload     int
+	MaxBackupPage       int
+	MaxFromPeer         int
+	AccountDataTypes    int
+	AccountDataTotal    int64
 	InboxRetention      time.Duration
 	TxnRetention        time.Duration
 	ChangesRetention    time.Duration
@@ -76,6 +81,12 @@ func (c Config) withDefaults() Config {
 	def(&c.BackupKeys, 100_000)
 	def(&c.BackupKeyBytes, 8<<10)
 	def(&c.MaxBackupUpload, 1000)
+	def(&c.MaxBackupPage, 1000)
+	def(&c.MaxFromPeer, 200)
+	def(&c.AccountDataTypes, 32)
+	if c.AccountDataTotal <= 0 {
+		c.AccountDataTotal = 256 << 10
+	}
 	if c.InboxBytes <= 0 {
 		c.InboxBytes = 8 << 20
 	}
@@ -140,6 +151,8 @@ func storeError(err error) error {
 		return ErrLimit
 	case errors.Is(err, postgres.ErrForbidden):
 		return ErrForbidden
+	case errors.Is(err, postgres.ErrInvalid):
+		return invalid("a value is out of range")
 	}
 	return err
 }
@@ -181,7 +194,6 @@ func (s *Service) deviceListChanged(ctx context.Context, userIDs ...int64) {
 }
 
 var (
-	algorithmPattern = regexp.MustCompile(`^[a-z0-9_.]{1,64}$`)
 	keyNamePattern   = regexp.MustCompile(`^[A-Za-z0-9+/_.=-]{1,64}$`)
 	eventTypePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,255}$`)
 	txnPattern       = regexp.MustCompile(`^[A-Za-z0-9._~+=-]{1,255}$`)
@@ -273,11 +285,13 @@ func sameDevice(want deviceKeys) func(json.RawMessage) bool {
 	}
 }
 
+const keyAlgorithm = "signed_curve25519"
+
 func (s *Service) parseKeys(in map[string]json.RawMessage, field string) ([]postgres.E2EEKey, error) {
 	out := make([]postgres.E2EEKey, 0, len(in))
 	for id, raw := range in {
 		alg, name, ok := strings.Cut(id, ":")
-		if !ok || !algorithmPattern.MatchString(alg) || !keyNamePattern.MatchString(name) {
+		if !ok || alg != keyAlgorithm || !keyNamePattern.MatchString(name) {
 			return nil, invalid("%s has an invalid key id", field)
 		}
 		if len(raw) > s.cfg.MaxKeyBytes {
@@ -303,7 +317,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, req UploadRequest) (U
 	if len(req.OneTimeKeys) > s.cfg.MaxUploadKeys {
 		return UploadResponse{}, invalid("too many one_time_keys")
 	}
-	if len(req.FallbackKeys) > 4 {
+	if len(req.FallbackKeys) > 1 {
 		return UploadResponse{}, invalid("too many fallback_keys")
 	}
 	upload := postgres.E2EEKeyUpload{SessionID: p.SessionID, UserID: p.UserID, MaxOneTimeKeys: s.cfg.MaxOneTimeKeys}
@@ -328,7 +342,7 @@ func (s *Service) Upload(ctx context.Context, p Principal, req UploadRequest) (U
 	if err != nil {
 		return UploadResponse{}, storeError(err)
 	}
-	if len(upload.DeviceKeys) > 0 {
+	if counts.DeviceCreated {
 		s.deviceListChanged(ctx, p.UserID)
 	}
 	out := UploadResponse{OneTimeKeyCounts: counts.OneTimeKeys}
@@ -515,7 +529,7 @@ func (s *Service) Claim(ctx context.Context, p Principal, req ClaimRequest) (Cla
 		}
 		for dev, alg := range byDevice {
 			session, ok := parseDeviceID(dev)
-			if !ok || owner[session] != uid || !algorithmPattern.MatchString(alg) || session == p.SessionID {
+			if !ok || owner[session] != uid || alg != keyAlgorithm || session == p.SessionID {
 				continue
 			}
 			claims = append(claims, postgres.E2EEKeyClaim{UserID: uid, SessionID: session, Algorithm: alg})
@@ -739,7 +753,16 @@ func (s *Service) UploadSignatures(ctx context.Context, p Principal, req map[str
 		if err := s.repo.AddSignatures(ctx, p.UserID, sigs); err != nil {
 			return SignaturesResponse{}, err
 		}
-		s.deviceListChanged(ctx, p.UserID)
+		own := false
+		for _, sig := range sigs {
+			own = own || sig.TargetUserID == p.UserID
+		}
+		switch {
+		case own:
+			s.deviceListChanged(ctx, p.UserID)
+		case s.notify != nil:
+			s.notify.E2EEUsers(context.WithoutCancel(ctx), []int64{p.UserID})
+		}
 	}
 	return out, nil
 }
@@ -859,7 +882,7 @@ func (s *Service) SendToDevice(ctx context.Context, p Principal, eventType, txnI
 	}
 	batch := postgres.E2EEToDeviceBatch{
 		SenderUserID: p.UserID, SenderSessionID: p.SessionID, TxnID: txnID, EventType: eventType,
-		MaxEntries: s.cfg.InboxEntries, MaxBytes: s.cfg.InboxBytes,
+		MaxEntries: s.cfg.InboxEntries, MaxBytes: s.cfg.InboxBytes, MaxFromPeer: s.cfg.MaxFromPeer,
 	}
 	for mxid, byDevice := range req.Messages {
 		uid, ok := s.userID(mxid)
@@ -938,7 +961,7 @@ func (s *Service) Sync(ctx context.Context, p Principal, since string) (SyncResp
 	}
 	out := SyncResponse{
 		NextBatch:                    fmt.Sprintf("v1.%d.%d", res.ToDevicePosition, res.DeviceListPosition),
-		ToDevice:                     ToDeviceEvents{Events: make([]ToDeviceEvent, 0, len(res.Events))},
+		ToDevice:                     ToDeviceEvents{Events: make([]ToDeviceEvent, 0, len(res.Events)), More: res.More},
 		DeviceLists:                  DeviceLists{Changed: make([]string, 0, len(res.ChangedUsers)), Left: []string{}},
 		DeviceOneTimeKeysCount:       res.Counts.OneTimeKeys,
 		DeviceUnusedFallbackKeyTypes: res.Counts.UnusedFallback,
@@ -1006,7 +1029,9 @@ func (s *Service) SetAccountData(ctx context.Context, p Principal, dataType stri
 			return err
 		}
 	}
-	return storeError(s.repo.SetAccountData(ctx, p.UserID, dataType, stored))
+	return storeError(s.repo.SetAccountData(ctx, p.UserID, dataType, stored, postgres.E2EEAccountDataLimits{
+		MaxTypes: s.cfg.AccountDataTypes, MaxBytes: s.cfg.AccountDataTotal,
+	}))
 }
 
 func parseVersion(v string) (int64, bool) {
@@ -1031,6 +1056,9 @@ func (s *Service) parseAuthData(req BackupVersionRequest) (json.RawMessage, map[
 	obj, err := decodeObject(req.AuthData)
 	if err != nil {
 		return nil, nil, invalid("auth_data must be an object")
+	}
+	if pub, ok := obj["public_key"].(string); !ok || pub == "" || len(pub) > 128 {
+		return nil, nil, invalid("auth_data.public_key must be a key")
 	}
 	stored, err := canonical(obj)
 	if err != nil {
@@ -1103,8 +1131,16 @@ func (s *Service) UpdateBackup(ctx context.Context, p Principal, version string,
 	if err != nil {
 		return err
 	}
-	if old["public_key"] != obj["public_key"] {
+	oldKey, _ := old["public_key"].(string)
+	newKey, _ := obj["public_key"].(string)
+	if oldKey != newKey {
 		return invalid("auth_data.public_key cannot change")
+	}
+	if sameJSON(current.AuthData, auth) {
+		return nil
+	}
+	if err := s.reauthenticate(ctx, p.UserID, req.Auth); err != nil {
+		return err
 	}
 	return storeError(s.repo.UpdateBackup(ctx, p.UserID, v, req.Algorithm, auth))
 }
@@ -1164,17 +1200,44 @@ func (s *Service) PutBackupKeys(ctx context.Context, p Principal, version string
 	return BackupKeysResult{Count: b.Keys, Etag: strconv.FormatInt(b.Etag, 10)}, nil
 }
 
-func (s *Service) BackupKeys(ctx context.Context, p Principal, version string) (BackupKeys, error) {
+func backupCursor(room, session string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(room + "\x00" + session))
+}
+
+func parseBackupCursor(c string) (room, session string, ok bool) {
+	if c == "" {
+		return "", "", true
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return "", "", false
+	}
+	room, session, ok = strings.Cut(string(raw), "\x00")
+	return room, session, ok
+}
+
+func (s *Service) BackupKeys(ctx context.Context, p Principal, version, from string, limit int) (BackupKeys, error) {
 	v, ok := parseVersion(version)
 	if !ok {
 		return BackupKeys{}, ErrNotFound
 	}
-	keys, err := s.repo.BackupKeys(ctx, p.UserID, v)
+	afterRoom, afterSession, ok := parseBackupCursor(from)
+	if !ok {
+		return BackupKeys{}, invalid("from is invalid")
+	}
+	if limit <= 0 || limit > s.cfg.MaxBackupPage {
+		limit = s.cfg.MaxBackupPage
+	}
+	page, err := s.repo.BackupKeys(ctx, p.UserID, v, afterRoom, afterSession, limit)
 	if err != nil {
 		return BackupKeys{}, storeError(err)
 	}
 	out := BackupKeys{Rooms: map[string]RoomKeyBackup{}}
-	for _, k := range keys {
+	if page.More && len(page.Keys) > 0 {
+		last := page.Keys[len(page.Keys)-1]
+		out.NextBatch = backupCursor(last.RoomID, last.MegolmSessionID)
+	}
+	for _, k := range page.Keys {
 		room, ok := out.Rooms[k.RoomID]
 		if !ok {
 			room = RoomKeyBackup{Sessions: map[string]KeyBackupData{}}
