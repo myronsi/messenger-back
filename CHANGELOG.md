@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.0](https://github.com/myronsi/messenger-back/compare/v1.45.0...v1.46.0) (2026-12-04)
+
+
+### Features
+
+* **e2ee:** key server for device keys, cross-signing, to-device and backup ([#296](https://github.com/myronsi/messenger-back/issues/296)) ([6a93c2c](https://github.com/myronsi/messenger-back/commit/6a93c2c30827eadf256d894757a61ab4079f3449))
+
 ## [1.45.0](https://github.com/myronsi/messenger-back/compare/v1.44.0...v1.45.0) (2026-12-03)
 
 
