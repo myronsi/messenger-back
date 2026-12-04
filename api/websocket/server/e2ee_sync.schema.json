@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ServerE2EESyncEvent",
+  "description": "There are new to-device messages, device-list changes or a lower one-time key count for this session: call GET /e2ee/sync. Sent to one session, or to all sessions of a user after a device-list change.",
+  "type": "object",
+  "required": [
+    "type",
+    "event_id",
+    "chat_id",
+    "data"
+  ],
+  "properties": {
+    "type": {
+      "const": "e2ee_sync"
+    },
+    "event_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "chat_id": {
+      "type": "null"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false
+    }
+  }
+}

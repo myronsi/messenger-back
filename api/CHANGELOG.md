@@ -2,6 +2,18 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.66
+
+- End-to-end encryption, milestone 1 (key infrastructure, `docs/e2ee-keys.md`): new `e2ee` endpoints in the shapes of
+  the Matrix key API. `POST /e2ee/keys/upload`, `/e2ee/keys/query`, `/e2ee/keys/claim`,
+  `/e2ee/keys/device-signing/upload` and `/e2ee/keys/signatures/upload`; `PUT /e2ee/to-device/{event_type}/{txn_id}`;
+  `GET /e2ee/sync`; `GET`/`PUT /e2ee/account-data/{type}` for secret storage; and the key backup under
+  `/e2ee/room-keys/...`. The crypto device is the session (`device_id` = session ID). Keys of other users are only
+  reachable through a shared direct chat. Replacing cross-signing keys or secret-storage entries and replacing or
+  deleting a backup need `auth` (password and two-factor code). New error code `reauth_required`. New WebSocket event
+  `e2ee_sync` (no data) for one session or all sessions of a user: call `GET /e2ee/sync`. Nothing else changes; the
+  endpoints stay unused until the web app turns encryption on.
+
 ## 2.1.0-alpha.65
 
 - Channel poll votes as counts (O8): a vote in a channel sends `poll_updated` only to the voter's own sessions. The

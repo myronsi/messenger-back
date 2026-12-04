@@ -795,3 +795,67 @@ func (Unimplemented) SetChatWallpaper(w http.ResponseWriter, r *http.Request, _ 
 func (Unimplemented) DeleteChatWallpaper(w http.ResponseWriter, r *http.Request, _ ChatId, _ DeleteChatWallpaperParams) {
 	notImplemented(w, r)
 }
+
+func (Unimplemented) GetE2EEAccountData(w http.ResponseWriter, r *http.Request, _ string, _ GetE2EEAccountDataParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) PutE2EEAccountData(w http.ResponseWriter, r *http.Request, _ string, _ PutE2EEAccountDataParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) ClaimE2EEKeys(w http.ResponseWriter, r *http.Request, _ ClaimE2EEKeysParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) UploadE2EESigningKeys(w http.ResponseWriter, r *http.Request, _ UploadE2EESigningKeysParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) QueryE2EEKeys(w http.ResponseWriter, r *http.Request, _ QueryE2EEKeysParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) UploadE2EESignatures(w http.ResponseWriter, r *http.Request, _ UploadE2EESignaturesParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) UploadE2EEKeys(w http.ResponseWriter, r *http.Request, _ UploadE2EEKeysParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, _ GetE2EEBackupKeysParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) PutE2EEBackupKeys(w http.ResponseWriter, r *http.Request, _ PutE2EEBackupKeysParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) GetCurrentE2EEBackup(w http.ResponseWriter, r *http.Request, _ GetCurrentE2EEBackupParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) CreateE2EEBackup(w http.ResponseWriter, r *http.Request, _ CreateE2EEBackupParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) GetE2EEBackup(w http.ResponseWriter, r *http.Request, _ E2EEBackupVersionPath, _ GetE2EEBackupParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) UpdateE2EEBackup(w http.ResponseWriter, r *http.Request, _ E2EEBackupVersionPath, _ UpdateE2EEBackupParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) DeleteE2EEBackup(w http.ResponseWriter, r *http.Request, _ E2EEBackupVersionPath, _ DeleteE2EEBackupParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) SyncE2EE(w http.ResponseWriter, r *http.Request, _ SyncE2EEParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) SendE2EEToDevice(w http.ResponseWriter, r *http.Request, _ string, _ string, _ SendE2EEToDeviceParams) {
+	notImplemented(w, r)
+}

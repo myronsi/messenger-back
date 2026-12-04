@@ -336,6 +336,101 @@ type CustomEmoji struct {
 	CreatedAt    time.Time
 }
 
+type E2eeAccountDatum struct {
+	UserID    int64
+	DataType  string
+	Content   []byte
+	SizeBytes int32
+	UpdatedAt time.Time
+}
+
+type E2eeBackupKey struct {
+	Version           int64
+	RoomID            string
+	MegolmSessionID   string
+	FirstMessageIndex int32
+	ForwardedCount    int32
+	IsVerified        bool
+	SessionData       []byte
+	SizeBytes         int32
+	UpdatedAt         time.Time
+}
+
+type E2eeBackupVersion struct {
+	Version   int64
+	UserID    int64
+	Algorithm string
+	AuthData  []byte
+	Etag      int64
+	CreatedAt time.Time
+	DeletedAt *time.Time
+}
+
+type E2eeCrossSigningKey struct {
+	UserID    int64
+	Usage     string
+	PublicKey string
+	KeyJson   []byte
+	UpdatedAt time.Time
+}
+
+type E2eeDevice struct {
+	SessionID  uuid.UUID
+	UserID     int64
+	DeviceKeys []byte
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+type E2eeDeviceListChange struct {
+	Position  int64
+	UserID    int64
+	CreatedAt time.Time
+}
+
+type E2eeFallbackKey struct {
+	SessionID uuid.UUID
+	Algorithm string
+	KeyID     string
+	KeyJson   []byte
+	Used      bool
+	CreatedAt time.Time
+}
+
+type E2eeOneTimeKey struct {
+	SessionID uuid.UUID
+	KeyID     string
+	Algorithm string
+	KeyJson   []byte
+	CreatedAt time.Time
+}
+
+type E2eeSignature struct {
+	TargetUserID int64
+	TargetKeyID  string
+	SignerUserID int64
+	SigningKeyID string
+	Signature    string
+	CreatedAt    time.Time
+}
+
+type E2eeToDevice struct {
+	Position        int64
+	SessionID       uuid.UUID
+	SenderUserID    int64
+	SenderSessionID uuid.UUID
+	EventType       string
+	Content         []byte
+	SizeBytes       int32
+	CreatedAt       time.Time
+}
+
+type E2eeToDeviceTxn struct {
+	SenderSessionID uuid.UUID
+	TxnID           string
+	CreatedAt       time.Time
+}
+
 type EmailToken struct {
 	TokenHash string
 	UserID    int64

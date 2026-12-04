@@ -1,0 +1,342 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/myronsi/messenger-back/internal/e2ee"
+	"github.com/myronsi/messenger-back/internal/store/redis"
+)
+
+var (
+	RateE2EEUpload      = redis.Rate{Name: "e2ee_upload", Rate: 30, Period: time.Minute, Burst: 30}
+	RateE2EEQuery       = redis.Rate{Name: "e2ee_query", Rate: 60, Period: time.Minute, Burst: 60}
+	RateE2EEClaim       = redis.Rate{Name: "e2ee_claim", Rate: 60, Period: time.Minute, Burst: 60}
+	RateE2EESigning     = redis.Rate{Name: "e2ee_signing", Rate: 10, Period: time.Minute, Burst: 10}
+	RateE2EESignatures  = redis.Rate{Name: "e2ee_signatures", Rate: 30, Period: time.Minute, Burst: 30}
+	RateE2EEToDevice    = redis.Rate{Name: "e2ee_to_device", Rate: 120, Period: time.Minute, Burst: 120}
+	RateE2EESync        = redis.Rate{Name: "e2ee_sync", Rate: 240, Period: time.Minute, Burst: 240}
+	RateE2EEAccountData = redis.Rate{Name: "e2ee_account_data", Rate: 30, Period: time.Minute, Burst: 30}
+	RateE2EEBackup      = redis.Rate{Name: "e2ee_backup", Rate: 60, Period: time.Minute, Burst: 60}
+)
+
+type E2EEOptions struct {
+	Service *e2ee.Service
+	Limiter RateAllower
+	Log     *slog.Logger
+}
+
+type E2EEServer struct {
+	o        E2EEOptions
+	authFail func(w http.ResponseWriter, r *http.Request, err error, withSession bool)
+}
+
+func NewE2EEServer(o E2EEOptions) *E2EEServer {
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	return &E2EEServer{o: o}
+}
+
+func (s *Server) WithE2EE(e *E2EEServer) *Server {
+	if e != nil && s.AuthServer != nil {
+		e.authFail = s.fail
+	}
+	s.e2ee = e
+	return s
+}
+
+func (e *E2EEServer) begin(w http.ResponseWriter, r *http.Request, rate redis.Rate) (e2ee.Principal, bool) {
+	p, ok := principalOr401(w, r)
+	if !ok {
+		return e2ee.Principal{}, false
+	}
+	if !allow(w, r, e.o.Limiter, rate, strconv.FormatInt(p.UserID, 10), e.o.Log) {
+		return e2ee.Principal{}, false
+	}
+	return e2ee.Principal{UserID: p.UserID, SessionID: p.SessionID}, true
+}
+
+func (e *E2EEServer) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	switch {
+	case errors.Is(err, e2ee.ErrInvalid):
+		_, msg, _ := strings.Cut(err.Error(), ": ")
+		WriteProblem(w, http.StatusBadRequest, ErrorCodeInvalidRequest, ProblemError{Message: msg})
+	case errors.Is(err, e2ee.ErrNotFound):
+		WriteProblem(w, http.StatusNotFound, ErrorCodeNotFound)
+	case errors.Is(err, e2ee.ErrConflict):
+		WriteProblem(w, http.StatusConflict, ErrorCodeConflict)
+	case errors.Is(err, e2ee.ErrLimit):
+		WriteProblem(w, http.StatusConflict, ErrorCodeLimitReached)
+	case errors.Is(err, e2ee.ErrForbidden):
+		WriteProblem(w, http.StatusForbidden, ErrorCodeForbidden)
+	case errors.Is(err, e2ee.ErrReauthRequired):
+		WriteProblem(w, http.StatusForbidden, ErrorCodeReauthRequired)
+	case e.authFail != nil:
+		e.authFail(w, r, err, true)
+	default:
+		e.o.Log.ErrorContext(r.Context(), what, "error", err)
+		WriteProblem(w, http.StatusInternalServerError, ErrorCodeInternalError)
+	}
+}
+
+func (e *E2EEServer) ok(w http.ResponseWriter, v any) {
+	noStore(w)
+	writeJSONStatus(w, http.StatusOK, v)
+}
+
+func (e *E2EEServer) UploadE2EEKeys(w http.ResponseWriter, r *http.Request, _ UploadE2EEKeysParams) {
+	p, ok := e.begin(w, r, RateE2EEUpload)
+	if !ok {
+		return
+	}
+	var body e2ee.UploadRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	out, err := e.o.Service.Upload(r.Context(), p, body)
+	if err != nil {
+		e.fail(w, r, "e2ee upload keys", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) QueryE2EEKeys(w http.ResponseWriter, r *http.Request, _ QueryE2EEKeysParams) {
+	p, ok := e.begin(w, r, RateE2EEQuery)
+	if !ok {
+		return
+	}
+	var body e2ee.QueryRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	out, err := e.o.Service.Query(r.Context(), p, body)
+	if err != nil {
+		e.fail(w, r, "e2ee query keys", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) ClaimE2EEKeys(w http.ResponseWriter, r *http.Request, _ ClaimE2EEKeysParams) {
+	p, ok := e.begin(w, r, RateE2EEClaim)
+	if !ok {
+		return
+	}
+	var body e2ee.ClaimRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	out, err := e.o.Service.Claim(r.Context(), p, body)
+	if err != nil {
+		e.fail(w, r, "e2ee claim keys", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) UploadE2EESigningKeys(w http.ResponseWriter, r *http.Request, _ UploadE2EESigningKeysParams) {
+	p, ok := e.begin(w, r, RateE2EESigning)
+	if !ok {
+		return
+	}
+	var body e2ee.SigningKeysRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := e.o.Service.UploadSigningKeys(r.Context(), p, body); err != nil {
+		e.fail(w, r, "e2ee upload signing keys", err)
+		return
+	}
+	e.ok(w, struct{}{})
+}
+
+func (e *E2EEServer) UploadE2EESignatures(w http.ResponseWriter, r *http.Request, _ UploadE2EESignaturesParams) {
+	p, ok := e.begin(w, r, RateE2EESignatures)
+	if !ok {
+		return
+	}
+	var body map[string]map[string]json.RawMessage
+	if !decode(w, r, &body) {
+		return
+	}
+	out, err := e.o.Service.UploadSignatures(r.Context(), p, body)
+	if err != nil {
+		e.fail(w, r, "e2ee upload signatures", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) SendE2EEToDevice(w http.ResponseWriter, r *http.Request, eventType string, txnID string, _ SendE2EEToDeviceParams) {
+	p, ok := e.begin(w, r, RateE2EEToDevice)
+	if !ok {
+		return
+	}
+	var body e2ee.ToDeviceRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := e.o.Service.SendToDevice(r.Context(), p, eventType, txnID, body); err != nil {
+		e.fail(w, r, "e2ee send to device", err)
+		return
+	}
+	e.ok(w, struct{}{})
+}
+
+func (e *E2EEServer) SyncE2EE(w http.ResponseWriter, r *http.Request, params SyncE2EEParams) {
+	p, ok := e.begin(w, r, RateE2EESync)
+	if !ok {
+		return
+	}
+	since := ""
+	if params.Since != nil {
+		since = *params.Since
+	}
+	out, err := e.o.Service.Sync(r.Context(), p, since)
+	if err != nil {
+		e.fail(w, r, "e2ee sync", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) GetE2EEAccountData(w http.ResponseWriter, r *http.Request, dataType string, _ GetE2EEAccountDataParams) {
+	p, ok := e.begin(w, r, RateE2EESync)
+	if !ok {
+		return
+	}
+	content, err := e.o.Service.AccountData(r.Context(), p, dataType)
+	if err != nil {
+		e.fail(w, r, "e2ee account data", err)
+		return
+	}
+	e.ok(w, content)
+}
+
+func (e *E2EEServer) PutE2EEAccountData(w http.ResponseWriter, r *http.Request, dataType string, _ PutE2EEAccountDataParams) {
+	p, ok := e.begin(w, r, RateE2EEAccountData)
+	if !ok {
+		return
+	}
+	var body e2ee.AccountDataRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := e.o.Service.SetAccountData(r.Context(), p, dataType, body); err != nil {
+		e.fail(w, r, "e2ee set account data", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (e *E2EEServer) GetCurrentE2EEBackup(w http.ResponseWriter, r *http.Request, _ GetCurrentE2EEBackupParams) {
+	p, ok := e.begin(w, r, RateE2EESync)
+	if !ok {
+		return
+	}
+	out, err := e.o.Service.CurrentBackup(r.Context(), p)
+	if err != nil {
+		e.fail(w, r, "e2ee current backup", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) CreateE2EEBackup(w http.ResponseWriter, r *http.Request, _ CreateE2EEBackupParams) {
+	p, ok := e.begin(w, r, RateE2EEBackup)
+	if !ok {
+		return
+	}
+	var body e2ee.BackupVersionRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	out, err := e.o.Service.CreateBackup(r.Context(), p, body)
+	if err != nil {
+		e.fail(w, r, "e2ee create backup", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) GetE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, _ GetE2EEBackupParams) {
+	p, ok := e.begin(w, r, RateE2EESync)
+	if !ok {
+		return
+	}
+	out, err := e.o.Service.Backup(r.Context(), p, version)
+	if err != nil {
+		e.fail(w, r, "e2ee backup", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) UpdateE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, _ UpdateE2EEBackupParams) {
+	p, ok := e.begin(w, r, RateE2EEBackup)
+	if !ok {
+		return
+	}
+	var body e2ee.BackupVersionRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := e.o.Service.UpdateBackup(r.Context(), p, version, body); err != nil {
+		e.fail(w, r, "e2ee update backup", err)
+		return
+	}
+	e.ok(w, struct{}{})
+}
+
+func (e *E2EEServer) DeleteE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, _ DeleteE2EEBackupParams) {
+	p, ok := e.begin(w, r, RateE2EEBackup)
+	if !ok {
+		return
+	}
+	var body e2ee.BackupDeleteRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := e.o.Service.DeleteBackup(r.Context(), p, version, body); err != nil {
+		e.fail(w, r, "e2ee delete backup", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (e *E2EEServer) PutE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params PutE2EEBackupKeysParams) {
+	p, ok := e.begin(w, r, RateE2EEBackup)
+	if !ok {
+		return
+	}
+	var body e2ee.BackupKeys
+	if !decode(w, r, &body) {
+		return
+	}
+	out, err := e.o.Service.PutBackupKeys(r.Context(), p, params.Version, body)
+	if err != nil {
+		e.fail(w, r, "e2ee put backup keys", err)
+		return
+	}
+	e.ok(w, out)
+}
+
+func (e *E2EEServer) GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params GetE2EEBackupKeysParams) {
+	p, ok := e.begin(w, r, RateE2EEBackup)
+	if !ok {
+		return
+	}
+	out, err := e.o.Service.BackupKeys(r.Context(), p, params.Version)
+	if err != nil {
+		e.fail(w, r, "e2ee backup keys", err)
+		return
+	}
+	e.ok(w, out)
+}

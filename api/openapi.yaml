@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.65
+  version: 2.1.0-alpha.66
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -70,6 +70,8 @@ tags:
     description: Map tiles and map images of location messages, served through the server (see `docs/maps.md`)
   - name: public
     description: Profile and group cards for people without an account, and link previews (see `docs/sharing.md`)
+  - name: e2ee
+    description: Key infrastructure for end-to-end encrypted chats, in the shapes of the Matrix key API (see `docs/e2ee-keys.md`)
 
 paths:
   /meta:
@@ -6916,6 +6918,394 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/CallsUnavailable" }
 
+  /e2ee/keys/upload:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    post:
+      tags: [e2ee]
+      operationId: uploadE2EEKeys
+      summary: Publish the keys of the caller's crypto device
+      description: |
+        Matrix `POST /keys/upload` shape (see `docs/e2ee-keys.md`). The crypto device is the caller's session: `device_id`
+        is the session ID and `user_id` is `@<user id>:<server name>`. `device_keys` must be signed by the device's own
+        ed25519 key and cannot change once stored. Stores at most 100 one-time keys per device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEKeysUploadRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: One-time keys stored for this device, by algorithm
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEKeysUploadResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/keys/query:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    post:
+      tags: [e2ee]
+      operationId: queryE2EEKeys
+      summary: Device and cross-signing keys of users
+      description: |
+        Matrix `POST /keys/query` shape. Only the caller's own keys and those of people who share a direct chat with the
+        caller (message requests included) are returned; blocks in either direction hide them. Anyone else looks like a
+        user without keys. `user_signing_keys` holds only the caller's own key. No device names or other session details.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEKeysQueryRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEKeysQueryResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/keys/claim:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    post:
+      tags: [e2ee]
+      operationId: claimE2EEKeys
+      summary: Take one-time keys of other devices to start sessions with them
+      description: |
+        Matrix `POST /keys/claim` shape. The same reach rule as `queryE2EEKeys`. Each claim removes one one-time key;
+        when none is left the device's fallback key is returned. The device that lost a key gets `e2ee_sync`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEKeysClaimRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Claimed keys
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEKeysClaimResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/keys/device-signing/upload:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    post:
+      tags: [e2ee]
+      operationId: uploadE2EESigningKeys
+      summary: Publish the caller's cross-signing keys
+      description: |
+        Matrix `POST /keys/device-signing/upload` shape. The first upload needs only the session. Replacing a key that
+        exists needs `auth` (password, plus the two-factor code when two-factor is on); without it the answer is `403`
+        `reauth_required`. A new master key needs new self-signing and user-signing keys in the same request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EESigningKeysRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEEmpty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/keys/signatures/upload:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    post:
+      tags: [e2ee]
+      operationId: uploadE2EESignatures
+      summary: Publish signatures of devices and master keys
+      description: |
+        Matrix `POST /keys/signatures/upload` shape: the caller's self-signing key over its own devices, a device of the
+        caller over its own master key, or the caller's user-signing key over the master key of someone they reach.
+        Signatures over other users' keys are only shown to the signer. Rejected entries are listed in `failures`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EESignaturesUploadRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EESignaturesUploadResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/to-device/{event_type}/{txn_id}:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - name: event_type
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._-]+$" }
+      - name: txn_id
+        in: path
+        required: true
+        description: Chosen by the client; the same ID from the same session is stored once.
+        schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._~+=-]+$" }
+    put:
+      tags: [e2ee]
+      operationId: sendE2EEToDevice
+      summary: Send messages to single devices
+      description: |
+        Matrix `PUT /sendToDevice` shape. Event types start with `m.`, `org.matrix.` or `io.messenger.`. The reach rule
+        of `queryE2EEKeys` applies; messages to anyone else are dropped without an error. `*` means every device of
+        that user. Each inbox holds at most 1,000 messages or 8 MiB; messages to a full inbox are dropped. Every device
+        that received something gets `e2ee_sync`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEToDeviceRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEEmpty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/sync:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - name: since
+        in: query
+        description: "`next_batch` of the previous answer. Passing it confirms every to-device message up to it, which the server then deletes."
+        schema: { type: string, maxLength: 64 }
+    get:
+      tags: [e2ee]
+      operationId: syncE2EE
+      summary: New to-device messages, device-list changes and key counts of the caller's device
+      description: |
+        Replaces the parts of Matrix `/sync` the crypto library needs. Without `since`, `device_lists.changed` is
+        empty. Up to 100 messages per answer; call again with `next_batch` while messages keep coming.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Changes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EESyncResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/account-data/{type}:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - name: type
+        in: path
+        required: true
+        description: "`m.secret_storage.default_key`, `m.secret_storage.key.<id>`, `m.cross_signing.master`, `m.cross_signing.self_signing`, `m.cross_signing.user_signing` or `m.megolm_backup.v1`."
+        schema: { type: string, minLength: 1, maxLength: 255 }
+    get:
+      tags: [e2ee]
+      operationId: getE2EEAccountData
+      summary: An encrypted secret-storage entry of the caller
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: The stored content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [e2ee]
+      operationId: putE2EEAccountData
+      summary: Store an encrypted secret-storage entry
+      description: |
+        The first write needs only the session. Changing a stored entry needs `auth`, else `403` `reauth_required`.
+        At most 64 KiB per entry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEAccountDataRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "204": { description: Stored }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/room-keys/version:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    get:
+      tags: [e2ee]
+      operationId: getCurrentE2EEBackup
+      summary: The caller's current key backup
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Backup version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEBackupVersion" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [e2ee]
+      operationId: createE2EEBackup
+      summary: Start a new key backup
+      description: |
+        Matrix `POST /room_keys/version` shape. When a backup exists it is replaced and its keys deleted, which needs
+        `auth`, else `403` `reauth_required`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEBackupVersionRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEBackupVersionCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/room-keys/version/{version}:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/E2EEBackupVersionPath"
+    get:
+      tags: [e2ee]
+      operationId: getE2EEBackup
+      summary: One key backup version of the caller
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Backup version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEBackupVersion" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [e2ee]
+      operationId: updateE2EEBackup
+      summary: Change the signatures in a backup's auth data
+      description: The algorithm and `auth_data.public_key` cannot change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEBackupVersionRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEEmpty" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/room-keys/version/{version}/delete:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/E2EEBackupVersionPath"
+    post:
+      tags: [e2ee]
+      operationId: deleteE2EEBackup
+      summary: Delete a key backup and its keys
+      description: Always needs `auth`, else `403` `reauth_required`. A POST, because the body carries `auth`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEBackupDeleteRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /e2ee/room-keys/keys:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - name: version
+        in: query
+        required: true
+        schema: { type: string, maxLength: 20, pattern: "^[0-9]+$" }
+    get:
+      tags: [e2ee]
+      operationId: getE2EEBackupKeys
+      summary: All keys of a backup version
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEBackupKeys" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [e2ee]
+      operationId: putE2EEBackupKeys
+      summary: Add encrypted room keys to the current backup
+      description: |
+        Matrix `PUT /room_keys/keys` shape. A stored key is only replaced by a better one (verified, earlier first
+        index, fewer forwards). `409` when `version` is not the current backup. At most 1,000 keys per request and
+        100,000 keys or 128 MiB per backup (`limit_reached`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEBackupKeys" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEBackupKeysResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 components:
   securitySchemes:
     bearerAuth:
@@ -6935,6 +7325,11 @@ components:
       schema: { type: string }
 
   parameters:
+    E2EEBackupVersionPath:
+      name: version
+      in: path
+      required: true
+      schema: { type: string, maxLength: 20, pattern: "^[0-9]+$" }
     ConnectionProviderPath:
       name: provider
       in: path
@@ -7164,6 +7559,221 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    E2EEObject:
+      type: object
+      description: A JSON object in Matrix format, passed through as is.
+      additionalProperties: true
+    E2EEEmpty:
+      type: object
+      additionalProperties: false
+    E2EEReauth:
+      type: object
+      description: Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+      required: [password]
+      properties:
+        password: { type: string, maxLength: 1024 }
+        code: { type: string, maxLength: 128 }
+    E2EEKeysUploadRequest:
+      type: object
+      properties:
+        device_keys: { $ref: "#/components/schemas/E2EEObject" }
+        one_time_keys:
+          type: object
+          maxProperties: 100
+          additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+        fallback_keys:
+          type: object
+          maxProperties: 4
+          additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+    E2EEKeyCounts:
+      type: object
+      additionalProperties: { type: integer, minimum: 0 }
+    E2EEKeysUploadResponse:
+      type: object
+      required: [one_time_key_counts]
+      properties:
+        one_time_key_counts: { $ref: "#/components/schemas/E2EEKeyCounts" }
+    E2EEKeysQueryRequest:
+      type: object
+      required: [device_keys]
+      properties:
+        device_keys:
+          type: object
+          maxProperties: 1000
+          description: Matrix user IDs, each with the device IDs wanted (empty for all).
+          additionalProperties:
+            type: array
+            items: { type: string }
+        timeout: { type: integer }
+    E2EEKeysQueryResponse:
+      type: object
+      required: [device_keys, master_keys, self_signing_keys, user_signing_keys, failures]
+      properties:
+        device_keys:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+        master_keys:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+        self_signing_keys:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+        user_signing_keys:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+        failures: { $ref: "#/components/schemas/E2EEObject" }
+    E2EEKeysClaimRequest:
+      type: object
+      required: [one_time_keys]
+      properties:
+        one_time_keys:
+          type: object
+          description: Matrix user ID → device ID → key algorithm (usually `signed_curve25519`).
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string }
+        timeout: { type: integer }
+    E2EEKeysClaimResponse:
+      type: object
+      required: [one_time_keys, failures]
+      properties:
+        one_time_keys:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+        failures: { $ref: "#/components/schemas/E2EEObject" }
+    E2EESigningKeysRequest:
+      type: object
+      properties:
+        master_key: { $ref: "#/components/schemas/E2EEObject" }
+        self_signing_key: { $ref: "#/components/schemas/E2EEObject" }
+        user_signing_key: { $ref: "#/components/schemas/E2EEObject" }
+        auth: { $ref: "#/components/schemas/E2EEReauth" }
+    E2EESignaturesUploadRequest:
+      type: object
+      description: Matrix user ID → key ID (device ID or master public key) → the signed key object.
+      additionalProperties:
+        type: object
+        additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+    E2EESignaturesUploadResponse:
+      type: object
+      required: [failures]
+      properties:
+        failures:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              required: [errcode, error]
+              properties:
+                errcode: { type: string }
+                error: { type: string }
+    E2EEToDeviceRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: object
+          description: Matrix user ID → device ID or `*` → message content (at most 64 KiB each, 1,000 per request).
+          additionalProperties:
+            type: object
+            additionalProperties: { $ref: "#/components/schemas/E2EEObject" }
+    E2EEToDeviceEvent:
+      type: object
+      required: [sender, type, content]
+      properties:
+        sender: { type: string, description: Matrix user ID of the sender }
+        type: { type: string }
+        content: { $ref: "#/components/schemas/E2EEObject" }
+    E2EESyncResponse:
+      type: object
+      required: [next_batch, to_device, device_lists, device_one_time_keys_count, device_unused_fallback_key_types, user_id, device_id]
+      properties:
+        next_batch: { type: string }
+        to_device:
+          type: object
+          required: [events]
+          properties:
+            events:
+              type: array
+              items: { $ref: "#/components/schemas/E2EEToDeviceEvent" }
+        device_lists:
+          type: object
+          required: [changed, left]
+          properties:
+            changed: { type: array, items: { type: string } }
+            left: { type: array, items: { type: string } }
+        device_one_time_keys_count: { $ref: "#/components/schemas/E2EEKeyCounts" }
+        device_unused_fallback_key_types:
+          type: array
+          items: { type: string }
+        user_id: { type: string, description: "The caller as a Matrix user ID: `@<user id>:<server name>`." }
+        device_id: { type: string, description: The caller's session ID. }
+    E2EEAccountDataRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { $ref: "#/components/schemas/E2EEObject" }
+        auth: { $ref: "#/components/schemas/E2EEReauth" }
+    E2EEBackupVersionRequest:
+      type: object
+      required: [algorithm, auth_data]
+      properties:
+        algorithm: { type: string, maxLength: 255 }
+        auth_data: { $ref: "#/components/schemas/E2EEObject" }
+        version: { type: string }
+        auth: { $ref: "#/components/schemas/E2EEReauth" }
+    E2EEBackupVersionCreated:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+    E2EEBackupVersion:
+      type: object
+      required: [algorithm, auth_data, count, etag, version]
+      properties:
+        algorithm: { type: string }
+        auth_data: { $ref: "#/components/schemas/E2EEObject" }
+        count: { type: integer, minimum: 0 }
+        etag: { type: string }
+        version: { type: string }
+    E2EEBackupDeleteRequest:
+      type: object
+      properties:
+        auth: { $ref: "#/components/schemas/E2EEReauth" }
+    E2EEKeyBackupData:
+      type: object
+      required: [first_message_index, forwarded_count, is_verified, session_data]
+      properties:
+        first_message_index: { type: integer, minimum: 0 }
+        forwarded_count: { type: integer, minimum: 0 }
+        is_verified: { type: boolean }
+        session_data: { $ref: "#/components/schemas/E2EEObject" }
+    E2EEBackupKeys:
+      type: object
+      required: [rooms]
+      properties:
+        rooms:
+          type: object
+          additionalProperties:
+            type: object
+            required: [sessions]
+            properties:
+              sessions:
+                type: object
+                additionalProperties: { $ref: "#/components/schemas/E2EEKeyBackupData" }
+    E2EEBackupKeysResult:
+      type: object
+      required: [count, etag]
+      properties:
+        count: { type: integer, minimum: 0 }
+        etag: { type: string }
     NotificationPreferences:
       type: object
       required:
@@ -7335,6 +7945,7 @@ components:
         - already_in_call
         - stale_epoch
         - limit_reached
+        - reauth_required
         - account_restricted
         - poll_closed
         - quiz_answered

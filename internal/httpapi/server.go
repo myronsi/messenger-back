@@ -27,6 +27,7 @@ type Server struct {
 	connections   *ConnectionServer
 	moderation    *ModerationServer
 	public        *PublicServer
+	e2ee          *E2EEServer
 }
 
 // WithMessages adds history, sending, editing, deleting and forwarding over HTTP, and the media lists.
