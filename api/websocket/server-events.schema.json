@@ -97,6 +97,9 @@
       "$ref": "server/client_settings_updated.schema.json"
     },
     {
+      "$ref": "server/e2ee_sync.schema.json"
+    },
+    {
       "$ref": "server/wallpaper_updated.schema.json"
     },
     {

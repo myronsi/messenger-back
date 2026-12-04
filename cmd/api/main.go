@@ -21,6 +21,7 @@ import (
 	"github.com/myronsi/messenger-back/internal/chats"
 	"github.com/myronsi/messenger-back/internal/config"
 	"github.com/myronsi/messenger-back/internal/contentreports"
+	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/emoji"
 	"github.com/myronsi/messenger-back/internal/events"
 	"github.com/myronsi/messenger-back/internal/geoip"
@@ -86,6 +87,7 @@ func run() error {
 	var (
 		rt       *realtimeStack
 		callsSvc *calls.Service
+		e2eeSvc  *e2ee.Service
 	)
 	passkeys, err := auth.NewPasskeys(cfg.Auth.RPID, cfg.Auth.RPOrigins)
 	if err != nil {
@@ -130,6 +132,9 @@ func run() error {
 			if callsSvc != nil {
 				callsSvc.SessionsEnded(ctx, sessions)
 			}
+			if e2eeSvc != nil {
+				e2eeSvc.SessionsEnded(ctx, sessions)
+			}
 		},
 		OnRecovery: func(ctx context.Context, sessions []uuid.UUID) {
 			if rt.fanout != nil {
@@ -137,6 +142,9 @@ func run() error {
 			}
 			if callsSvc != nil {
 				callsSvc.SessionsEnded(ctx, sessions)
+			}
+			if e2eeSvc != nil {
+				e2eeSvc.SessionsEnded(ctx, sessions)
 			}
 		},
 	}, log)
@@ -163,6 +171,10 @@ func run() error {
 	}
 
 	callsSvc, err = startCalls(p, pg, rd, rt, modSvc)
+	if err != nil {
+		return err
+	}
+	e2eeSvc, err = e2ee.New(e2ee.Config{ServerName: cfg.E2EE.ServerName}, pg.E2EE(), authSvc, rt.fanout, log)
 	if err != nil {
 		return err
 	}
@@ -264,6 +276,8 @@ func run() error {
 			Service: emoji.New(pg), Images: mediaSvc, BasePath: cfg.HTTP.BasePath, Log: log,
 		})).WithCalls(httpapi.NewCallServer(httpapi.CallOptions{
 			Service: callsSvc, Limits: callLimits(cfg.Calls), Limiter: rt.limiter, Log: log,
+		})).WithE2EE(httpapi.NewE2EEServer(httpapi.E2EEOptions{
+			Service: e2eeSvc, Limiter: rt.limiter, Log: log,
 		})).WithConnections(httpapi.NewConnectionServer(httpapi.ConnectionOptions{
 			Service: connectionService(cfg.Connections, pg, rd.Client()), Users: pg.Users(), Directory: rt.directory, Limiter: rt.limiter, Log: log,
 		})).WithNotifications(httpapi.NotificationOptions{Store: pg.Notifications(), Chats: pg.Chats(), Messages: rt.store, Attachments: pg.Attachments(), Emoji: pg.Emoji(), Config: cfg.Notifications, Tokens: notifications.NewActionTokens(cfg.Notifications.VAPIDPrivate.Reveal())}).WithMeta(httpapi.MetaInfo{

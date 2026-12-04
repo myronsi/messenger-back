@@ -782,6 +782,7 @@ const (
 	ErrorCodePollClosed               ErrorCode = "poll_closed"
 	ErrorCodeQuizAnswered             ErrorCode = "quiz_answered"
 	ErrorCodeRateLimited              ErrorCode = "rate_limited"
+	ErrorCodeReauthRequired           ErrorCode = "reauth_required"
 	ErrorCodeSessionTooNew            ErrorCode = "session_too_new"
 	ErrorCodeStaleEpoch               ErrorCode = "stale_epoch"
 	ErrorCodeTokenExpired             ErrorCode = "token_expired"
@@ -844,6 +845,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeQuizAnswered:
 		return true
 	case ErrorCodeRateLimited:
+		return true
+	case ErrorCodeReauthRequired:
 		return true
 	case ErrorCodeSessionTooNew:
 		return true
@@ -2985,6 +2988,193 @@ type DrawingItem struct {
 
 // DrawingItemType defines model for DrawingItem.Type.
 type DrawingItemType string
+
+// E2EEAccountDataRequest defines model for E2EEAccountDataRequest.
+type E2EEAccountDataRequest struct {
+	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	Auth *E2EEReauth `json:"auth,omitempty"`
+
+	// Content A JSON object in Matrix format, passed through as is.
+	Content E2EEObject `json:"content"`
+}
+
+// E2EEBackupDeleteRequest defines model for E2EEBackupDeleteRequest.
+type E2EEBackupDeleteRequest struct {
+	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	Auth *E2EEReauth `json:"auth,omitempty"`
+}
+
+// E2EEBackupKeys defines model for E2EEBackupKeys.
+type E2EEBackupKeys struct {
+	Rooms map[string]struct {
+		Sessions map[string]E2EEKeyBackupData `json:"sessions"`
+	} `json:"rooms"`
+}
+
+// E2EEBackupKeysResult defines model for E2EEBackupKeysResult.
+type E2EEBackupKeysResult struct {
+	Count int    `json:"count"`
+	Etag  string `json:"etag"`
+}
+
+// E2EEBackupVersion defines model for E2EEBackupVersion.
+type E2EEBackupVersion struct {
+	Algorithm string `json:"algorithm"`
+
+	// AuthData A JSON object in Matrix format, passed through as is.
+	AuthData E2EEObject `json:"auth_data"`
+	Count    int        `json:"count"`
+	Etag     string     `json:"etag"`
+	Version  string     `json:"version"`
+}
+
+// E2EEBackupVersionCreated defines model for E2EEBackupVersionCreated.
+type E2EEBackupVersionCreated struct {
+	Version string `json:"version"`
+}
+
+// E2EEBackupVersionRequest defines model for E2EEBackupVersionRequest.
+type E2EEBackupVersionRequest struct {
+	Algorithm string `json:"algorithm"`
+
+	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	Auth *E2EEReauth `json:"auth,omitempty"`
+
+	// AuthData A JSON object in Matrix format, passed through as is.
+	AuthData E2EEObject `json:"auth_data"`
+	Version  *string    `json:"version,omitempty"`
+}
+
+// E2EEEmpty defines model for E2EEEmpty.
+type E2EEEmpty = map[string]interface{}
+
+// E2EEKeyBackupData defines model for E2EEKeyBackupData.
+type E2EEKeyBackupData struct {
+	FirstMessageIndex int  `json:"first_message_index"`
+	ForwardedCount    int  `json:"forwarded_count"`
+	IsVerified        bool `json:"is_verified"`
+
+	// SessionData A JSON object in Matrix format, passed through as is.
+	SessionData E2EEObject `json:"session_data"`
+}
+
+// E2EEKeyCounts defines model for E2EEKeyCounts.
+type E2EEKeyCounts map[string]int
+
+// E2EEKeysClaimRequest defines model for E2EEKeysClaimRequest.
+type E2EEKeysClaimRequest struct {
+	// OneTimeKeys Matrix user ID → device ID → key algorithm (usually `signed_curve25519`).
+	OneTimeKeys map[string]map[string]string `json:"one_time_keys"`
+	Timeout     *int                         `json:"timeout,omitempty"`
+}
+
+// E2EEKeysClaimResponse defines model for E2EEKeysClaimResponse.
+type E2EEKeysClaimResponse struct {
+	// Failures A JSON object in Matrix format, passed through as is.
+	Failures    E2EEObject                                  `json:"failures"`
+	OneTimeKeys map[string]map[string]map[string]E2EEObject `json:"one_time_keys"`
+}
+
+// E2EEKeysQueryRequest defines model for E2EEKeysQueryRequest.
+type E2EEKeysQueryRequest struct {
+	// DeviceKeys Matrix user IDs, each with the device IDs wanted (empty for all).
+	DeviceKeys map[string][]string `json:"device_keys"`
+	Timeout    *int                `json:"timeout,omitempty"`
+}
+
+// E2EEKeysQueryResponse defines model for E2EEKeysQueryResponse.
+type E2EEKeysQueryResponse struct {
+	DeviceKeys map[string]map[string]E2EEObject `json:"device_keys"`
+
+	// Failures A JSON object in Matrix format, passed through as is.
+	Failures        E2EEObject            `json:"failures"`
+	MasterKeys      map[string]E2EEObject `json:"master_keys"`
+	SelfSigningKeys map[string]E2EEObject `json:"self_signing_keys"`
+	UserSigningKeys map[string]E2EEObject `json:"user_signing_keys"`
+}
+
+// E2EEKeysUploadRequest defines model for E2EEKeysUploadRequest.
+type E2EEKeysUploadRequest struct {
+	// DeviceKeys A JSON object in Matrix format, passed through as is.
+	DeviceKeys   *E2EEObject            `json:"device_keys,omitempty"`
+	FallbackKeys *map[string]E2EEObject `json:"fallback_keys,omitempty"`
+	OneTimeKeys  *map[string]E2EEObject `json:"one_time_keys,omitempty"`
+}
+
+// E2EEKeysUploadResponse defines model for E2EEKeysUploadResponse.
+type E2EEKeysUploadResponse struct {
+	OneTimeKeyCounts E2EEKeyCounts `json:"one_time_key_counts"`
+}
+
+// E2EEObject A JSON object in Matrix format, passed through as is.
+type E2EEObject map[string]interface{}
+
+// E2EEReauth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+type E2EEReauth struct {
+	Code     *string `json:"code,omitempty"`
+	Password string  `json:"password"`
+}
+
+// E2EESignaturesUploadRequest Matrix user ID → key ID (device ID or master public key) → the signed key object.
+type E2EESignaturesUploadRequest map[string]map[string]E2EEObject
+
+// E2EESignaturesUploadResponse defines model for E2EESignaturesUploadResponse.
+type E2EESignaturesUploadResponse struct {
+	Failures map[string]map[string]struct {
+		Errcode string `json:"errcode"`
+		Error   string `json:"error"`
+	} `json:"failures"`
+}
+
+// E2EESigningKeysRequest defines model for E2EESigningKeysRequest.
+type E2EESigningKeysRequest struct {
+	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	Auth *E2EEReauth `json:"auth,omitempty"`
+
+	// MasterKey A JSON object in Matrix format, passed through as is.
+	MasterKey *E2EEObject `json:"master_key,omitempty"`
+
+	// SelfSigningKey A JSON object in Matrix format, passed through as is.
+	SelfSigningKey *E2EEObject `json:"self_signing_key,omitempty"`
+
+	// UserSigningKey A JSON object in Matrix format, passed through as is.
+	UserSigningKey *E2EEObject `json:"user_signing_key,omitempty"`
+}
+
+// E2EESyncResponse defines model for E2EESyncResponse.
+type E2EESyncResponse struct {
+	// DeviceId The caller's session ID.
+	DeviceId    string `json:"device_id"`
+	DeviceLists struct {
+		Changed []string `json:"changed"`
+		Left    []string `json:"left"`
+	} `json:"device_lists"`
+	DeviceOneTimeKeysCount       E2EEKeyCounts `json:"device_one_time_keys_count"`
+	DeviceUnusedFallbackKeyTypes []string      `json:"device_unused_fallback_key_types"`
+	NextBatch                    string        `json:"next_batch"`
+	ToDevice                     struct {
+		Events []E2EEToDeviceEvent `json:"events"`
+	} `json:"to_device"`
+
+	// UserId The caller as a Matrix user ID: `@<user id>:<server name>`.
+	UserId string `json:"user_id"`
+}
+
+// E2EEToDeviceEvent defines model for E2EEToDeviceEvent.
+type E2EEToDeviceEvent struct {
+	// Content A JSON object in Matrix format, passed through as is.
+	Content E2EEObject `json:"content"`
+
+	// Sender Matrix user ID of the sender
+	Sender string `json:"sender"`
+	Type   string `json:"type"`
+}
+
+// E2EEToDeviceRequest defines model for E2EEToDeviceRequest.
+type E2EEToDeviceRequest struct {
+	// Messages Matrix user ID → device ID or `*` → message content (at most 64 KiB each, 1,000 per request).
+	Messages map[string]map[string]E2EEObject `json:"messages"`
+}
 
 // EditMessageRequest defines model for EditMessageRequest.
 type EditMessageRequest struct {
@@ -5456,6 +5646,9 @@ type ConnectionProviderPath = ConnectionProvider
 // DeviceProof defines model for DeviceProof.
 type DeviceProof = string
 
+// E2EEBackupVersionPath defines model for E2EEBackupVersionPath.
+type E2EEBackupVersionPath = string
+
 // EmojiId Decimal ID as a string (Snowflake IDs exceed 2^53).
 //
 // Examples: 7217400317439950848
@@ -6443,6 +6636,157 @@ type DeleteChatWallpaperParams struct {
 
 // SetChatWallpaperParams defines parameters for SetChatWallpaper.
 type SetChatWallpaperParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// GetE2EEAccountDataParams defines parameters for GetE2EEAccountData.
+type GetE2EEAccountDataParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// PutE2EEAccountDataParams defines parameters for PutE2EEAccountData.
+type PutE2EEAccountDataParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// ClaimE2EEKeysParams defines parameters for ClaimE2EEKeys.
+type ClaimE2EEKeysParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// UploadE2EESigningKeysParams defines parameters for UploadE2EESigningKeys.
+type UploadE2EESigningKeysParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// QueryE2EEKeysParams defines parameters for QueryE2EEKeys.
+type QueryE2EEKeysParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// UploadE2EESignaturesParams defines parameters for UploadE2EESignatures.
+type UploadE2EESignaturesParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// UploadE2EEKeysParams defines parameters for UploadE2EEKeys.
+type UploadE2EEKeysParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// GetE2EEBackupKeysParams defines parameters for GetE2EEBackupKeys.
+type GetE2EEBackupKeysParams struct {
+	Version string `form:"version" json:"version"`
+
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// PutE2EEBackupKeysParams defines parameters for PutE2EEBackupKeys.
+type PutE2EEBackupKeysParams struct {
+	Version string `form:"version" json:"version"`
+
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// GetCurrentE2EEBackupParams defines parameters for GetCurrentE2EEBackup.
+type GetCurrentE2EEBackupParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// CreateE2EEBackupParams defines parameters for CreateE2EEBackup.
+type CreateE2EEBackupParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// GetE2EEBackupParams defines parameters for GetE2EEBackup.
+type GetE2EEBackupParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// UpdateE2EEBackupParams defines parameters for UpdateE2EEBackup.
+type UpdateE2EEBackupParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// DeleteE2EEBackupParams defines parameters for DeleteE2EEBackup.
+type DeleteE2EEBackupParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// SyncE2EEParams defines parameters for SyncE2EE.
+type SyncE2EEParams struct {
+	// Since `next_batch` of the previous answer. Passing it confirms every to-device message up to it, which the server then deletes.
+	Since *string `form:"since,omitempty" json:"since,omitempty"`
+
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// SendE2EEToDeviceParams defines parameters for SendE2EEToDevice.
+type SendE2EEToDeviceParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -8126,6 +8470,39 @@ type MarkChatReadJSONRequestBody = MarkReadRequest
 // SetChatWallpaperJSONRequestBody defines body for SetChatWallpaper for application/json ContentType.
 type SetChatWallpaperJSONRequestBody = SetChatWallpaperRequest
 
+// PutE2EEAccountDataJSONRequestBody defines body for PutE2EEAccountData for application/json ContentType.
+type PutE2EEAccountDataJSONRequestBody = E2EEAccountDataRequest
+
+// ClaimE2EEKeysJSONRequestBody defines body for ClaimE2EEKeys for application/json ContentType.
+type ClaimE2EEKeysJSONRequestBody = E2EEKeysClaimRequest
+
+// UploadE2EESigningKeysJSONRequestBody defines body for UploadE2EESigningKeys for application/json ContentType.
+type UploadE2EESigningKeysJSONRequestBody = E2EESigningKeysRequest
+
+// QueryE2EEKeysJSONRequestBody defines body for QueryE2EEKeys for application/json ContentType.
+type QueryE2EEKeysJSONRequestBody = E2EEKeysQueryRequest
+
+// UploadE2EESignaturesJSONRequestBody defines body for UploadE2EESignatures for application/json ContentType.
+type UploadE2EESignaturesJSONRequestBody = E2EESignaturesUploadRequest
+
+// UploadE2EEKeysJSONRequestBody defines body for UploadE2EEKeys for application/json ContentType.
+type UploadE2EEKeysJSONRequestBody = E2EEKeysUploadRequest
+
+// PutE2EEBackupKeysJSONRequestBody defines body for PutE2EEBackupKeys for application/json ContentType.
+type PutE2EEBackupKeysJSONRequestBody = E2EEBackupKeys
+
+// CreateE2EEBackupJSONRequestBody defines body for CreateE2EEBackup for application/json ContentType.
+type CreateE2EEBackupJSONRequestBody = E2EEBackupVersionRequest
+
+// UpdateE2EEBackupJSONRequestBody defines body for UpdateE2EEBackup for application/json ContentType.
+type UpdateE2EEBackupJSONRequestBody = E2EEBackupVersionRequest
+
+// DeleteE2EEBackupJSONRequestBody defines body for DeleteE2EEBackup for application/json ContentType.
+type DeleteE2EEBackupJSONRequestBody = E2EEBackupDeleteRequest
+
+// SendE2EEToDeviceJSONRequestBody defines body for SendE2EEToDevice for application/json ContentType.
+type SendE2EEToDeviceJSONRequestBody = E2EEToDeviceRequest
+
 // CreateEmojiPackJSONRequestBody defines body for CreateEmojiPack for application/json ContentType.
 type CreateEmojiPackJSONRequestBody = EmojiPackTitleRequest
 
@@ -8864,6 +9241,54 @@ type ServerInterface interface {
 	// ConnectionCallback Where a provider sends the browser back
 	// (GET /connections/callback/{provider})
 	ConnectionCallback(w http.ResponseWriter, r *http.Request, provider ConnectionProviderPath)
+	// GetE2EEAccountData An encrypted secret-storage entry of the caller
+	// (GET /e2ee/account-data/{type})
+	GetE2EEAccountData(w http.ResponseWriter, r *http.Request, pType string, params GetE2EEAccountDataParams)
+	// PutE2EEAccountData Store an encrypted secret-storage entry
+	// (PUT /e2ee/account-data/{type})
+	PutE2EEAccountData(w http.ResponseWriter, r *http.Request, pType string, params PutE2EEAccountDataParams)
+	// ClaimE2EEKeys Take one-time keys of other devices to start sessions with them
+	// (POST /e2ee/keys/claim)
+	ClaimE2EEKeys(w http.ResponseWriter, r *http.Request, params ClaimE2EEKeysParams)
+	// UploadE2EESigningKeys Publish the caller's cross-signing keys
+	// (POST /e2ee/keys/device-signing/upload)
+	UploadE2EESigningKeys(w http.ResponseWriter, r *http.Request, params UploadE2EESigningKeysParams)
+	// QueryE2EEKeys Device and cross-signing keys of users
+	// (POST /e2ee/keys/query)
+	QueryE2EEKeys(w http.ResponseWriter, r *http.Request, params QueryE2EEKeysParams)
+	// UploadE2EESignatures Publish signatures of devices and master keys
+	// (POST /e2ee/keys/signatures/upload)
+	UploadE2EESignatures(w http.ResponseWriter, r *http.Request, params UploadE2EESignaturesParams)
+	// UploadE2EEKeys Publish the keys of the caller's crypto device
+	// (POST /e2ee/keys/upload)
+	UploadE2EEKeys(w http.ResponseWriter, r *http.Request, params UploadE2EEKeysParams)
+	// GetE2EEBackupKeys All keys of a backup version
+	// (GET /e2ee/room-keys/keys)
+	GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params GetE2EEBackupKeysParams)
+	// PutE2EEBackupKeys Add encrypted room keys to the current backup
+	// (PUT /e2ee/room-keys/keys)
+	PutE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params PutE2EEBackupKeysParams)
+	// GetCurrentE2EEBackup The caller's current key backup
+	// (GET /e2ee/room-keys/version)
+	GetCurrentE2EEBackup(w http.ResponseWriter, r *http.Request, params GetCurrentE2EEBackupParams)
+	// CreateE2EEBackup Start a new key backup
+	// (POST /e2ee/room-keys/version)
+	CreateE2EEBackup(w http.ResponseWriter, r *http.Request, params CreateE2EEBackupParams)
+	// GetE2EEBackup One key backup version of the caller
+	// (GET /e2ee/room-keys/version/{version})
+	GetE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, params GetE2EEBackupParams)
+	// UpdateE2EEBackup Change the signatures in a backup's auth data
+	// (PUT /e2ee/room-keys/version/{version})
+	UpdateE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, params UpdateE2EEBackupParams)
+	// DeleteE2EEBackup Delete a key backup and its keys
+	// (POST /e2ee/room-keys/version/{version}/delete)
+	DeleteE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, params DeleteE2EEBackupParams)
+	// SyncE2EE New to-device messages, device-list changes and key counts of the caller's device
+	// (GET /e2ee/sync)
+	SyncE2EE(w http.ResponseWriter, r *http.Request, params SyncE2EEParams)
+	// SendE2EEToDevice Send messages to single devices
+	// (PUT /e2ee/to-device/{event_type}/{txn_id})
+	SendE2EEToDevice(w http.ResponseWriter, r *http.Request, eventType string, txnId string, params SendE2EEToDeviceParams)
 	// GetCustomEmoji One custom emoji
 	// (GET /emoji/items/{emoji_id})
 	GetCustomEmoji(w http.ResponseWriter, r *http.Request, emojiId EmojiId, params GetCustomEmojiParams)
@@ -15304,6 +15729,1068 @@ func (siw *ServerInterfaceWrapper) ConnectionCallback(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ConnectionCallback(w, r, provider)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetE2EEAccountData operation middleware
+func (siw *ServerInterfaceWrapper) GetE2EEAccountData(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "type" -------------
+	var pType string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "type", r.PathValue("type"), &pType, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "type", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetE2EEAccountDataParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetE2EEAccountData(w, r, pType, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutE2EEAccountData operation middleware
+func (siw *ServerInterfaceWrapper) PutE2EEAccountData(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "type" -------------
+	var pType string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "type", r.PathValue("type"), &pType, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "type", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutE2EEAccountDataParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutE2EEAccountData(w, r, pType, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClaimE2EEKeys operation middleware
+func (siw *ServerInterfaceWrapper) ClaimE2EEKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClaimE2EEKeysParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimE2EEKeys(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadE2EESigningKeys operation middleware
+func (siw *ServerInterfaceWrapper) UploadE2EESigningKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadE2EESigningKeysParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadE2EESigningKeys(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QueryE2EEKeys operation middleware
+func (siw *ServerInterfaceWrapper) QueryE2EEKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params QueryE2EEKeysParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryE2EEKeys(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadE2EESignatures operation middleware
+func (siw *ServerInterfaceWrapper) UploadE2EESignatures(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadE2EESignaturesParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadE2EESignatures(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadE2EEKeys operation middleware
+func (siw *ServerInterfaceWrapper) UploadE2EEKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadE2EEKeysParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadE2EEKeys(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetE2EEBackupKeys operation middleware
+func (siw *ServerInterfaceWrapper) GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetE2EEBackupKeysParams
+
+	// ------------- Required query parameter "version" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "version", r.URL.Query(), &params.Version, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "version"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetE2EEBackupKeys(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutE2EEBackupKeys operation middleware
+func (siw *ServerInterfaceWrapper) PutE2EEBackupKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutE2EEBackupKeysParams
+
+	// ------------- Required query parameter "version" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "version", r.URL.Query(), &params.Version, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "version"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutE2EEBackupKeys(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCurrentE2EEBackup operation middleware
+func (siw *ServerInterfaceWrapper) GetCurrentE2EEBackup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCurrentE2EEBackupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCurrentE2EEBackup(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateE2EEBackup operation middleware
+func (siw *ServerInterfaceWrapper) CreateE2EEBackup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateE2EEBackupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateE2EEBackup(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetE2EEBackup operation middleware
+func (siw *ServerInterfaceWrapper) GetE2EEBackup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "version" -------------
+	var version E2EEBackupVersionPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetE2EEBackupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetE2EEBackup(w, r, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateE2EEBackup operation middleware
+func (siw *ServerInterfaceWrapper) UpdateE2EEBackup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "version" -------------
+	var version E2EEBackupVersionPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateE2EEBackupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateE2EEBackup(w, r, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteE2EEBackup operation middleware
+func (siw *ServerInterfaceWrapper) DeleteE2EEBackup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "version" -------------
+	var version E2EEBackupVersionPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteE2EEBackupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteE2EEBackup(w, r, version, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncE2EE operation middleware
+func (siw *ServerInterfaceWrapper) SyncE2EE(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SyncE2EEParams
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncE2EE(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendE2EEToDevice operation middleware
+func (siw *ServerInterfaceWrapper) SendE2EEToDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "event_type" -------------
+	var eventType string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "event_type", r.PathValue("event_type"), &eventType, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "event_type", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "txn_id" -------------
+	var txnId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "txn_id", r.PathValue("txn_id"), &txnId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "txn_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SendE2EEToDeviceParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendE2EEToDevice(w, r, eventType, txnId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -27133,6 +28620,22 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/calls/{call_id}/end", wrapper.EndCall)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/calls/{call_id}/keys", wrapper.GetCallKeys)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/calls/{call_id}/keys", wrapper.SendCallKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/upload", wrapper.UploadE2EEKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/query", wrapper.QueryE2EEKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/claim", wrapper.ClaimE2EEKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/device-signing/upload", wrapper.UploadE2EESigningKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/signatures/upload", wrapper.UploadE2EESignatures)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/e2ee/to-device/{event_type}/{txn_id}", wrapper.SendE2EEToDevice)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/e2ee/sync", wrapper.SyncE2EE)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/e2ee/account-data/{type}", wrapper.GetE2EEAccountData)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/e2ee/account-data/{type}", wrapper.PutE2EEAccountData)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/e2ee/room-keys/version", wrapper.GetCurrentE2EEBackup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/room-keys/version", wrapper.CreateE2EEBackup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/e2ee/room-keys/version/{version}", wrapper.GetE2EEBackup)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/e2ee/room-keys/version/{version}", wrapper.UpdateE2EEBackup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/room-keys/version/{version}/delete", wrapper.DeleteE2EEBackup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/e2ee/room-keys/keys", wrapper.GetE2EEBackupKeys)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/e2ee/room-keys/keys", wrapper.PutE2EEBackupKeys)
 
 	return m
 }
@@ -36270,6 +37773,1520 @@ func (response ConnectionCallback400ApplicationProblemPlusJSONResponse) VisitCon
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEAccountDataRequestObject struct {
+	Type   string `json:"type"`
+	Params GetE2EEAccountDataParams
+}
+
+type GetE2EEAccountDataResponseObject interface {
+	VisitGetE2EEAccountDataResponse(w http.ResponseWriter) error
+}
+
+type GetE2EEAccountData200JSONResponse E2EEObject
+
+func (response GetE2EEAccountData200JSONResponse) VisitGetE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEAccountData401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEAccountData401ApplicationProblemPlusJSONResponse) VisitGetE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEAccountData404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEAccountData404ApplicationProblemPlusJSONResponse) VisitGetE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEAccountData426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEAccountData426ApplicationProblemPlusJSONResponse) VisitGetE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEAccountDataRequestObject struct {
+	Type   string `json:"type"`
+	Params PutE2EEAccountDataParams
+	Body   *PutE2EEAccountDataJSONRequestBody
+}
+
+type PutE2EEAccountDataResponseObject interface {
+	VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error
+}
+
+type PutE2EEAccountData204Response struct {
+}
+
+func (response PutE2EEAccountData204Response) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PutE2EEAccountData400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEAccountData400ApplicationProblemPlusJSONResponse) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEAccountData401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEAccountData401ApplicationProblemPlusJSONResponse) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEAccountData403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEAccountData403ApplicationProblemPlusJSONResponse) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEAccountData426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEAccountData426ApplicationProblemPlusJSONResponse) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEAccountData429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEAccountData429ApplicationProblemPlusJSONResponse) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimE2EEKeysRequestObject struct {
+	Params ClaimE2EEKeysParams
+	Body   *ClaimE2EEKeysJSONRequestBody
+}
+
+type ClaimE2EEKeysResponseObject interface {
+	VisitClaimE2EEKeysResponse(w http.ResponseWriter) error
+}
+
+type ClaimE2EEKeys200JSONResponse E2EEKeysClaimResponse
+
+func (response ClaimE2EEKeys200JSONResponse) VisitClaimE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimE2EEKeys400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ClaimE2EEKeys400ApplicationProblemPlusJSONResponse) VisitClaimE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimE2EEKeys401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ClaimE2EEKeys401ApplicationProblemPlusJSONResponse) VisitClaimE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimE2EEKeys426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ClaimE2EEKeys426ApplicationProblemPlusJSONResponse) VisitClaimE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClaimE2EEKeys429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ClaimE2EEKeys429ApplicationProblemPlusJSONResponse) VisitClaimE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESigningKeysRequestObject struct {
+	Params UploadE2EESigningKeysParams
+	Body   *UploadE2EESigningKeysJSONRequestBody
+}
+
+type UploadE2EESigningKeysResponseObject interface {
+	VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error
+}
+
+type UploadE2EESigningKeys200JSONResponse E2EEEmpty
+
+func (response UploadE2EESigningKeys200JSONResponse) VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESigningKeys400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESigningKeys400ApplicationProblemPlusJSONResponse) VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESigningKeys401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESigningKeys401ApplicationProblemPlusJSONResponse) VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESigningKeys403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESigningKeys403ApplicationProblemPlusJSONResponse) VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESigningKeys409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESigningKeys409ApplicationProblemPlusJSONResponse) VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESigningKeys426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESigningKeys426ApplicationProblemPlusJSONResponse) VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESigningKeys429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESigningKeys429ApplicationProblemPlusJSONResponse) VisitUploadE2EESigningKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryE2EEKeysRequestObject struct {
+	Params QueryE2EEKeysParams
+	Body   *QueryE2EEKeysJSONRequestBody
+}
+
+type QueryE2EEKeysResponseObject interface {
+	VisitQueryE2EEKeysResponse(w http.ResponseWriter) error
+}
+
+type QueryE2EEKeys200JSONResponse E2EEKeysQueryResponse
+
+func (response QueryE2EEKeys200JSONResponse) VisitQueryE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryE2EEKeys400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response QueryE2EEKeys400ApplicationProblemPlusJSONResponse) VisitQueryE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryE2EEKeys401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response QueryE2EEKeys401ApplicationProblemPlusJSONResponse) VisitQueryE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryE2EEKeys426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response QueryE2EEKeys426ApplicationProblemPlusJSONResponse) VisitQueryE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryE2EEKeys429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response QueryE2EEKeys429ApplicationProblemPlusJSONResponse) VisitQueryE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESignaturesRequestObject struct {
+	Params UploadE2EESignaturesParams
+	Body   *UploadE2EESignaturesJSONRequestBody
+}
+
+type UploadE2EESignaturesResponseObject interface {
+	VisitUploadE2EESignaturesResponse(w http.ResponseWriter) error
+}
+
+type UploadE2EESignatures200JSONResponse E2EESignaturesUploadResponse
+
+func (response UploadE2EESignatures200JSONResponse) VisitUploadE2EESignaturesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESignatures400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESignatures400ApplicationProblemPlusJSONResponse) VisitUploadE2EESignaturesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESignatures401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESignatures401ApplicationProblemPlusJSONResponse) VisitUploadE2EESignaturesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESignatures426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESignatures426ApplicationProblemPlusJSONResponse) VisitUploadE2EESignaturesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EESignatures429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EESignatures429ApplicationProblemPlusJSONResponse) VisitUploadE2EESignaturesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EEKeysRequestObject struct {
+	Params UploadE2EEKeysParams
+	Body   *UploadE2EEKeysJSONRequestBody
+}
+
+type UploadE2EEKeysResponseObject interface {
+	VisitUploadE2EEKeysResponse(w http.ResponseWriter) error
+}
+
+type UploadE2EEKeys200JSONResponse E2EEKeysUploadResponse
+
+func (response UploadE2EEKeys200JSONResponse) VisitUploadE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EEKeys400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EEKeys400ApplicationProblemPlusJSONResponse) VisitUploadE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EEKeys401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EEKeys401ApplicationProblemPlusJSONResponse) VisitUploadE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EEKeys409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EEKeys409ApplicationProblemPlusJSONResponse) VisitUploadE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EEKeys426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EEKeys426ApplicationProblemPlusJSONResponse) VisitUploadE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadE2EEKeys429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response UploadE2EEKeys429ApplicationProblemPlusJSONResponse) VisitUploadE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackupKeysRequestObject struct {
+	Params GetE2EEBackupKeysParams
+}
+
+type GetE2EEBackupKeysResponseObject interface {
+	VisitGetE2EEBackupKeysResponse(w http.ResponseWriter) error
+}
+
+type GetE2EEBackupKeys200JSONResponse E2EEBackupKeys
+
+func (response GetE2EEBackupKeys200JSONResponse) VisitGetE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackupKeys401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEBackupKeys401ApplicationProblemPlusJSONResponse) VisitGetE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackupKeys404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEBackupKeys404ApplicationProblemPlusJSONResponse) VisitGetE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackupKeys426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEBackupKeys426ApplicationProblemPlusJSONResponse) VisitGetE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEBackupKeysRequestObject struct {
+	Params PutE2EEBackupKeysParams
+	Body   *PutE2EEBackupKeysJSONRequestBody
+}
+
+type PutE2EEBackupKeysResponseObject interface {
+	VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error
+}
+
+type PutE2EEBackupKeys200JSONResponse E2EEBackupKeysResult
+
+func (response PutE2EEBackupKeys200JSONResponse) VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEBackupKeys400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEBackupKeys400ApplicationProblemPlusJSONResponse) VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEBackupKeys401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEBackupKeys401ApplicationProblemPlusJSONResponse) VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEBackupKeys404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEBackupKeys404ApplicationProblemPlusJSONResponse) VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEBackupKeys409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEBackupKeys409ApplicationProblemPlusJSONResponse) VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEBackupKeys426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEBackupKeys426ApplicationProblemPlusJSONResponse) VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEBackupKeys429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEBackupKeys429ApplicationProblemPlusJSONResponse) VisitPutE2EEBackupKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCurrentE2EEBackupRequestObject struct {
+	Params GetCurrentE2EEBackupParams
+}
+
+type GetCurrentE2EEBackupResponseObject interface {
+	VisitGetCurrentE2EEBackupResponse(w http.ResponseWriter) error
+}
+
+type GetCurrentE2EEBackup200JSONResponse E2EEBackupVersion
+
+func (response GetCurrentE2EEBackup200JSONResponse) VisitGetCurrentE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCurrentE2EEBackup401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCurrentE2EEBackup401ApplicationProblemPlusJSONResponse) VisitGetCurrentE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCurrentE2EEBackup404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetCurrentE2EEBackup404ApplicationProblemPlusJSONResponse) VisitGetCurrentE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCurrentE2EEBackup426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCurrentE2EEBackup426ApplicationProblemPlusJSONResponse) VisitGetCurrentE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateE2EEBackupRequestObject struct {
+	Params CreateE2EEBackupParams
+	Body   *CreateE2EEBackupJSONRequestBody
+}
+
+type CreateE2EEBackupResponseObject interface {
+	VisitCreateE2EEBackupResponse(w http.ResponseWriter) error
+}
+
+type CreateE2EEBackup200JSONResponse E2EEBackupVersionCreated
+
+func (response CreateE2EEBackup200JSONResponse) VisitCreateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateE2EEBackup400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateE2EEBackup400ApplicationProblemPlusJSONResponse) VisitCreateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateE2EEBackup401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateE2EEBackup401ApplicationProblemPlusJSONResponse) VisitCreateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateE2EEBackup403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateE2EEBackup403ApplicationProblemPlusJSONResponse) VisitCreateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateE2EEBackup409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateE2EEBackup409ApplicationProblemPlusJSONResponse) VisitCreateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateE2EEBackup426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateE2EEBackup426ApplicationProblemPlusJSONResponse) VisitCreateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateE2EEBackup429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response CreateE2EEBackup429ApplicationProblemPlusJSONResponse) VisitCreateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackupRequestObject struct {
+	Version E2EEBackupVersionPath `json:"version"`
+	Params  GetE2EEBackupParams
+}
+
+type GetE2EEBackupResponseObject interface {
+	VisitGetE2EEBackupResponse(w http.ResponseWriter) error
+}
+
+type GetE2EEBackup200JSONResponse E2EEBackupVersion
+
+func (response GetE2EEBackup200JSONResponse) VisitGetE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackup401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEBackup401ApplicationProblemPlusJSONResponse) VisitGetE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackup404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEBackup404ApplicationProblemPlusJSONResponse) VisitGetE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetE2EEBackup426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetE2EEBackup426ApplicationProblemPlusJSONResponse) VisitGetE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateE2EEBackupRequestObject struct {
+	Version E2EEBackupVersionPath `json:"version"`
+	Params  UpdateE2EEBackupParams
+	Body    *UpdateE2EEBackupJSONRequestBody
+}
+
+type UpdateE2EEBackupResponseObject interface {
+	VisitUpdateE2EEBackupResponse(w http.ResponseWriter) error
+}
+
+type UpdateE2EEBackup200JSONResponse E2EEEmpty
+
+func (response UpdateE2EEBackup200JSONResponse) VisitUpdateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateE2EEBackup400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateE2EEBackup400ApplicationProblemPlusJSONResponse) VisitUpdateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateE2EEBackup401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateE2EEBackup401ApplicationProblemPlusJSONResponse) VisitUpdateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateE2EEBackup404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateE2EEBackup404ApplicationProblemPlusJSONResponse) VisitUpdateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateE2EEBackup426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateE2EEBackup426ApplicationProblemPlusJSONResponse) VisitUpdateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateE2EEBackup429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateE2EEBackup429ApplicationProblemPlusJSONResponse) VisitUpdateE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteE2EEBackupRequestObject struct {
+	Version E2EEBackupVersionPath `json:"version"`
+	Params  DeleteE2EEBackupParams
+	Body    *DeleteE2EEBackupJSONRequestBody
+}
+
+type DeleteE2EEBackupResponseObject interface {
+	VisitDeleteE2EEBackupResponse(w http.ResponseWriter) error
+}
+
+type DeleteE2EEBackup204Response struct {
+}
+
+func (response DeleteE2EEBackup204Response) VisitDeleteE2EEBackupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteE2EEBackup401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteE2EEBackup401ApplicationProblemPlusJSONResponse) VisitDeleteE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteE2EEBackup403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteE2EEBackup403ApplicationProblemPlusJSONResponse) VisitDeleteE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteE2EEBackup404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteE2EEBackup404ApplicationProblemPlusJSONResponse) VisitDeleteE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteE2EEBackup426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteE2EEBackup426ApplicationProblemPlusJSONResponse) VisitDeleteE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteE2EEBackup429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteE2EEBackup429ApplicationProblemPlusJSONResponse) VisitDeleteE2EEBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncE2EERequestObject struct {
+	Params SyncE2EEParams
+}
+
+type SyncE2EEResponseObject interface {
+	VisitSyncE2EEResponse(w http.ResponseWriter) error
+}
+
+type SyncE2EE200JSONResponse E2EESyncResponse
+
+func (response SyncE2EE200JSONResponse) VisitSyncE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncE2EE400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SyncE2EE400ApplicationProblemPlusJSONResponse) VisitSyncE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncE2EE401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SyncE2EE401ApplicationProblemPlusJSONResponse) VisitSyncE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncE2EE426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response SyncE2EE426ApplicationProblemPlusJSONResponse) VisitSyncE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncE2EE429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response SyncE2EE429ApplicationProblemPlusJSONResponse) VisitSyncE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendE2EEToDeviceRequestObject struct {
+	EventType string `json:"event_type"`
+	TxnId     string `json:"txn_id"`
+	Params    SendE2EEToDeviceParams
+	Body      *SendE2EEToDeviceJSONRequestBody
+}
+
+type SendE2EEToDeviceResponseObject interface {
+	VisitSendE2EEToDeviceResponse(w http.ResponseWriter) error
+}
+
+type SendE2EEToDevice200JSONResponse E2EEEmpty
+
+func (response SendE2EEToDevice200JSONResponse) VisitSendE2EEToDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendE2EEToDevice400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SendE2EEToDevice400ApplicationProblemPlusJSONResponse) VisitSendE2EEToDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendE2EEToDevice401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SendE2EEToDevice401ApplicationProblemPlusJSONResponse) VisitSendE2EEToDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendE2EEToDevice426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response SendE2EEToDevice426ApplicationProblemPlusJSONResponse) VisitSendE2EEToDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendE2EEToDevice429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response SendE2EEToDevice429ApplicationProblemPlusJSONResponse) VisitSendE2EEToDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -53266,6 +56283,54 @@ type StrictServerInterface interface {
 	// ConnectionCallback Where a provider sends the browser back
 	// (GET /connections/callback/{provider})
 	ConnectionCallback(ctx context.Context, request ConnectionCallbackRequestObject) (ConnectionCallbackResponseObject, error)
+	// GetE2EEAccountData An encrypted secret-storage entry of the caller
+	// (GET /e2ee/account-data/{type})
+	GetE2EEAccountData(ctx context.Context, request GetE2EEAccountDataRequestObject) (GetE2EEAccountDataResponseObject, error)
+	// PutE2EEAccountData Store an encrypted secret-storage entry
+	// (PUT /e2ee/account-data/{type})
+	PutE2EEAccountData(ctx context.Context, request PutE2EEAccountDataRequestObject) (PutE2EEAccountDataResponseObject, error)
+	// ClaimE2EEKeys Take one-time keys of other devices to start sessions with them
+	// (POST /e2ee/keys/claim)
+	ClaimE2EEKeys(ctx context.Context, request ClaimE2EEKeysRequestObject) (ClaimE2EEKeysResponseObject, error)
+	// UploadE2EESigningKeys Publish the caller's cross-signing keys
+	// (POST /e2ee/keys/device-signing/upload)
+	UploadE2EESigningKeys(ctx context.Context, request UploadE2EESigningKeysRequestObject) (UploadE2EESigningKeysResponseObject, error)
+	// QueryE2EEKeys Device and cross-signing keys of users
+	// (POST /e2ee/keys/query)
+	QueryE2EEKeys(ctx context.Context, request QueryE2EEKeysRequestObject) (QueryE2EEKeysResponseObject, error)
+	// UploadE2EESignatures Publish signatures of devices and master keys
+	// (POST /e2ee/keys/signatures/upload)
+	UploadE2EESignatures(ctx context.Context, request UploadE2EESignaturesRequestObject) (UploadE2EESignaturesResponseObject, error)
+	// UploadE2EEKeys Publish the keys of the caller's crypto device
+	// (POST /e2ee/keys/upload)
+	UploadE2EEKeys(ctx context.Context, request UploadE2EEKeysRequestObject) (UploadE2EEKeysResponseObject, error)
+	// GetE2EEBackupKeys All keys of a backup version
+	// (GET /e2ee/room-keys/keys)
+	GetE2EEBackupKeys(ctx context.Context, request GetE2EEBackupKeysRequestObject) (GetE2EEBackupKeysResponseObject, error)
+	// PutE2EEBackupKeys Add encrypted room keys to the current backup
+	// (PUT /e2ee/room-keys/keys)
+	PutE2EEBackupKeys(ctx context.Context, request PutE2EEBackupKeysRequestObject) (PutE2EEBackupKeysResponseObject, error)
+	// GetCurrentE2EEBackup The caller's current key backup
+	// (GET /e2ee/room-keys/version)
+	GetCurrentE2EEBackup(ctx context.Context, request GetCurrentE2EEBackupRequestObject) (GetCurrentE2EEBackupResponseObject, error)
+	// CreateE2EEBackup Start a new key backup
+	// (POST /e2ee/room-keys/version)
+	CreateE2EEBackup(ctx context.Context, request CreateE2EEBackupRequestObject) (CreateE2EEBackupResponseObject, error)
+	// GetE2EEBackup One key backup version of the caller
+	// (GET /e2ee/room-keys/version/{version})
+	GetE2EEBackup(ctx context.Context, request GetE2EEBackupRequestObject) (GetE2EEBackupResponseObject, error)
+	// UpdateE2EEBackup Change the signatures in a backup's auth data
+	// (PUT /e2ee/room-keys/version/{version})
+	UpdateE2EEBackup(ctx context.Context, request UpdateE2EEBackupRequestObject) (UpdateE2EEBackupResponseObject, error)
+	// DeleteE2EEBackup Delete a key backup and its keys
+	// (POST /e2ee/room-keys/version/{version}/delete)
+	DeleteE2EEBackup(ctx context.Context, request DeleteE2EEBackupRequestObject) (DeleteE2EEBackupResponseObject, error)
+	// SyncE2EE New to-device messages, device-list changes and key counts of the caller's device
+	// (GET /e2ee/sync)
+	SyncE2EE(ctx context.Context, request SyncE2EERequestObject) (SyncE2EEResponseObject, error)
+	// SendE2EEToDevice Send messages to single devices
+	// (PUT /e2ee/to-device/{event_type}/{txn_id})
+	SendE2EEToDevice(ctx context.Context, request SendE2EEToDeviceRequestObject) (SendE2EEToDeviceResponseObject, error)
 	// GetCustomEmoji One custom emoji
 	// (GET /emoji/items/{emoji_id})
 	GetCustomEmoji(ctx context.Context, request GetCustomEmojiRequestObject) (GetCustomEmojiResponseObject, error)
@@ -56240,6 +59305,506 @@ func (sh *strictHandler) ConnectionCallback(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ConnectionCallbackResponseObject); ok {
 		if err := validResponse.VisitConnectionCallbackResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetE2EEAccountData operation middleware
+func (sh *strictHandler) GetE2EEAccountData(w http.ResponseWriter, r *http.Request, pType string, params GetE2EEAccountDataParams) {
+	var request GetE2EEAccountDataRequestObject
+
+	request.Type = pType
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetE2EEAccountData(ctx, request.(GetE2EEAccountDataRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetE2EEAccountData")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetE2EEAccountDataResponseObject); ok {
+		if err := validResponse.VisitGetE2EEAccountDataResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutE2EEAccountData operation middleware
+func (sh *strictHandler) PutE2EEAccountData(w http.ResponseWriter, r *http.Request, pType string, params PutE2EEAccountDataParams) {
+	var request PutE2EEAccountDataRequestObject
+
+	request.Type = pType
+	request.Params = params
+
+	var body PutE2EEAccountDataJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutE2EEAccountData(ctx, request.(PutE2EEAccountDataRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutE2EEAccountData")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutE2EEAccountDataResponseObject); ok {
+		if err := validResponse.VisitPutE2EEAccountDataResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ClaimE2EEKeys operation middleware
+func (sh *strictHandler) ClaimE2EEKeys(w http.ResponseWriter, r *http.Request, params ClaimE2EEKeysParams) {
+	var request ClaimE2EEKeysRequestObject
+
+	request.Params = params
+
+	var body ClaimE2EEKeysJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ClaimE2EEKeys(ctx, request.(ClaimE2EEKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ClaimE2EEKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ClaimE2EEKeysResponseObject); ok {
+		if err := validResponse.VisitClaimE2EEKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadE2EESigningKeys operation middleware
+func (sh *strictHandler) UploadE2EESigningKeys(w http.ResponseWriter, r *http.Request, params UploadE2EESigningKeysParams) {
+	var request UploadE2EESigningKeysRequestObject
+
+	request.Params = params
+
+	var body UploadE2EESigningKeysJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UploadE2EESigningKeys(ctx, request.(UploadE2EESigningKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadE2EESigningKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadE2EESigningKeysResponseObject); ok {
+		if err := validResponse.VisitUploadE2EESigningKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueryE2EEKeys operation middleware
+func (sh *strictHandler) QueryE2EEKeys(w http.ResponseWriter, r *http.Request, params QueryE2EEKeysParams) {
+	var request QueryE2EEKeysRequestObject
+
+	request.Params = params
+
+	var body QueryE2EEKeysJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.QueryE2EEKeys(ctx, request.(QueryE2EEKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueryE2EEKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueryE2EEKeysResponseObject); ok {
+		if err := validResponse.VisitQueryE2EEKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadE2EESignatures operation middleware
+func (sh *strictHandler) UploadE2EESignatures(w http.ResponseWriter, r *http.Request, params UploadE2EESignaturesParams) {
+	var request UploadE2EESignaturesRequestObject
+
+	request.Params = params
+
+	var body UploadE2EESignaturesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UploadE2EESignatures(ctx, request.(UploadE2EESignaturesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadE2EESignatures")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadE2EESignaturesResponseObject); ok {
+		if err := validResponse.VisitUploadE2EESignaturesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadE2EEKeys operation middleware
+func (sh *strictHandler) UploadE2EEKeys(w http.ResponseWriter, r *http.Request, params UploadE2EEKeysParams) {
+	var request UploadE2EEKeysRequestObject
+
+	request.Params = params
+
+	var body UploadE2EEKeysJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UploadE2EEKeys(ctx, request.(UploadE2EEKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadE2EEKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadE2EEKeysResponseObject); ok {
+		if err := validResponse.VisitUploadE2EEKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetE2EEBackupKeys operation middleware
+func (sh *strictHandler) GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params GetE2EEBackupKeysParams) {
+	var request GetE2EEBackupKeysRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetE2EEBackupKeys(ctx, request.(GetE2EEBackupKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetE2EEBackupKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetE2EEBackupKeysResponseObject); ok {
+		if err := validResponse.VisitGetE2EEBackupKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutE2EEBackupKeys operation middleware
+func (sh *strictHandler) PutE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params PutE2EEBackupKeysParams) {
+	var request PutE2EEBackupKeysRequestObject
+
+	request.Params = params
+
+	var body PutE2EEBackupKeysJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutE2EEBackupKeys(ctx, request.(PutE2EEBackupKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutE2EEBackupKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutE2EEBackupKeysResponseObject); ok {
+		if err := validResponse.VisitPutE2EEBackupKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCurrentE2EEBackup operation middleware
+func (sh *strictHandler) GetCurrentE2EEBackup(w http.ResponseWriter, r *http.Request, params GetCurrentE2EEBackupParams) {
+	var request GetCurrentE2EEBackupRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCurrentE2EEBackup(ctx, request.(GetCurrentE2EEBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCurrentE2EEBackup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCurrentE2EEBackupResponseObject); ok {
+		if err := validResponse.VisitGetCurrentE2EEBackupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateE2EEBackup operation middleware
+func (sh *strictHandler) CreateE2EEBackup(w http.ResponseWriter, r *http.Request, params CreateE2EEBackupParams) {
+	var request CreateE2EEBackupRequestObject
+
+	request.Params = params
+
+	var body CreateE2EEBackupJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateE2EEBackup(ctx, request.(CreateE2EEBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateE2EEBackup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateE2EEBackupResponseObject); ok {
+		if err := validResponse.VisitCreateE2EEBackupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetE2EEBackup operation middleware
+func (sh *strictHandler) GetE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, params GetE2EEBackupParams) {
+	var request GetE2EEBackupRequestObject
+
+	request.Version = version
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetE2EEBackup(ctx, request.(GetE2EEBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetE2EEBackup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetE2EEBackupResponseObject); ok {
+		if err := validResponse.VisitGetE2EEBackupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateE2EEBackup operation middleware
+func (sh *strictHandler) UpdateE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, params UpdateE2EEBackupParams) {
+	var request UpdateE2EEBackupRequestObject
+
+	request.Version = version
+	request.Params = params
+
+	var body UpdateE2EEBackupJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateE2EEBackup(ctx, request.(UpdateE2EEBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateE2EEBackup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateE2EEBackupResponseObject); ok {
+		if err := validResponse.VisitUpdateE2EEBackupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteE2EEBackup operation middleware
+func (sh *strictHandler) DeleteE2EEBackup(w http.ResponseWriter, r *http.Request, version E2EEBackupVersionPath, params DeleteE2EEBackupParams) {
+	var request DeleteE2EEBackupRequestObject
+
+	request.Version = version
+	request.Params = params
+
+	var body DeleteE2EEBackupJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteE2EEBackup(ctx, request.(DeleteE2EEBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteE2EEBackup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteE2EEBackupResponseObject); ok {
+		if err := validResponse.VisitDeleteE2EEBackupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncE2EE operation middleware
+func (sh *strictHandler) SyncE2EE(w http.ResponseWriter, r *http.Request, params SyncE2EEParams) {
+	var request SyncE2EERequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SyncE2EE(ctx, request.(SyncE2EERequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncE2EE")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncE2EEResponseObject); ok {
+		if err := validResponse.VisitSyncE2EEResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendE2EEToDevice operation middleware
+func (sh *strictHandler) SendE2EEToDevice(w http.ResponseWriter, r *http.Request, eventType string, txnId string, params SendE2EEToDeviceParams) {
+	var request SendE2EEToDeviceRequestObject
+
+	request.EventType = eventType
+	request.TxnId = txnId
+	request.Params = params
+
+	var body SendE2EEToDeviceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendE2EEToDevice(ctx, request.(SendE2EEToDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendE2EEToDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendE2EEToDeviceResponseObject); ok {
+		if err := validResponse.VisitSendE2EEToDeviceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -916,3 +916,21 @@ func sortedIDs(set map[int64]bool) []int64 {
 	slices.Sort(ids)
 	return ids
 }
+
+const eventE2EESync = "e2ee_sync"
+
+func (f *Fanout) E2EESessions(ctx context.Context, recipients map[uuid.UUID]int64) {
+	raw, err := f.encode(eventE2EESync, 0, struct{}{}, "")
+	if err != nil {
+		f.log.ErrorContext(ctx, "encode event", "error", err, "type", eventE2EESync)
+		return
+	}
+	for session, uid := range recipients {
+		sid := session
+		f.publish(ctx, map[int64]frame{uid: {Kind: kindEvent, Session: &sid, Event: raw}})
+	}
+}
+
+func (f *Fanout) E2EEUsers(ctx context.Context, userIDs []int64) {
+	publishToUsers(ctx, f.bus, f.log, userIDs, eventE2EESync, struct{}{})
+}

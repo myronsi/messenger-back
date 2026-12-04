@@ -165,6 +165,7 @@ The sender also receives the broadcast `message` event with the stored message (
 | `client_settings_updated` | Your synced appearance or recent emoji changed (`ClientSettings`); only your own sessions get it |
 | `wallpaper_updated` | One of your chat backgrounds changed or was removed (`WallpaperUpdatedEvent`); only your own sessions get it |
 | `playlists_updated` | One of your playlists was created, changed or deleted (`PlaylistsUpdatedEvent`); only your own sessions get it |
+| `e2ee_sync` | Something new for end-to-end encryption (no data): call `GET /e2ee/sync`. Sent to one session (to-device messages, a claimed key) or to all sessions of a user (device-list change); see `docs/e2ee-keys.md` |
 
 | `user_updated` | A user you share a chat with changed their profile (`profile_version`) |
 | `attachment_updated` | An optimized copy of an attachment you can see is ready (or failed): replace it in your messages |

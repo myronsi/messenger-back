@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/myronsi/messenger-back/internal/calls"
+	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/jobs"
 	"github.com/myronsi/messenger-back/internal/media"
 	"github.com/myronsi/messenger-back/internal/search"
@@ -34,6 +35,13 @@ func maintain(ctx context.Context, log *slog.Logger, store *postgres.Store, ever
 			log.ErrorContext(ctx, "purging expired recovery capabilities failed", "err", err)
 		} else if n > 0 {
 			log.InfoContext(ctx, "purged expired recovery capabilities", "count", n)
+		}
+		inbox, txns, changes := e2ee.RetentionCutoffs(time.Now())
+		if purged, err := store.E2EE().Purge(ctx, inbox, txns, changes); err != nil {
+			log.ErrorContext(ctx, "purging e2ee data failed", "err", err)
+		} else if len(purged.Devices) > 0 || purged.ToDevice+purged.Transactions+purged.DeviceChanges > 0 {
+			log.InfoContext(ctx, "purged e2ee data", "devices", len(purged.Devices), "to_device", purged.ToDevice,
+				"transactions", purged.Transactions, "device_list_changes", purged.DeviceChanges)
 		}
 		sessions, rotated, err := store.Sessions().PurgeEnded(ctx, sessionRetention)
 		if err != nil {
