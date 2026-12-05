@@ -4,7 +4,7 @@ ALTER TABLE upload_sessions
     DROP COLUMN part,
     DROP COLUMN encrypted;
 
-UPDATE attachments SET filename = 'file' WHERE filename = '';
+UPDATE attachments SET filename = 'file' WHERE char_length(filename) = 0;
 
 ALTER TABLE attachments
     DROP CONSTRAINT attachments_filename_check,
