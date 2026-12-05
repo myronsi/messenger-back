@@ -948,6 +948,7 @@ type UserRecoveryKey struct {
 	UserID    int64
 	KeyHash   string
 	CreatedAt time.Time
+	Kind      string
 }
 
 type UserReport struct {

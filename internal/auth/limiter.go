@@ -46,6 +46,7 @@ var (
 	RuleRegisterIP        = Rule{"register_ip", 20, time.Hour}
 	RulePasswordU         = Rule{"password_user", 10, 15 * time.Minute}
 	RuleRecoveryVerifierU = Rule{"recovery_verifier_user", 10, 15 * time.Minute}
+	RuleSessionLimitIP    = Rule{"session_limit_ip", 20, 15 * time.Minute}
 	RuleTicketUser        = Rule{"ticket_user", 20, time.Minute}
 )
 

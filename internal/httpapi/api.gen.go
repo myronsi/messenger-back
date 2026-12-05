@@ -783,6 +783,7 @@ const (
 	ErrorCodeQuizAnswered             ErrorCode = "quiz_answered"
 	ErrorCodeRateLimited              ErrorCode = "rate_limited"
 	ErrorCodeReauthRequired           ErrorCode = "reauth_required"
+	ErrorCodeSessionLimitReached      ErrorCode = "session_limit_reached"
 	ErrorCodeSessionTooNew            ErrorCode = "session_too_new"
 	ErrorCodeStaleEpoch               ErrorCode = "stale_epoch"
 	ErrorCodeTokenExpired             ErrorCode = "token_expired"
@@ -847,6 +848,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeRateLimited:
 		return true
 	case ErrorCodeReauthRequired:
+		return true
+	case ErrorCodeSessionLimitReached:
 		return true
 	case ErrorCodeSessionTooNew:
 		return true
@@ -4889,6 +4892,52 @@ type Session struct {
 	Location *Location `json:"location"`
 }
 
+// SessionLimitProblem defines model for SessionLimitProblem.
+type SessionLimitProblem struct {
+	// ApiVersion Present when `code` is `client_outdated`.
+	ApiVersion *string `json:"api_version,omitempty"`
+
+	// Code Stable machine-readable error code. New codes can appear in MINOR versions; unknown
+	// codes must be treated like `internal_error`.
+	Code   ErrorCode `json:"code"`
+	Detail *string   `json:"detail,omitempty"`
+
+	// Errors Field errors for `validation_failed`.
+	Errors *[]struct {
+		// Field JSON pointer into the request body, or the parameter name.
+		Field   string `json:"field"`
+		Message string `json:"message"`
+	} `json:"errors,omitempty"`
+
+	// ExpiresIn Seconds until `pending_login` expires
+	ExpiresIn int     `json:"expires_in"`
+	Instance  *string `json:"instance,omitempty"`
+
+	// MinClientApiVersion Present when `code` is `client_outdated`.
+	MinClientApiVersion *string `json:"min_client_api_version,omitempty"`
+
+	// PendingLogin Single use; bound to this sign-in attempt and its device key. Only good for the resolve call.
+	PendingLogin string `json:"pending_login"`
+
+	// Restriction Present when `code` is `account_restricted` (`403`); names what the account status blocks.
+	Restriction *AccountRestriction `json:"restriction,omitempty"`
+
+	// Sessions The user's active sessions, most recently used first. `is_current` is always false.
+	Sessions []Session `json:"sessions"`
+	Status   int       `json:"status"`
+	Title    string    `json:"title"`
+
+	// Type URI reference identifying the problem type (`about:blank` when `code` says it all).
+	Type                 string                 `json:"type"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
+// SessionLimitResolveRequest defines model for SessionLimitResolveRequest.
+type SessionLimitResolveRequest struct {
+	PendingLogin    string             `json:"pending_login"`
+	RevokeSessionId openapi_types.UUID `json:"revoke_session_id"`
+}
+
 // SetAvatarRequest defines model for SetAvatarRequest.
 type SetAvatarRequest struct {
 	// AttachmentId ID of an uploaded attachment (a UUID, unlike the decimal IDs of messages, users and chats).
@@ -5817,6 +5866,9 @@ type NotFound = Problem
 // PayloadTooLarge RFC 9457 problem details. `426 Upgrade Required` (`client_outdated`) uses the same format.
 type PayloadTooLarge = Problem
 
+// SessionLimitReached defines model for SessionLimitReached.
+type SessionLimitReached = SessionLimitProblem
+
 // TooManyRequests RFC 9457 problem details. `426 Upgrade Required` (`client_outdated`) uses the same format.
 type TooManyRequests = Problem
 
@@ -5975,6 +6027,11 @@ type VerifyPasskeyLoginParams struct {
 	// (`device_proof_stale`); the session survives, and the client may retry with its clock corrected by the
 	// `Date` response header.
 	DeviceProof *DeviceProof `json:"Device-Proof,omitempty"`
+}
+
+// VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody defines parameters for VerifyPasskeyLogin.
+type VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody struct {
+	union json.RawMessage
 }
 
 // PasskeyRegistrationOptionsParams defines parameters for PasskeyRegistrationOptions.
@@ -6199,6 +6256,25 @@ type RefreshTokenParams struct {
 
 // RegisterParams defines parameters for Register.
 type RegisterParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+
+	// DeviceProof Proof that the request comes from the device the session is bound to: a compact JWS (`typ` `dpop+jwt`,
+	// `alg` `ES256`, the public P-256 key as `jwk` in the protected header) over `htm` (HTTP method), `htu`
+	// (absolute request URL without query and fragment), `iat` (Unix seconds) and `jti` (unique per proof).
+	// A session created with a proof is bound to its key; an unbound session is bound at its first refresh
+	// with a proof. Refreshing a bound session without a proof of its key ends the session (`401`). Bad
+	// proofs are answered `400` (`invalid_request`), an `iat` more than 5 minutes off with `401`
+	// (`device_proof_stale`); the session survives, and the client may retry with its clock corrected by the
+	// `Date` response header.
+	DeviceProof *DeviceProof `json:"Device-Proof,omitempty"`
+}
+
+// ResolveSessionLimitParams defines parameters for ResolveSessionLimit.
+type ResolveSessionLimitParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -8506,6 +8582,9 @@ type CompleteDeviceRecoveryJSONRequestBody = DeviceRecoveryComplete
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
 
+// ResolveSessionLimitJSONRequestBody defines body for ResolveSessionLimit for application/json ContentType.
+type ResolveSessionLimitJSONRequestBody = SessionLimitResolveRequest
+
 // JoinCallJSONRequestBody defines body for JoinCall for application/json ContentType.
 type JoinCallJSONRequestBody = JoinCallRequest
 
@@ -8962,6 +9041,242 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 	return json.Marshal(object)
 }
 
+// Getter for additional properties for SessionLimitProblem. Returns the specified
+// element and whether it was found
+func (a SessionLimitProblem) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for SessionLimitProblem
+func (a *SessionLimitProblem) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for SessionLimitProblem to handle AdditionalProperties
+func (a *SessionLimitProblem) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["api_version"]; found {
+		err = json.Unmarshal(raw, &a.ApiVersion)
+		if err != nil {
+			return fmt.Errorf("error reading 'api_version': %w", err)
+		}
+		delete(object, "api_version")
+	}
+
+	if raw, found := object["code"]; found {
+		err = json.Unmarshal(raw, &a.Code)
+		if err != nil {
+			return fmt.Errorf("error reading 'code': %w", err)
+		}
+		delete(object, "code")
+	}
+
+	if raw, found := object["detail"]; found {
+		err = json.Unmarshal(raw, &a.Detail)
+		if err != nil {
+			return fmt.Errorf("error reading 'detail': %w", err)
+		}
+		delete(object, "detail")
+	}
+
+	if raw, found := object["errors"]; found {
+		err = json.Unmarshal(raw, &a.Errors)
+		if err != nil {
+			return fmt.Errorf("error reading 'errors': %w", err)
+		}
+		delete(object, "errors")
+	}
+
+	if raw, found := object["expires_in"]; found {
+		err = json.Unmarshal(raw, &a.ExpiresIn)
+		if err != nil {
+			return fmt.Errorf("error reading 'expires_in': %w", err)
+		}
+		delete(object, "expires_in")
+	}
+
+	if raw, found := object["instance"]; found {
+		err = json.Unmarshal(raw, &a.Instance)
+		if err != nil {
+			return fmt.Errorf("error reading 'instance': %w", err)
+		}
+		delete(object, "instance")
+	}
+
+	if raw, found := object["min_client_api_version"]; found {
+		err = json.Unmarshal(raw, &a.MinClientApiVersion)
+		if err != nil {
+			return fmt.Errorf("error reading 'min_client_api_version': %w", err)
+		}
+		delete(object, "min_client_api_version")
+	}
+
+	if raw, found := object["pending_login"]; found {
+		err = json.Unmarshal(raw, &a.PendingLogin)
+		if err != nil {
+			return fmt.Errorf("error reading 'pending_login': %w", err)
+		}
+		delete(object, "pending_login")
+	}
+
+	if raw, found := object["restriction"]; found {
+		err = json.Unmarshal(raw, &a.Restriction)
+		if err != nil {
+			return fmt.Errorf("error reading 'restriction': %w", err)
+		}
+		delete(object, "restriction")
+	}
+
+	if raw, found := object["sessions"]; found {
+		err = json.Unmarshal(raw, &a.Sessions)
+		if err != nil {
+			return fmt.Errorf("error reading 'sessions': %w", err)
+		}
+		delete(object, "sessions")
+	}
+
+	if raw, found := object["status"]; found {
+		err = json.Unmarshal(raw, &a.Status)
+		if err != nil {
+			return fmt.Errorf("error reading 'status': %w", err)
+		}
+		delete(object, "status")
+	}
+
+	if raw, found := object["title"]; found {
+		err = json.Unmarshal(raw, &a.Title)
+		if err != nil {
+			return fmt.Errorf("error reading 'title': %w", err)
+		}
+		delete(object, "title")
+	}
+
+	if raw, found := object["type"]; found {
+		err = json.Unmarshal(raw, &a.Type)
+		if err != nil {
+			return fmt.Errorf("error reading 'type': %w", err)
+		}
+		delete(object, "type")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for SessionLimitProblem to handle AdditionalProperties
+func (a SessionLimitProblem) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.ApiVersion != nil {
+		object["api_version"], err = json.Marshal(a.ApiVersion)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'api_version': %w", err)
+		}
+	}
+
+	object["code"], err = json.Marshal(a.Code)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'code': %w", err)
+	}
+
+	if a.Detail != nil {
+		object["detail"], err = json.Marshal(a.Detail)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'detail': %w", err)
+		}
+	}
+
+	if a.Errors != nil {
+		object["errors"], err = json.Marshal(a.Errors)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'errors': %w", err)
+		}
+	}
+
+	object["expires_in"], err = json.Marshal(a.ExpiresIn)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'expires_in': %w", err)
+	}
+
+	if a.Instance != nil {
+		object["instance"], err = json.Marshal(a.Instance)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'instance': %w", err)
+		}
+	}
+
+	if a.MinClientApiVersion != nil {
+		object["min_client_api_version"], err = json.Marshal(a.MinClientApiVersion)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'min_client_api_version': %w", err)
+		}
+	}
+
+	object["pending_login"], err = json.Marshal(a.PendingLogin)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'pending_login': %w", err)
+	}
+
+	if a.Restriction != nil {
+		object["restriction"], err = json.Marshal(a.Restriction)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'restriction': %w", err)
+		}
+	}
+
+	if a.Sessions != nil {
+		object["sessions"], err = json.Marshal(a.Sessions)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'sessions': %w", err)
+		}
+	}
+
+	object["status"], err = json.Marshal(a.Status)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'status': %w", err)
+	}
+
+	object["title"], err = json.Marshal(a.Title)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'title': %w", err)
+	}
+
+	object["type"], err = json.Marshal(a.Type)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'type': %w", err)
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
 // AsTokenResponse returns the union data inside the LoginResponse as a TokenResponse
 func (t LoginResponse) AsTokenResponse() (TokenResponse, error) {
 	var body TokenResponse
@@ -9086,6 +9401,68 @@ func (t *QrLoginPollResult) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsSessionLimitProblem returns the union data inside the VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody as a SessionLimitProblem
+func (t VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) AsSessionLimitProblem() (SessionLimitProblem, error) {
+	var body SessionLimitProblem
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSessionLimitProblem overwrites any union data inside the VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody as the provided SessionLimitProblem
+func (t *VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) FromSessionLimitProblem(v SessionLimitProblem) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSessionLimitProblem performs a merge with any union data inside the VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody, using the provided SessionLimitProblem
+func (t *VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) MergeSessionLimitProblem(v SessionLimitProblem) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsProblem returns the union data inside the VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody as a Problem
+func (t VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) AsProblem() (Problem, error) {
+	var body Problem
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromProblem overwrites any union data inside the VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody as the provided Problem
+func (t *VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) FromProblem(v Problem) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeProblem performs a merge with any union data inside the VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody, using the provided Problem
+func (t *VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) MergeProblem(v Problem) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// UploadAttachment Upload a file, image, audio or voice message
@@ -9181,6 +9558,9 @@ type ServerInterface interface {
 	// Register Create an account
 	// (POST /auth/register)
 	Register(w http.ResponseWriter, r *http.Request, params RegisterParams)
+	// ResolveSessionLimit Sign one session out and finish a sign-in that hit the session limit
+	// (POST /auth/session-limit/resolve)
+	ResolveSessionLimit(w http.ResponseWriter, r *http.Request, params ResolveSessionLimitParams)
 	// ListMyCalls Calls that are not over and involve the current user
 	// (GET /calls)
 	ListMyCalls(w http.ResponseWriter, r *http.Request, params ListMyCallsParams)
@@ -12084,6 +12464,85 @@ func (siw *ServerInterfaceWrapper) Register(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Register(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResolveSessionLimit operation middleware
+func (siw *ServerInterfaceWrapper) ResolveSessionLimit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ResolveSessionLimitParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	// ------------- Optional header parameter "Device-Proof" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Device-Proof")]; found {
+		var DeviceProof DeviceProof
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Device-Proof", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Device-Proof", valueList[0], &DeviceProof, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Device-Proof", Err: err})
+			return
+		}
+
+		params.DeviceProof = &DeviceProof
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResolveSessionLimit(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -28552,6 +29011,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/register", wrapper.Register)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/login", wrapper.Login)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/login/2fa", wrapper.LoginTwoFactor)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/session-limit/resolve", wrapper.ResolveSessionLimit)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/refresh", wrapper.RefreshToken)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/logout", wrapper.Logout)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/recover/key", wrapper.RecoverWithKey)
@@ -28840,6 +29300,8 @@ type ForbiddenApplicationProblemPlusJSONResponse Problem
 type NotFoundApplicationProblemPlusJSONResponse Problem
 
 type PayloadTooLargeApplicationProblemPlusJSONResponse Problem
+
+type SessionLimitReachedApplicationProblemPlusJSONResponse SessionLimitProblem
 
 type TooManyRequestsResponseHeaders struct {
 	RetryAfter *int
@@ -29430,6 +29892,22 @@ func (response Login401ApplicationProblemPlusJSONResponse) VisitLoginResponse(w 
 	return err
 }
 
+type Login409ApplicationProblemPlusJSONResponse struct {
+	SessionLimitReachedApplicationProblemPlusJSONResponse
+}
+
+func (response Login409ApplicationProblemPlusJSONResponse) VisitLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type Login426ApplicationProblemPlusJSONResponse struct {
 	ClientOutdatedApplicationProblemPlusJSONResponse
 }
@@ -29526,6 +30004,22 @@ func (response LoginTwoFactor401ApplicationProblemPlusJSONResponse) VisitLoginTw
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LoginTwoFactor409ApplicationProblemPlusJSONResponse struct {
+	SessionLimitReachedApplicationProblemPlusJSONResponse
+}
+
+func (response LoginTwoFactor409ApplicationProblemPlusJSONResponse) VisitLoginTwoFactorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -30013,12 +30507,12 @@ func (response VerifyPasskeyLogin404ApplicationProblemPlusJSONResponse) VisitVer
 	return err
 }
 
-type VerifyPasskeyLogin409ApplicationProblemPlusJSONResponse Problem
+type VerifyPasskeyLogin409ApplicationProblemPlusJSONResponse = VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody
 
 func (response VerifyPasskeyLogin409ApplicationProblemPlusJSONResponse) VisitVerifyPasskeyLoginResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+	if err := json.NewEncoder(&buf).Encode(response.union); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -31431,6 +31925,22 @@ func (response PollQrLogin400ApplicationProblemPlusJSONResponse) VisitPollQrLogi
 	return err
 }
 
+type PollQrLogin409ApplicationProblemPlusJSONResponse struct {
+	SessionLimitReachedApplicationProblemPlusJSONResponse
+}
+
+func (response PollQrLogin409ApplicationProblemPlusJSONResponse) VisitPollQrLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PollQrLogin426ApplicationProblemPlusJSONResponse struct {
 	ClientOutdatedApplicationProblemPlusJSONResponse
 }
@@ -32719,6 +33229,122 @@ type Register429ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response Register429ApplicationProblemPlusJSONResponse) VisitRegisterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveSessionLimitRequestObject struct {
+	Params ResolveSessionLimitParams
+	Body   *ResolveSessionLimitJSONRequestBody
+}
+
+type ResolveSessionLimitResponseObject interface {
+	VisitResolveSessionLimitResponse(w http.ResponseWriter) error
+}
+
+type ResolveSessionLimit200ResponseHeaders struct {
+	SetCookie *string
+}
+
+type ResolveSessionLimit200JSONResponse struct {
+	Body    TokenResponse
+	Headers ResolveSessionLimit200ResponseHeaders
+}
+
+func (response ResolveSessionLimit200JSONResponse) VisitResolveSessionLimitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.SetCookie != nil {
+		w.Header().Set("Set-Cookie", fmt.Sprint(*response.Headers.SetCookie))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveSessionLimit400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveSessionLimit400ApplicationProblemPlusJSONResponse) VisitResolveSessionLimitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveSessionLimit401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveSessionLimit401ApplicationProblemPlusJSONResponse) VisitResolveSessionLimitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveSessionLimit409ApplicationProblemPlusJSONResponse struct {
+	SessionLimitReachedApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveSessionLimit409ApplicationProblemPlusJSONResponse) VisitResolveSessionLimitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveSessionLimit426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveSessionLimit426ApplicationProblemPlusJSONResponse) VisitResolveSessionLimitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveSessionLimit429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ResolveSessionLimit429ApplicationProblemPlusJSONResponse) VisitResolveSessionLimitResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -56435,6 +57061,9 @@ type StrictServerInterface interface {
 	// Register Create an account
 	// (POST /auth/register)
 	Register(ctx context.Context, request RegisterRequestObject) (RegisterResponseObject, error)
+	// ResolveSessionLimit Sign one session out and finish a sign-in that hit the session limit
+	// (POST /auth/session-limit/resolve)
+	ResolveSessionLimit(ctx context.Context, request ResolveSessionLimitRequestObject) (ResolveSessionLimitResponseObject, error)
 	// ListMyCalls Calls that are not over and involve the current user
 	// (GET /calls)
 	ListMyCalls(ctx context.Context, request ListMyCallsRequestObject) (ListMyCallsResponseObject, error)
@@ -58136,6 +58765,39 @@ func (sh *strictHandler) Register(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RegisterResponseObject); ok {
 		if err := validResponse.VisitRegisterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResolveSessionLimit operation middleware
+func (sh *strictHandler) ResolveSessionLimit(w http.ResponseWriter, r *http.Request, params ResolveSessionLimitParams) {
+	var request ResolveSessionLimitRequestObject
+
+	request.Params = params
+
+	var body ResolveSessionLimitJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResolveSessionLimit(ctx, request.(ResolveSessionLimitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResolveSessionLimit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResolveSessionLimitResponseObject); ok {
+		if err := validResponse.VisitResolveSessionLimitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

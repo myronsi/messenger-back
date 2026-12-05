@@ -44,6 +44,9 @@ func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) 
 		if n.PasswordFingerprint != "" && hex.EncodeToString(sum[:]) != n.PasswordFingerprint {
 			return ErrConflict
 		}
+		if err = admitSession(ctx, q, n.UserID, n); err != nil {
+			return err
+		}
 		if n.RecoveryCodeHash != "" {
 			used, err := q.UseRecoveryCode(ctx, sqlcdb.UseRecoveryCodeParams{UserID: n.UserID, CodeHash: n.RecoveryCodeHash})
 			if err != nil {
@@ -67,6 +70,25 @@ func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) 
 		return err
 	})
 	return out, err
+}
+
+func admitSession(ctx context.Context, q *sqlcdb.Queries, uid int64, n NewSession) error {
+	if n.Replace != nil {
+		if _, err := q.RevokeActiveSession(ctx, sqlcdb.RevokeActiveSessionParams{ID: *n.Replace, UserID: uid}); err != nil {
+			return err
+		}
+	}
+	if n.MaxActive <= 0 {
+		return nil
+	}
+	active, err := q.CountActiveSessions(ctx, uid)
+	if err != nil {
+		return err
+	}
+	if active >= int64(n.MaxActive) {
+		return ErrSessionLimit
+	}
+	return nil
 }
 
 func (r sessionRepo) Rotate(ctx context.Context, req RotateRequest) (RotateResult, error) {

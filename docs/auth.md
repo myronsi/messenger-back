@@ -162,8 +162,22 @@ For 24 hours after recovery, creating/replacing recovery keys and setting up, co
 
 Existing users without a key receive recovery_setup_required=true from GET /me and must enroll using their current password and 2FA. The frontend prompts enrollment and also offers it in Security & devices. Legacy Shamir shares were never converted into keys; migration 000018 dropped them. The unused `recovery_tokens` table stays until a later release, so earlier releases keep working after a rollback. The old `/auth/recover` and `/auth/reset-password` endpoints are not part of the contract or routing. The Go production cutover is complete. Existing accounts that have not enrolled still need to create a recovery key using their current credentials; keep this enrollment path available. See [completed migration](migration-v1.md) and [Python retirement](python-retirement.md).
 
+### Recovery keys made on the device
+
+Every call that issues a key (`register`, `POST /me/recovery-key`, `POST /auth/recover/key`, device and email recovery) also takes `recovery_verifier` (`new_recovery_verifier` on `/auth/recover/key`). The client then makes the key itself and sends only its verifier (see `docs/e2ee-keys.md`); the server stores `HMAC(RECOVERY_PEPPER, "account-recovery-verifier:v1:" + verifier)` with `kind: device` and the response has no `recovery_key`. Without a verifier the server makes the key as before (`kind: server`). `POST /auth/recover/key` accepts `recovery_verifier` in place of `recovery_key` as the proof; sending both fails like a wrong key. `GET /me/recovery-key` reports `kind` (`null` without a key). Migration 000074 adds the column; existing keys are `server`.
+
 Migration 000012 is additive. Apply it before deploying the updated API. Keep recovery keys out of logs, browser storage, screenshots and analytics. A failed response after a committed reset may require signing in with the new password; the rotated key cannot be retrieved from the server.
+
+## Session limit
+
+`AUTH_MAX_SESSIONS` caps the active sessions of one user (`0`, the default, means no cap; at most 1000). A login, two-factor login, passkey login or QR sign-in that passes every factor while the user already has that many answers `409 session_limit_reached` instead of creating a session:
+
+```json
+{"code": "session_limit_reached", "pending_login": "...", "expires_in": 300, "sessions": [{"id": "...", "device": "...", "last_used_at": "..."}]}
+```
+
+The client shows `sessions` and sends `POST /auth/session-limit/resolve` with `{"pending_login": "...", "revoke_session_id": "<one of them>"}` from the same client and device key. That signs the chosen session out and finishes the sign-in with the same tokens, cookie and security events. `pending_login` is single use and lives 5 minutes from the first refusal; a wrong device key uses it up. An unknown, used or expired one answers `401`. If the chosen session was not one of the user's active sessions and the limit is still reached, the answer is `409` again with a new `pending_login` and the same deadline. QR clients stop polling on `409`. The count and the replacement run under the user's row lock, so parallel sign-ins cannot pass the cap. Registration and recovery are never capped: they revoke every other session anyway. Resolve is rate limited per IP (`session_limit_ip`, 20 per 15 minutes). Events: `session_limit_reached`, and `session_revoked` with `reason: session_limit`.
 
 ## Configuration
 
-`JWT_SECRET`, `ENCRYPTION_KEY`, `RECOVERY_PEPPER` (required), `COOKIE_SECURE`, `REFRESH_COOKIE_PATH`, `SESSION_CACHE_TTL`, `REFRESH_REUSE_GRACE`, `PASSWORD_HASH_CONCURRENCY`, `TRUSTED_PROXIES`, `REQUIRE_TERMS_ACCEPTANCE`, `AUTH_REQUIRE_DEVICE_KEY`; see `.env.example`.
+`JWT_SECRET`, `ENCRYPTION_KEY`, `RECOVERY_PEPPER` (required), `COOKIE_SECURE`, `REFRESH_COOKIE_PATH`, `SESSION_CACHE_TTL`, `REFRESH_REUSE_GRACE`, `PASSWORD_HASH_CONCURRENCY`, `TRUSTED_PROXIES`, `REQUIRE_TERMS_ACCEPTANCE`, `AUTH_REQUIRE_DEVICE_KEY`, `AUTH_MAX_SESSIONS`; see `.env.example`.

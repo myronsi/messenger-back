@@ -111,14 +111,17 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 // with code two_factor_required, which clients must tell apart from a lost session by its code.
 func (a *AuthServer) fail(w http.ResponseWriter, r *http.Request, err error, withSession bool) {
 	var (
-		limited *auth.RateLimitError
-		invalid *auth.ValidationError
+		limited  *auth.RateLimitError
+		invalid  *auth.ValidationError
+		sessions *auth.SessionLimitError
 	)
 	credStatus := http.StatusUnauthorized
 	if withSession {
 		credStatus = http.StatusForbidden
 	}
 	switch {
+	case errors.As(err, &sessions):
+		writeSessionLimit(w, sessions)
 	case errors.Is(err, auth.ErrPasskeysUnavailable), errors.Is(err, auth.ErrRecoveryEmailUnavailable):
 		WriteProblem(w, http.StatusServiceUnavailable, ErrorCodeInternalError)
 	case errors.Is(err, auth.ErrTwoFactorRequired):

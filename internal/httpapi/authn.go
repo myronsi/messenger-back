@@ -56,6 +56,7 @@ var routeAccess = map[string]access{
 	"POST /auth/login/2fa":                              accessPublic,
 	"POST /auth/refresh":                                accessPublic,
 	"POST /auth/recover/key":                            accessPublic,
+	"POST /auth/session-limit/resolve":                  accessPublic,
 	"POST /auth/logout":                                 accessOptional,
 	"GET /notifications/avatar/{token}":                 accessPublic,
 	"POST /notifications/read/{token}":                  accessPublic,

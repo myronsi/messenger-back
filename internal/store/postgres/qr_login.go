@@ -209,6 +209,9 @@ func (r qrLoginRepo) Complete(ctx context.Context, hash, pollHash string, n NewS
 		if passwordFingerprint(user.PasswordHash) != *row.PasswordFingerprint {
 			return ErrNotFound
 		}
+		if err = admitSession(ctx, q, uid, n); err != nil {
+			return err
+		}
 		days := DefaultSessionDays
 		if st, err := q.GetSecuritySettings(ctx, uid); err == nil {
 			days = int(st.SessionDurationDays)

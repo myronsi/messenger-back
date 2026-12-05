@@ -52,6 +52,14 @@ UPDATE user_sessions SET revoked_at = now()
 WHERE id = @id AND user_id = @user_id AND revoked_at IS NULL
 RETURNING id;
 
+-- name: CountActiveSessions :one
+SELECT count(*) FROM user_sessions
+WHERE user_id = @user_id AND revoked_at IS NULL AND expires_at > now();
+
+-- name: RevokeActiveSession :execrows
+UPDATE user_sessions SET revoked_at = now()
+WHERE id = @id AND user_id = @user_id AND revoked_at IS NULL AND expires_at > now();
+
 -- name: RevokeSessionByID :many
 UPDATE user_sessions SET revoked_at = now() WHERE id = @id AND revoked_at IS NULL RETURNING id;
 

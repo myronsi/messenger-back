@@ -31,8 +31,13 @@ A device exists from its first `keys/upload` with `device_keys` until its sessio
 | getE2EEBackup / updateE2EEBackup | `/e2ee/room-keys/version/{version}` | changing `auth_data` |
 | deleteE2EEBackup | `POST /e2ee/room-keys/version/{version}/delete` | always |
 | get/putE2EEBackupKeys | `/e2ee/room-keys/keys?version=` (GET is paged: `from`, `limit`, `next_batch`) | |
+| reauthenticateE2EE | `POST /e2ee/reauth` | is the re-auth |
 
-Re-auth is an `auth` object in the body: `{"password": "...", "code": "..."}`. The code is the two-factor code or a backup code and is needed only when two-factor is on. A missing `auth` answers `403 reauth_required`; a wrong password or code answers like the other password checks.
+Re-auth is an `auth` object in the body: `{"password": "...", "code": "..."}` or `{"recovery_verifier": "...", "code": "..."}`, never both. The code is the two-factor code or a backup code and is needed only when two-factor is on. A wrong password, verifier or code answers `403 invalid_credentials` or `403 invalid_two_factor_code`; during the 24-hour delay after an account recovery it answers `409 conflict`.
+
+A successful re-auth opens a **grant** for the calling session: for 5 minutes (`expires_in: 300`, not extended by use) every protected write of that session works without `auth`. `POST /e2ee/reauth` takes the same object and only opens the grant, so a setup flow asks for the password once and then sends several protected writes. A successful `POST /me/recovery-key` opens the same grant, so setup does not need a second two-factor code (a used TOTP code is refused). The grant lives in Redis (`<ns>:reauth:<session id>`), belongs to one session and ends with it: revoke, logout and recovery delete it. Without `auth` and without a grant the protected write answers `403 reauth_required`.
+
+`recovery_verifier` proves the recovery key without sending it. The client makes the key as 32 random bytes K and shows it as 52 base32 characters in groups of 4. It sends `verifier = HKDF-SHA-256(K, salt empty, info "messenger/recovery/login-verifier/v1", 32 bytes)` as unpadded base64url (43 characters) and derives the secret storage key with `info "messenger/recovery/secret-storage/v1"`, so the server never learns the storage key. Only keys made this way (`kind: device`, `docs/account-recovery.md`) can re-auth with a verifier; with a server-made key the client uses the password.
 
 Delete is a `POST` because it carries `auth` in the body.
 

@@ -45,6 +45,8 @@ type NewSession struct {
 	Location            *geoip.Location
 	ExpiresAt           time.Time
 	DeviceKeyThumbprint string
+	MaxActive           int
+	Replace             *uuid.UUID
 }
 
 // RotateOutcome is the result of presenting a refresh token.

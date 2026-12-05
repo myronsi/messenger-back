@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/myronsi/messenger-back/internal/geoip"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
 )
@@ -87,34 +89,59 @@ func (s *Service) PollQRLogin(ctx context.Context, c Client, id, pollToken strin
 	if r.Status != "approved" {
 		return QRLoginPoll{Status: r.Status}, nil
 	}
-	refresh, refreshHash, err := newRefreshToken()
-	if err != nil {
-		return QRLoginPoll{}, err
+	if r.ApprovedBy == nil {
+		return expired, nil
 	}
-	sess, err := s.store.QRLogins().Complete(ctx, r.IDHash, pollHash, postgres.NewSession{
-		RefreshTokenHash: refreshHash, UserAgent: c.agentPtr(), IP: c.ipPtr(), Location: s.geo.Lookup(c.IP),
-		DeviceKeyThumbprint: c.deviceKeyThumbprint(),
-	}, s.recoveryApprovalMaxAge, s.now())
+	u, err := s.store.Users().Get(ctx, *r.ApprovedBy)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return expired, nil
 	}
 	if err != nil {
 		return QRLoginPoll{}, err
 	}
-	u, err := s.store.Users().Get(ctx, sess.UserID)
+	st := sessionStart{UserID: u.ID, QR: &qrCompletion{IDHash: r.IDHash, PollHash: pollHash}, Events: []sessionEvent{{Type: "qr_login", Details: map[string]any{"login_method": "qr"}}}}
+	ts, err := s.completeQRLogin(ctx, c, u, st, nil)
+	if errors.Is(err, ErrInvalidChallenge) {
+		return expired, nil
+	}
 	if err != nil {
 		return QRLoginPoll{}, err
+	}
+	return QRLoginPoll{Status: "approved", Tokens: ts}, nil
+}
+
+func (s *Service) completeQRLogin(ctx context.Context, c Client, u postgres.User, st sessionStart, replace *uuid.UUID) (*TokenSet, error) {
+	refresh, refreshHash, err := newRefreshToken()
+	if err != nil {
+		return nil, err
+	}
+	sess, err := s.store.QRLogins().Complete(ctx, st.QR.IDHash, st.QR.PollHash, postgres.NewSession{
+		RefreshTokenHash: refreshHash, UserAgent: c.agentPtr(), IP: c.ipPtr(), Location: s.geo.Lookup(c.IP),
+		DeviceKeyThumbprint: c.deviceKeyThumbprint(), MaxActive: s.maxSessions, Replace: replace,
+	}, s.recoveryApprovalMaxAge, s.now())
+	switch {
+	case errors.Is(err, postgres.ErrSessionLimit):
+		return nil, s.sessionLimit(ctx, c, st)
+	case errors.Is(err, postgres.ErrNotFound):
+		return nil, ErrInvalidChallenge
+	case err != nil:
+		return nil, err
+	}
+	if sess.UserID != u.ID {
+		return nil, ErrInvalidChallenge
 	}
 	access, accessExp, err := s.accessToken(sess.ID, u.ID)
 	if err != nil {
-		return QRLoginPoll{}, err
+		return nil, err
 	}
-	s.event(ctx, u.ID, "qr_login", c, map[string]any{"login_method": "qr"})
-	return QRLoginPoll{Status: "approved", Tokens: &TokenSet{
+	for _, e := range st.Events {
+		s.event(ctx, u.ID, e.Type, c, e.Details)
+	}
+	return &TokenSet{
 		AccessToken: access, AccessExpiresAt: accessExp,
 		RefreshToken: refresh, RefreshExpiresAt: sess.ExpiresAt,
 		SessionID: sess.ID, User: u,
-	}}, nil
+	}, nil
 }
 
 func qrLoginInfo(id string, r postgres.QRLogin) QRLoginInfo {

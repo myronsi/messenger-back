@@ -106,6 +106,35 @@ func TestReplaceRecoveryKeySwitchesKinds(t *testing.T) {
 	}
 }
 
+func TestReplaceRecoveryKeyOpensTheGrant(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.client("10.0.0.94")
+	ts := e.register(t, "key_grant", "correct horse")
+	login, err := e.svc.Login(ctx, c, "key_grant", "correct horse")
+	if err != nil || login.Tokens == nil {
+		t.Fatalf("second session: %v", err)
+	}
+	if ok, _ := e.svc.ReauthGranted(ctx, ts.User.ID, ts.SessionID); ok {
+		t.Fatal("grant before any re-auth")
+	}
+	if _, err = e.svc.ReplaceRecoveryKey(ctx, c, principal(ts), "wrong password", "", newVerifier(t)); err == nil {
+		t.Fatal("wrong password replaced the key")
+	}
+	if ok, _ := e.svc.ReauthGranted(ctx, ts.User.ID, ts.SessionID); ok {
+		t.Fatal("a failed key change opened the grant")
+	}
+	if _, err = e.svc.ReplaceRecoveryKey(ctx, c, principal(ts), "correct horse", "", newVerifier(t)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.svc.ReauthGranted(ctx, ts.User.ID, ts.SessionID); err != nil || !ok {
+		t.Fatalf("grant after key change: %v, %v", ok, err)
+	}
+	if ok, _ := e.svc.ReauthGranted(ctx, ts.User.ID, login.Tokens.SessionID); ok {
+		t.Fatal("the grant reached another session")
+	}
+}
+
 func TestReauthGrantBelongsToOneSession(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

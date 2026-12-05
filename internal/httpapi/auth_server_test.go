@@ -68,18 +68,28 @@ func newAuthEnv(t *testing.T, grace time.Duration, mutate func(*AuthOptions)) *a
 
 func newAuthEnvWithGeoIP(t *testing.T, grace time.Duration, mutate func(*AuthOptions), geo *geoip.Locator) *authEnv {
 	t.Helper()
+	return newAuthEnvWithConfig(t, func(c *auth.Config) {
+		c.RefreshReuseGrace = grace
+		c.GeoIP = geo
+	}, mutate)
+}
+
+func newAuthEnvWithConfig(t *testing.T, configure func(*auth.Config), mutate func(*AuthOptions)) *authEnv {
+	t.Helper()
 	store, rdb := newPostgres(t), newRedis(t)
 	logs := &bytes.Buffer{}
 	log := observability.NewLogger(logs, 0, "test")
-	svc, err := auth.NewService(store, rdb, auth.Config{
-		JWTSecret:         bytes.Repeat([]byte("j"), 40),
-		EncryptionKey:     bytes.Repeat([]byte("k"), 32),
-		RecoveryPepper:    bytes.Repeat([]byte("p"), 32),
-		SessionCacheTTL:   time.Minute,
-		RefreshReuseGrace: grace,
-		Namespace:         "t" + uuid.NewString(),
-		GeoIP:             geo,
-	}, log)
+	cfg := auth.Config{
+		JWTSecret:       bytes.Repeat([]byte("j"), 40),
+		EncryptionKey:   bytes.Repeat([]byte("k"), 32),
+		RecoveryPepper:  bytes.Repeat([]byte("p"), 32),
+		SessionCacheTTL: time.Minute,
+		Namespace:       "t" + uuid.NewString(),
+	}
+	if configure != nil {
+		configure(&cfg)
+	}
+	svc, err := auth.NewService(store, rdb, cfg, log)
 	if err != nil {
 		t.Fatal(err)
 	}

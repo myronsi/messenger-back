@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.67
+  version: 2.1.0-alpha.68
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -149,6 +149,7 @@ paths:
               schema: { $ref: "#/components/schemas/LoginResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /auth/login/2fa:
     parameters:
@@ -176,6 +177,42 @@ paths:
               schema: { $ref: "#/components/schemas/TokenResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /auth/session-limit/resolve:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/DeviceProof"
+    post:
+      tags: [auth]
+      operationId: resolveSessionLimit
+      summary: Sign one session out and finish a sign-in that hit the session limit
+      description: |
+        Takes the `pending_login` of a `409` `session_limit_reached` answer (single use) and the id of one of the listed
+        sessions. Signs that session out and finishes the sign-in with the same answer, cookie and security events as
+        the original request would have given. Send it from the same client, with the same device key, as the sign-in.
+        If the session was already gone and the limit is still reached, it answers `409` `session_limit_reached` again
+        with a new `pending_login` that keeps the original deadline. An unknown, used or expired `pending_login`
+        answers `401` `unauthenticated`: sign in again.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionLimitResolveRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Signed in
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/RefreshCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /auth/refresh:
     parameters:
@@ -273,6 +310,9 @@ paths:
       tags: [auth]
       operationId: replaceRecoveryKey
       summary: Create or regenerate a recovery key after password and second-factor confirmation
+      description: |
+        Success also opens the calling session's E2EE re-auth grant for 300 seconds, exactly like `POST /e2ee/reauth`,
+        so a setup flow can write protected `e2ee` keys next without sending the same two-factor code again.
       requestBody:
         required: true
         content:
@@ -5576,7 +5616,8 @@ paths:
         client address). While the request is open the answer is `pending` or `scanned`. The first poll after
         approval signs the device in exactly like a successful `POST /auth/login`: it sets the refresh cookie and
         returns `status: approved` with the token fields. Later polls, unknown requests, a wrong `poll_token` and
-        expired requests all answer `expired`.
+        expired requests all answer `expired`. Like a login, the approved poll can answer `409`
+        `session_limit_reached`; stop polling then and resolve it.
       security: []
       requestBody:
         required: true
@@ -5584,6 +5625,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/QrLoginPollRequest" }
       responses:
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
         "200":
           description: The current status, plus the session when it was just approved
           headers:
@@ -6135,11 +6177,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
-          description: Conflict
+          description: Conflict, or the session limit (`session_limit_reached`, see `SessionLimitReached`)
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/Problem"
+                anyOf:
+                  - $ref: "#/components/schemas/SessionLimitProblem"
+                  - $ref: "#/components/schemas/Problem"
         "422":
           description: Invalid input
           content:
@@ -7568,6 +7612,14 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    SessionLimitReached:
+      description: |
+        Every factor passed, but the user already has as many active sessions as the server allows
+        (`AUTH_MAX_SESSIONS`). No session was created. Show `sessions` and let the user sign one out with
+        `POST /auth/session-limit/resolve` before `expires_in` runs out.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/SessionLimitProblem" }
     PayloadTooLarge:
       description: Upload exceeds the size limit
       content:
@@ -8005,6 +8057,7 @@ components:
         - stale_epoch
         - limit_reached
         - reauth_required
+        - session_limit_reached
         - account_restricted
         - poll_closed
         - quiz_answered
@@ -8327,6 +8380,26 @@ components:
       required: [session_duration_days]
       properties:
         session_duration_days: { type: integer, minimum: 1, maximum: 365 }
+    SessionLimitProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          required: [pending_login, expires_in, sessions]
+          properties:
+            pending_login:
+              type: string
+              description: Single use; bound to this sign-in attempt and its device key. Only good for the resolve call.
+            expires_in: { type: integer, minimum: 1, description: Seconds until `pending_login` expires }
+            sessions:
+              type: array
+              description: The user's active sessions, most recently used first. `is_current` is always false.
+              items: { $ref: "#/components/schemas/Session" }
+    SessionLimitResolveRequest:
+      type: object
+      required: [pending_login, revoke_session_id]
+      properties:
+        pending_login: { type: string, maxLength: 128 }
+        revoke_session_id: { type: string, format: uuid }
     Session:
       type: object
       required: [id, created_at, last_used_at, is_current, location]

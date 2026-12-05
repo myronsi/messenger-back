@@ -863,3 +863,7 @@ func (Unimplemented) SendE2EEToDevice(w http.ResponseWriter, r *http.Request, _ 
 func (Unimplemented) ReauthenticateE2EE(w http.ResponseWriter, r *http.Request, _ ReauthenticateE2EEParams) {
 	notImplemented(w, r)
 }
+
+func (Unimplemented) ResolveSessionLimit(w http.ResponseWriter, r *http.Request, _ ResolveSessionLimitParams) {
+	notImplemented(w, r)
+}
