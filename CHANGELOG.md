@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.49.0](https://github.com/myronsi/messenger-back/compare/v1.48.0...v1.49.0) (2026-12-05)
+
+
+### Features
+
+* **e2ee:** encrypted media in encrypted chats and reported files (B5) ([#309](https://github.com/myronsi/messenger-back/issues/309)) ([ab0bc27](https://github.com/myronsi/messenger-back/commit/ab0bc2760197cc31351f6cef11f02656fe96c23d))
+* **e2ee:** text-free push and franked reports (milestone 2, B4) ([#307](https://github.com/myronsi/messenger-back/issues/307)) ([8e63581](https://github.com/myronsi/messenger-back/commit/8e635811a17fa3e4d77aedb6be8c9702d1bca2d8))
+
 ## [1.48.0](https://github.com/myronsi/messenger-back/compare/v1.47.1...v1.48.0) (2026-12-05)
 
 
