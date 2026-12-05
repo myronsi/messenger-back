@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.1](https://github.com/myronsi/messenger-back/compare/v1.46.0...v1.46.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **e2ee:** commit-ordered positions, blocks, quotas and paging from review ([#298](https://github.com/myronsi/messenger-back/issues/298)) ([a12bd11](https://github.com/myronsi/messenger-back/commit/a12bd11108bb953d5df81af5ecd51da7a53fe1f7))
+
 ## [1.46.0](https://github.com/myronsi/messenger-back/compare/v1.45.0...v1.46.0) (2026-12-04)
 
 
