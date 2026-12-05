@@ -264,7 +264,12 @@ func TestSessionLimitQRParallelPollsShareOnePendingLogin(t *testing.T) {
 	start := approvedQRLogin(t, e, owner, device)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var tokens []string
+	var tokens, events []string
+	e.svc.onSecurityEvent = func(_ context.Context, _ int64, kind string, _ Client) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, kind)
+	}
 	for range 4 {
 		wg.Go(func() {
 			_, err := e.svc.PollQRLogin(ctx, device, start.ID, start.PollToken)
@@ -286,6 +291,9 @@ func TestSessionLimitQRParallelPollsShareOnePendingLogin(t *testing.T) {
 		if token != tokens[0] {
 			t.Fatalf("polls got different pending logins: %v", tokens)
 		}
+	}
+	if n := countEvents(events, "session_limit_reached"); n != 1 {
+		t.Fatalf("session_limit_reached recorded %d times", n)
 	}
 	keys, err := e.svc.proofs.Keys(ctx, e.svc.ns+":pendinglogin:*").Result()
 	if err != nil || len(keys) != 1 {

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -580,6 +581,47 @@ func TestUploadAcceptsOnlyCurve25519Keys(t *testing.T) {
 		if _, err := h.svc.Upload(ctx, d.p, req); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
+	}
+}
+
+func TestUploadOverTheOneTimeKeyCapKeepsTheLowestKeyIDs(t *testing.T) {
+	h := newHarness(t)
+	h.svc.cfg.MaxOneTimeKeys = 5
+	ctx := context.Background()
+	d := h.device(h.user("anna"))
+	var req UploadRequest
+	body := `{"one_time_keys":{
+		"signed_curve25519:k7":{"key":"7"},"signed_curve25519:k2":{"key":"2"},"signed_curve25519:k5":{"key":"5"},
+		"signed_curve25519:k0":{"key":"0"},"signed_curve25519:k6":{"key":"6"},"signed_curve25519:k3":{"key":"3"},
+		"signed_curve25519:k1":{"key":"1"},"signed_curve25519:k4":{"key":"4"}},
+		"fallback_keys":{"signed_curve25519:fb":{"key":"fb","fallback":true}}}`
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.svc.Upload(ctx, d.p, req)
+	if err != nil || res.OneTimeKeyCounts[keyAlgorithm] != 5 {
+		t.Fatalf("upload over the cap: %+v, %v", res, err)
+	}
+	rows, err := h.store.Pool().Query(ctx, `SELECT key_id FROM e2ee_one_time_keys WHERE session_id=$1 ORDER BY key_id`, d.p.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		stored = append(stored, id)
+	}
+	rows.Close()
+	want := []string{"signed_curve25519:AAAAAQ", "signed_curve25519:k0", "signed_curve25519:k1", "signed_curve25519:k2", "signed_curve25519:k3"}
+	if !slices.Equal(stored, want) {
+		t.Fatalf("stored one-time keys: %v, want %v", stored, want)
+	}
+	var fallback int
+	if err = h.store.Pool().QueryRow(ctx, `SELECT count(*) FROM e2ee_fallback_keys WHERE session_id=$1`, d.p.SessionID).Scan(&fallback); err != nil || fallback != 1 {
+		t.Fatalf("fallback keys stored: %d, %v", fallback, err)
 	}
 }
 

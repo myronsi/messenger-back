@@ -64,7 +64,7 @@ func (s *Service) qrSessionLimit(ctx context.Context, c Client, st sessionStart)
 	if err := s.repeatQRSessionLimit(ctx, key, st); !errors.Is(err, errNoQRLimit) {
 		return err
 	}
-	err := s.sessionLimit(ctx, c, st)
+	err := s.pendingLogin(ctx, c, st)
 	var limit *SessionLimitError
 	if !errors.As(err, &limit) {
 		return err
@@ -79,6 +79,7 @@ func (s *Service) qrSessionLimit(ctx context.Context, c Client, st sessionStart)
 		first, err = s.proofs.SetNX(ctx, key, sealed, max(limit.ExpiresIn, time.Second)).Result()
 	}
 	if err == nil && first {
+		s.event(ctx, st.UserID, "session_limit_reached", c, nil)
 		return limit
 	}
 	if delErr := s.proofs.Del(ctx, s.pendingLoginKey(limit.PendingLogin)).Err(); delErr != nil {
@@ -190,6 +191,15 @@ func (s *Service) pendingLoginKey(token string) string {
 }
 
 func (s *Service) sessionLimit(ctx context.Context, c Client, st sessionStart) error {
+	err := s.pendingLogin(ctx, c, st)
+	var limit *SessionLimitError
+	if errors.As(err, &limit) {
+		s.event(ctx, st.UserID, "session_limit_reached", c, nil)
+	}
+	return err
+}
+
+func (s *Service) pendingLogin(ctx context.Context, c Client, st sessionStart) error {
 	sessions, err := s.store.Sessions().ListActive(ctx, st.UserID)
 	if err != nil {
 		return err
@@ -214,7 +224,6 @@ func (s *Service) sessionLimit(ctx context.Context, c Client, st sessionStart) e
 	if err = s.proofs.Set(ctx, s.pendingLoginKey(token), data, ttl).Err(); err != nil {
 		return fmt.Errorf("store pending login: %w", err)
 	}
-	s.event(ctx, st.UserID, "session_limit_reached", c, nil)
 	return &SessionLimitError{PendingLogin: token, ExpiresIn: ttl, Sessions: sessions}
 }
 
