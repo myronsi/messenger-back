@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/myronsi/messenger-back/internal/store/postgres"
 )
@@ -196,5 +197,50 @@ func TestReauthWithServerKeyVerifierFails(t *testing.T) {
 	normalized, _ := normalizeRecoveryKey(ts.RecoveryKey)
 	if _, err := e.svc.Reauthenticate(ctx, ts.User.ID, ts.SessionID, "", normalized, ""); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("server key used as verifier: %v", err)
+	}
+}
+
+func TestReauthNeedsTheSecondFactor(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ts := e.register(t, "reauth_2fa", "correct horse")
+	secret, backup := e.enableTwoFactor(t, ts, "correct horse")
+	uid, sid := ts.User.ID, ts.SessionID
+	if _, err := e.svc.Reauthenticate(ctx, uid, sid, "correct horse", "", ""); !errors.Is(err, ErrTwoFactorRequired) {
+		t.Fatalf("no code: %v", err)
+	}
+	e.skip(30 * time.Second)
+	code := e.totpCode(t, secret)
+	if _, err := e.svc.Reauthenticate(ctx, uid, sid, "correct horse", "", code); err != nil {
+		t.Fatalf("code: %v", err)
+	}
+	if _, err := e.svc.Reauthenticate(ctx, uid, sid, "correct horse", "", code); !errors.Is(err, ErrInvalidTwoFactorCode) {
+		t.Fatalf("reused code: %v", err)
+	}
+	if _, err := e.svc.Reauthenticate(ctx, uid, sid, "correct horse", "", backup[0]); err != nil {
+		t.Fatalf("backup code: %v", err)
+	}
+	if _, err := e.svc.Reauthenticate(ctx, uid, sid, "correct horse", "", backup[0]); !errors.Is(err, ErrInvalidTwoFactorCode) {
+		t.Fatalf("used backup code: %v", err)
+	}
+}
+
+func TestRevokeEndsTheGrant(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.client("10.0.0.95")
+	ts := e.register(t, "grant_revoked", "correct horse")
+	login, err := e.svc.Login(ctx, c, "grant_revoked", "correct horse")
+	if err != nil || login.Tokens == nil {
+		t.Fatalf("second session: %v", err)
+	}
+	if _, err = e.svc.Reauthenticate(ctx, ts.User.ID, ts.SessionID, "correct horse", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.svc.RevokeSession(ctx, c, principal(login.Tokens), ts.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.svc.ReauthGranted(ctx, ts.User.ID, ts.SessionID); err != nil || ok {
+		t.Fatalf("grant after revoke: %v, %v", ok, err)
 	}
 }

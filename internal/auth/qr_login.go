@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -99,7 +100,16 @@ func (s *Service) PollQRLogin(ctx context.Context, c Client, id, pollToken strin
 	if err != nil {
 		return QRLoginPoll{}, err
 	}
-	st := sessionStart{UserID: u.ID, QR: &qrCompletion{IDHash: r.IDHash, PollHash: pollHash}, Events: []sessionEvent{{Type: "qr_login", Details: map[string]any{"login_method": "qr"}}}}
+	deadline := s.now().Add(PendingLoginTTL)
+	if r.ExpiresAt.Before(deadline) {
+		deadline = r.ExpiresAt
+	}
+	st := sessionStart{
+		UserID:   u.ID,
+		QR:       &qrCompletion{IDHash: r.IDHash, PollHash: pollHash, ExpiresAt: r.ExpiresAt},
+		Events:   []sessionEvent{{Type: "qr_login", Details: map[string]any{"login_method": "qr"}}},
+		Deadline: deadline,
+	}
 	ts, err := s.completeQRLogin(ctx, c, u, st, nil)
 	if errors.Is(err, ErrInvalidChallenge) {
 		return expired, nil
@@ -119,8 +129,21 @@ func (s *Service) completeQRLogin(ctx context.Context, c Client, u postgres.User
 		RefreshTokenHash: refreshHash, UserAgent: c.agentPtr(), IP: c.ipPtr(), Location: s.geo.Lookup(c.IP),
 		DeviceKeyThumbprint: c.deviceKeyThumbprint(), MaxActive: s.maxSessions, Replace: replace,
 	}, s.recoveryApprovalMaxAge, s.now())
+	var limit *postgres.SessionLimitError
 	switch {
-	case errors.Is(err, postgres.ErrSessionLimit):
+	case errors.As(err, &limit):
+		if limit.Replaced {
+			s.signedOutForLimit(ctx, c, u.ID, *replace)
+		}
+		if replace == nil {
+			first, err := s.proofs.SetNX(ctx, s.qrLimitKey(st.QR.IDHash), 1, st.QR.ExpiresAt.Sub(s.now())).Result()
+			if err != nil {
+				return nil, fmt.Errorf("mark QR session limit: %w", err)
+			}
+			if !first {
+				return nil, ErrInvalidChallenge
+			}
+		}
 		return nil, s.sessionLimit(ctx, c, st)
 	case errors.Is(err, postgres.ErrNotFound):
 		return nil, ErrInvalidChallenge
@@ -129,6 +152,9 @@ func (s *Service) completeQRLogin(ctx context.Context, c Client, u postgres.User
 	}
 	if sess.UserID != u.ID {
 		return nil, ErrInvalidChallenge
+	}
+	if sess.Replaced {
+		s.signedOutForLimit(ctx, c, u.ID, *replace)
 	}
 	access, accessExp, err := s.accessToken(sess.ID, u.ID)
 	if err != nil {

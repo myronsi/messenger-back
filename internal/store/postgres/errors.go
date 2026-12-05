@@ -33,6 +33,12 @@ var (
 	ErrGroupFull         = fmt.Errorf("%w: the group is full", ErrLimit)
 )
 
+type SessionLimitError struct{ Replaced bool }
+
+func (e *SessionLimitError) Error() string { return ErrSessionLimit.Error() }
+
+func (e *SessionLimitError) Unwrap() error { return ErrSessionLimit }
+
 // PostgreSQL error classes that carry a meaning for callers.
 const (
 	codeSerializationFailure = "40001"

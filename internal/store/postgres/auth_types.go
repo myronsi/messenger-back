@@ -26,6 +26,7 @@ type Session struct {
 	RevokedAt           *time.Time
 	DeviceKeyThumbprint *string
 	DeviceKeyBoundAt    *time.Time
+	Replaced            bool
 }
 
 // Active reports whether the session can still be used at the given time.

@@ -187,8 +187,10 @@ func (r qrLoginRepo) Deny(ctx context.Context, hash string, uid int64) (QRLogin,
 
 func (r qrLoginRepo) Complete(ctx context.Context, hash, pollHash string, n NewSession, maxAge time.Duration, now time.Time) (Session, error) {
 	var out Session
+	var limited bool
 	err := r.s.inRawTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		out = Session{}
+		limited = false
 		row, err := lockQRLogin(ctx, tx, hash)
 		if err != nil {
 			return err
@@ -209,7 +211,12 @@ func (r qrLoginRepo) Complete(ctx context.Context, hash, pollHash string, n NewS
 		if passwordFingerprint(user.PasswordHash) != *row.PasswordFingerprint {
 			return ErrNotFound
 		}
-		if err = admitSession(ctx, q, uid, n); err != nil {
+		replaced, err := admitSession(ctx, q, uid, n)
+		if err != nil {
+			limited = replaced && errors.Is(err, ErrSessionLimit)
+			if limited {
+				return nil
+			}
 			return err
 		}
 		days := DefaultSessionDays
@@ -226,7 +233,11 @@ func (r qrLoginRepo) Complete(ctx context.Context, hash, pollHash string, n NewS
 			return err
 		}
 		out = sessionFrom(created)
+		out.Replaced = replaced
 		return nil
 	})
+	if err == nil && limited {
+		return Session{}, &SessionLimitError{Replaced: true}
+	}
 	return out, mapError(err)
 }

@@ -187,6 +187,9 @@ func (s *Service) Reauthenticate(ctx context.Context, p Principal, a Reauth) (Re
 	if err != nil {
 		return ReauthGrant{}, err
 	}
+	if ttl <= 0 {
+		return ReauthGrant{}, errors.New("re-auth grant not stored")
+	}
 	return ReauthGrant{ExpiresIn: int(ttl / time.Second)}, nil
 }
 

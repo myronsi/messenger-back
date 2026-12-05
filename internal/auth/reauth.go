@@ -35,7 +35,8 @@ func (s *Service) Reauthenticate(ctx context.Context, uid int64, sessionID uuid.
 		return 0, err
 	}
 	if err := s.cache.Grant(ctx, sessionID, uid, ReauthGrantTTL); err != nil {
-		return 0, fmt.Errorf("store re-auth grant: %w", err)
+		s.log.WarnContext(ctx, "re-auth grant not stored", "err", err)
+		return 0, nil
 	}
 	return ReauthGrantTTL, nil
 }

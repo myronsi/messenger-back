@@ -15,7 +15,8 @@ Contract changes only. The backend changelog is `CHANGELOG.md` in the repository
   (`server`, `device` or `null`).
 - Session limit (off unless the server sets `AUTH_MAX_SESSIONS`): login, two-factor login, passkey login and the
   approved QR poll can answer `409 session_limit_reached` (`SessionLimitProblem`: `pending_login`, `expires_in`,
-  `sessions`). New `POST /auth/session-limit/resolve` signs one session out and finishes the sign-in.
+  `sessions`). New `POST /auth/session-limit/resolve` signs one session out and finishes the sign-in, or answers
+  `409` again with a new `pending_login` while the user is still over the limit.
 
 ## 2.1.0-alpha.67
 

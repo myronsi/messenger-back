@@ -29,8 +29,9 @@ type sessionEvent struct {
 }
 
 type qrCompletion struct {
-	IDHash   string `json:"id_hash"`
-	PollHash string `json:"poll_hash"`
+	IDHash    string    `json:"id_hash"`
+	PollHash  string    `json:"poll_hash"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type sessionStart struct {
@@ -65,8 +66,12 @@ func (s *Service) openSession(ctx context.Context, c Client, u postgres.User, st
 		n.MaxActive = s.maxSessions
 	}
 	sess, err := s.store.Sessions().Create(ctx, n)
+	var limit *postgres.SessionLimitError
 	switch {
-	case errors.Is(err, postgres.ErrSessionLimit):
+	case errors.As(err, &limit):
+		if limit.Replaced {
+			s.signedOutForLimit(ctx, c, u.ID, *replace)
+		}
 		return nil, s.sessionLimit(ctx, c, st)
 	case errors.Is(err, postgres.ErrConflict):
 		return nil, ErrInvalidCredentials
@@ -74,6 +79,9 @@ func (s *Service) openSession(ctx context.Context, c Client, u postgres.User, st
 		return nil, ErrInvalidTwoFactorCode
 	case err != nil:
 		return nil, err
+	}
+	if sess.Replaced {
+		s.signedOutForLimit(ctx, c, u.ID, *replace)
 	}
 	access, accessExp, err := s.accessToken(sess.ID, u.ID)
 	if err != nil {
@@ -87,6 +95,17 @@ func (s *Service) openSession(ctx context.Context, c Client, u postgres.User, st
 		RefreshToken: refresh, RefreshExpiresAt: sess.ExpiresAt,
 		SessionID: sess.ID, User: u,
 	}, nil
+}
+
+func (s *Service) signedOutForLimit(ctx context.Context, c Client, uid int64, id uuid.UUID) {
+	if err := s.revokeInCache(ctx, id); err != nil {
+		s.log.WarnContext(ctx, "replaced session not revoked in the cache", "err", err)
+	}
+	s.event(ctx, uid, "session_revoked", c, map[string]any{"session_id": id, "reason": "session_limit"})
+}
+
+func (s *Service) qrLimitKey(idHash string) string {
+	return s.ns + ":qrlimit:" + idHash
 }
 
 func (s *Service) pendingLoginKey(token string) string {
@@ -143,22 +162,8 @@ func (s *Service) ResolveSessionLimit(ctx context.Context, c Client, pending str
 	if err != nil {
 		return nil, err
 	}
-	var ts *TokenSet
 	if st.QR != nil {
-		ts, err = s.completeQRLogin(ctx, c, u, st, &revoke)
-	} else {
-		ts, err = s.openSession(ctx, c, u, st, &revoke)
+		return s.completeQRLogin(ctx, c, u, st, &revoke)
 	}
-	if err != nil {
-		return nil, err
-	}
-	replaced, err := s.store.Sessions().Get(ctx, revoke)
-	if err != nil || replaced.UserID != u.ID || replaced.RevokedAt == nil {
-		return ts, nil
-	}
-	if err = s.revokeInCache(ctx, revoke); err != nil {
-		s.log.WarnContext(ctx, "replaced session not revoked in the cache", "err", err)
-	}
-	s.event(ctx, u.ID, "session_revoked", c, map[string]any{"session_id": revoke, "reason": "session_limit"})
-	return ts, nil
+	return s.openSession(ctx, c, u, st, &revoke)
 }

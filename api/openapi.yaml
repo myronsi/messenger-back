@@ -190,11 +190,13 @@ paths:
       summary: Sign one session out and finish a sign-in that hit the session limit
       description: |
         Takes the `pending_login` of a `409` `session_limit_reached` answer (single use) and the id of one of the listed
-        sessions. Signs that session out and finishes the sign-in with the same answer, cookie and security events as
-        the original request would have given. Send it from the same client, with the same device key, as the sign-in.
-        If the session was already gone and the limit is still reached, it answers `409` `session_limit_reached` again
-        with a new `pending_login` that keeps the original deadline. An unknown, used or expired `pending_login`
-        answers `401` `unauthenticated`: sign in again.
+        sessions. Signs that session out and finishes the sign-in with the same tokens, cookie and security events as
+        the original request would have given; the answer is always a `TokenResponse`, also for a QR sign-in (no
+        `status` field). Send it from the same client, with the same device key, as the sign-in.
+        If the limit is still reached afterwards (the user was more than one session over the limit, or the chosen
+        session was already gone), the chosen session stays signed out and the answer is `409` `session_limit_reached`
+        again with a new `pending_login`, the original deadline and the remaining sessions: pick another one.
+        An unknown, used or expired `pending_login` answers `401` `unauthenticated`: sign in again.
       security: []
       requestBody:
         required: true
@@ -5617,7 +5619,8 @@ paths:
         approval signs the device in exactly like a successful `POST /auth/login`: it sets the refresh cookie and
         returns `status: approved` with the token fields. Later polls, unknown requests, a wrong `poll_token` and
         expired requests all answer `expired`. Like a login, the approved poll can answer `409`
-        `session_limit_reached`; stop polling then and resolve it.
+        `session_limit_reached`; stop polling then and resolve it. It does so once per request; later polls answer
+        `expired`. Its `expires_in` never runs past the QR request's own expiry.
       security: []
       requestBody:
         required: true
