@@ -155,11 +155,11 @@ func (q *Queries) ClearCurrentAvatar(ctx context.Context, userID int64) error {
 
 const createAttachment = `-- name: CreateAttachment :one
 INSERT INTO attachments (uploader_id, chat_id, storage_key, thumbnail_key, mime_type, size, width, height, duration, waveform, purpose, kind, filename,
-                         variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part)
+                         variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
         $14, $15, $16, $17, $18, $19,
-        $20, $21)
-RETURNING id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part
+        $20, $21, $22)
+RETURNING id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id
 `
 
 type CreateAttachmentParams struct {
@@ -184,6 +184,7 @@ type CreateAttachmentParams struct {
 	AudioAlbum      *string
 	Encrypted       bool
 	Part            *string
+	RecipientID     *int64
 }
 
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error) {
@@ -209,6 +210,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		arg.AudioAlbum,
 		arg.Encrypted,
 		arg.Part,
+		arg.RecipientID,
 	)
 	var i Attachment
 	err := row.Scan(
@@ -235,6 +237,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		&i.AudioAlbum,
 		&i.Encrypted,
 		&i.Part,
+		&i.RecipientID,
 	)
 	return i, err
 }
@@ -304,8 +307,34 @@ func (q *Queries) DeleteAvatarHistoryEntry(ctx context.Context, arg DeleteAvatar
 	return is_current, err
 }
 
+const deleteKeyBundlesOfUser = `-- name: DeleteKeyBundlesOfUser :many
+DELETE FROM attachments
+WHERE purpose = 'key_bundle' AND (uploader_id = $1 OR recipient_id = $1)
+RETURNING storage_key
+`
+
+func (q *Queries) DeleteKeyBundlesOfUser(ctx context.Context, userID *int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteKeyBundlesOfUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAttachment = `-- name: GetAttachment :one
-SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part FROM attachments WHERE id = $1
+SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id FROM attachments WHERE id = $1
 `
 
 func (q *Queries) GetAttachment(ctx context.Context, id uuid.UUID) (Attachment, error) {
@@ -335,6 +364,7 @@ func (q *Queries) GetAttachment(ctx context.Context, id uuid.UUID) (Attachment, 
 		&i.AudioAlbum,
 		&i.Encrypted,
 		&i.Part,
+		&i.RecipientID,
 	)
 	return i, err
 }
@@ -435,7 +465,7 @@ func (q *Queries) ListAttachmentKeysOfChats(ctx context.Context, chatIds []int64
 }
 
 const listAttachmentsByIDs = `-- name: ListAttachmentsByIDs :many
-SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part FROM attachments WHERE id = ANY($1::uuid[])
+SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id FROM attachments WHERE id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListAttachmentsByIDs(ctx context.Context, ids []uuid.UUID) ([]Attachment, error) {
@@ -471,6 +501,7 @@ func (q *Queries) ListAttachmentsByIDs(ctx context.Context, ids []uuid.UUID) ([]
 			&i.AudioAlbum,
 			&i.Encrypted,
 			&i.Part,
+			&i.RecipientID,
 		); err != nil {
 			return nil, err
 		}
@@ -483,7 +514,7 @@ func (q *Queries) ListAttachmentsByIDs(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 const listAttachmentsForBackfill = `-- name: ListAttachmentsForBackfill :many
-SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part FROM attachments
+SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id FROM attachments
 WHERE kind = ANY($1::text[])
   AND purpose = ANY($2::text[])
   AND NOT encrypted
@@ -540,6 +571,7 @@ func (q *Queries) ListAttachmentsForBackfill(ctx context.Context, arg ListAttach
 			&i.AudioAlbum,
 			&i.Encrypted,
 			&i.Part,
+			&i.RecipientID,
 		); err != nil {
 			return nil, err
 		}
@@ -599,7 +631,7 @@ func (q *Queries) ListAvatarHistory(ctx context.Context, arg ListAvatarHistoryPa
 }
 
 const listChatAttachments = `-- name: ListChatAttachments :many
-SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part FROM attachments
+SELECT id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id FROM attachments
 WHERE chat_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $2
@@ -643,6 +675,7 @@ func (q *Queries) ListChatAttachments(ctx context.Context, arg ListChatAttachmen
 			&i.AudioAlbum,
 			&i.Encrypted,
 			&i.Part,
+			&i.RecipientID,
 		); err != nil {
 			return nil, err
 		}
@@ -654,8 +687,41 @@ func (q *Queries) ListChatAttachments(ctx context.Context, arg ListChatAttachmen
 	return items, nil
 }
 
+const listExpiredKeyBundles = `-- name: ListExpiredKeyBundles :many
+SELECT a.id FROM attachments a
+WHERE a.purpose = 'key_bundle'
+  AND (a.created_at < $1 OR a.uploader_id IS NULL OR a.recipient_id IS NULL)
+ORDER BY a.created_at
+LIMIT $2
+`
+
+type ListExpiredKeyBundlesParams struct {
+	OlderThan time.Time
+	MaxRows   int32
+}
+
+func (q *Queries) ListExpiredKeyBundles(ctx context.Context, arg ListExpiredKeyBundlesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listExpiredKeyBundles, arg.OlderThan, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLinkedAttachments = `-- name: ListLinkedAttachments :many
-SELECT a.id, a.uploader_id, a.chat_id, a.storage_key, a.mime_type, a.size, a.width, a.height, a.duration, a.waveform, a.created_at, a.purpose, a.kind, a.filename, a.thumbnail_key, a.variants, a.placeholder, a.processing_state, a.audio_title, a.audio_artist, a.audio_album, a.encrypted, a.part, l.message_id, l.created_at AS linked_at
+SELECT a.id, a.uploader_id, a.chat_id, a.storage_key, a.mime_type, a.size, a.width, a.height, a.duration, a.waveform, a.created_at, a.purpose, a.kind, a.filename, a.thumbnail_key, a.variants, a.placeholder, a.processing_state, a.audio_title, a.audio_artist, a.audio_album, a.encrypted, a.part, a.recipient_id, l.message_id, l.created_at AS linked_at
 FROM attachment_links l
 JOIN attachments a ON a.id = l.attachment_id
 WHERE l.chat_id = $1 AND a.kind = ANY($2::text[]) AND a.part IS NULL
@@ -695,6 +761,7 @@ type ListLinkedAttachmentsRow struct {
 	AudioAlbum      *string
 	Encrypted       bool
 	Part            *string
+	RecipientID     *int64
 	MessageID       int64
 	LinkedAt        time.Time
 }
@@ -739,6 +806,7 @@ func (q *Queries) ListLinkedAttachments(ctx context.Context, arg ListLinkedAttac
 			&i.AudioAlbum,
 			&i.Encrypted,
 			&i.Part,
+			&i.RecipientID,
 			&i.MessageID,
 			&i.LinkedAt,
 		); err != nil {
@@ -871,7 +939,7 @@ SET variants = variants || $1::jsonb,
     height = COALESCE($12, height),
     duration = COALESCE($13, duration)
 WHERE id = $14
-RETURNING id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part
+RETURNING id, uploader_id, chat_id, storage_key, mime_type, size, width, height, duration, waveform, created_at, purpose, kind, filename, thumbnail_key, variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id
 `
 
 type MergeAttachmentVariantsParams struct {
@@ -933,6 +1001,7 @@ func (q *Queries) MergeAttachmentVariants(ctx context.Context, arg MergeAttachme
 		&i.AudioAlbum,
 		&i.Encrypted,
 		&i.Part,
+		&i.RecipientID,
 	)
 	return i, err
 }

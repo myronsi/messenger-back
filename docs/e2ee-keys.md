@@ -59,9 +59,9 @@ Backup versions count from 1 for each user, so a version number says nothing abo
 
 ## Who can see whom
 
-Query, claim and to-device reach only the caller's own user and users who share a **direct** chat with the caller (pending requests included). A block in either direction hides the users from each other, including from each other's `device_lists.changed` and `e2ee_sync`. Unknown or hidden users get an empty answer, never an error, so the answer does not reveal whether a user exists. Other users never see device names or another user's user-signing key, and a signature made with a user-signing key is visible only to its signer.
+Query, claim and to-device reach only the caller's own user, users who share a **direct** chat with the caller (pending requests included) and users who share an **encrypted group** with the caller: a group (not a channel) with `encrypted_since` set and `encrypted_until` empty. Plain groups of any size, channels and groups that were switched off never count, and a member who leaves or is removed drops out at once. A block in either direction hides the users from each other, including from each other's `device_lists.changed` and `e2ee_sync`. Unknown or hidden users get an empty answer, never an error, so the answer does not reveal whether a user exists. Other users never see device names or another user's user-signing key, and a signature made with a user-signing key is visible only to its signer.
 
-Group chats join in milestone 4.
+The same rule decides whose device-list changes reach the caller (`device_lists.changed`, `e2ee_sync`). All three peer queries (`ChangedE2EEDeviceListUsers`, `E2EEPeers`, `ListE2EEPeersOfUser`) share one condition and start from the caller's `participants` rows (`participants_user_idx`), then the co-members by `participants_pkey`; with a seeded group of 1,000 members none of them scans `participants` sequentially (`TestE2EEPeerQueriesUseParticipantIndexes`).
 
 ## Sync
 
@@ -85,7 +85,9 @@ The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the re
 | Users per query | 1,000 |
 | To-device messages per request | 1,000 |
 | Size of one to-device message | 64 KiB |
-| Inbox per device | 1,000 entries / 8 MiB, at most 200 from one other user (messages over it are dropped and logged) |
+| Inbox per device | 10,000 entries / 64 MiB, at most 200 from one other user (messages over it are dropped and logged as `e2ee to-device inbox full`); `Config.InboxEntries` and `InboxBytes` can lower it |
+| To-device requests | 120 per minute per user, burst 120 (`429` with `Retry-After`) |
+| Key bundle | 100 MiB; 30 uploads per hour per user, burst 10 |
 | Events per sync | 100 |
 | Account data | 64 KiB per type, 32 types and 256 KiB per user |
 | Backup `auth_data` | 16 KiB |
@@ -95,6 +97,14 @@ The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the re
 | Backup keys per page | 1,000 |
 
 Every request body is also capped by `HTTP_MAX_BODY_BYTES` (1 MiB). Limits answer `409 limit_reached`, except the one-time keys per device: `keys/upload` stores the one-time keys that fit under the cap, ignores the rest, still stores the device and fallback keys of the same request and answers `200` with the real `one_time_key_counts`, so the client sees the count and stops uploading. An ignored key can never be claimed. Every endpoint has its own Redis rate limit per user, except sync, which is limited per session so one device cannot use up another's budget. Reading backup keys allows 120 pages an hour.
+
+## Key bundles
+
+A key bundle carries the room keys of an encrypted group from one member to another, for example the history for a member who just finished setup (`docs/e2ee-groups.md`). It is an encrypted upload (`POST /attachments` or an upload session) with `purpose: key_bundle`, `kind: file`, `chat_id` and `recipient_id`, sent before the file part.
+
+- Upload: the group must be encrypted now and not a channel, and both the uploader and the recipient must be members (`403` otherwise). An upload session checks this again on `complete`.
+- Download: only the uploader and the recipient, only while both are members of the group, and only for 30 days. Everyone else gets `404`, as for any attachment they cannot see.
+- Clean-up: the 24-hour clean-up of unused uploads skips bundles (they have a `chat_id`). The media maintenance run deletes bundles 30 days after upload, and bundles whose uploader or recipient account is gone. Deleting either account deletes the bundles in the same transaction; leaving the group only blocks the download, and the 30-day purge removes the row and object. Deleting the group deletes its bundles with its other attachments.
 
 ## Retention
 
@@ -113,5 +123,6 @@ All in PostgreSQL (migrations 000071 and 000072; 000073 makes positions commit-o
 | `e2ee_to_device`, `e2ee_to_device_txns` | encrypted messages waiting for a device; transaction ids for retries |
 | `e2ee_account_data` | secret storage, encrypted by the client |
 | `e2ee_backup_versions`, `e2ee_backup_keys` | the encrypted room-key backup |
+| `attachments` (`purpose = 'key_bundle'`) | encrypted key bundles with `chat_id` and `recipient_id`, 30 days (migration 000078) |
 
 Everything a client uploads is either public or encrypted with a key the server never sees. Deleting an account deletes it all through foreign keys. Its direct chats are deleted in the same transaction, so no peer can encrypt to it afterwards; telling peers through `device_lists.left` comes with group chats (milestone 4).

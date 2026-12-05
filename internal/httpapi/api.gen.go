@@ -1894,6 +1894,7 @@ const (
 	UploadPurposeAvatar            UploadPurpose = "avatar"
 	UploadPurposeChatWallpaper     UploadPurpose = "chat_wallpaper"
 	UploadPurposeEmoji             UploadPurpose = "emoji"
+	UploadPurposeKeyBundle         UploadPurpose = "key_bundle"
 	UploadPurposeMessage           UploadPurpose = "message"
 	UploadPurposeProfileBackground UploadPurpose = "profile_background"
 	UploadPurposeProfileMusic      UploadPurpose = "profile_music"
@@ -1908,6 +1909,8 @@ func (e UploadPurpose) Valid() bool {
 	case UploadPurposeChatWallpaper:
 		return true
 	case UploadPurposeEmoji:
+		return true
+	case UploadPurposeKeyBundle:
 		return true
 	case UploadPurposeMessage:
 		return true
@@ -2941,6 +2944,13 @@ type CreateStickerPackRequest struct {
 
 // CreateUploadSessionRequest defines model for CreateUploadSessionRequest.
 type CreateUploadSessionRequest struct {
+	// ChatId `purpose: key_bundle` only: the end-to-end encrypted group the bundle is for. Both the caller and
+	// `recipient_id` must be members of it.
+	//
+	//
+	// Examples: 7217400317439950848
+	ChatId *Id `json:"chat_id,omitempty"`
+
 	// Encrypted See `uploadAttachment`.
 	Encrypted *bool `json:"encrypted,omitempty"`
 
@@ -2981,7 +2991,15 @@ type CreateUploadSessionRequest struct {
 	// `chat_wallpaper`: a still image (JPEG, PNG, WebP or HEIC) of at most 10 MB; no GIF or video. Use it with
 	// `PUT /me/wallpapers/default` or `PUT /chats/{chat_id}/wallpaper`. Its uploader can load it, and the other
 	// person of a direct chat once it was set there for both.
+	//
+	// `key_bundle`: encrypted room keys of an end-to-end encrypted group for one other member, with `chat_id` and
+	// `recipient_id` (see `uploadAttachment`).
 	Purpose UploadPurpose `json:"purpose"`
+
+	// RecipientId `purpose: key_bundle` only: the one member who may download the bundle besides the caller.
+	//
+	// Examples: 7217400317439950848
+	RecipientId *Id `json:"recipient_id,omitempty"`
 
 	// Size Bytes of the whole file; at most the upload limit of its kind.
 	Size int64 `json:"size"`
@@ -5804,6 +5822,13 @@ type UpdateStickerRequest struct {
 
 // UploadAttachmentRequest defines model for UploadAttachmentRequest.
 type UploadAttachmentRequest struct {
+	// ChatId `purpose: key_bundle` only: the end-to-end encrypted group the bundle is for. Both the caller and
+	// `recipient_id` must be members of it.
+	//
+	//
+	// Examples: 7217400317439950848
+	ChatId *Id `json:"chat_id,omitempty"`
+
 	// CropSize `sticker` from a video or GIF: side of the square crop, as a fraction of the shorter side. Send all three
 	// crop fields or none; the square must lie inside the frame.
 	CropSize *float32 `json:"crop_size,omitempty"`
@@ -5858,7 +5883,15 @@ type UploadAttachmentRequest struct {
 	// `chat_wallpaper`: a still image (JPEG, PNG, WebP or HEIC) of at most 10 MB; no GIF or video. Use it with
 	// `PUT /me/wallpapers/default` or `PUT /chats/{chat_id}/wallpaper`. Its uploader can load it, and the other
 	// person of a direct chat once it was set there for both.
+	//
+	// `key_bundle`: encrypted room keys of an end-to-end encrypted group for one other member, with `chat_id` and
+	// `recipient_id` (see `uploadAttachment`).
 	Purpose UploadPurpose `json:"purpose"`
+
+	// RecipientId `purpose: key_bundle` only: the one member who may download the bundle besides the caller.
+	//
+	// Examples: 7217400317439950848
+	RecipientId *Id `json:"recipient_id,omitempty"`
 
 	// StartMs `profile_music`, and `sticker` from a video or GIF: where the kept part starts.
 	StartMs *int `json:"start_ms,omitempty"`
@@ -5894,6 +5927,9 @@ type UploadAttachmentRequest struct {
 // `chat_wallpaper`: a still image (JPEG, PNG, WebP or HEIC) of at most 10 MB; no GIF or video. Use it with
 // `PUT /me/wallpapers/default` or `PUT /chats/{chat_id}/wallpaper`. Its uploader can load it, and the other
 // person of a direct chat once it was set there for both.
+//
+// `key_bundle`: encrypted room keys of an end-to-end encrypted group for one other member, with `chat_id` and
+// `recipient_id` (see `uploadAttachment`).
 type UploadPurpose string
 
 // UploadSession defines model for UploadSession.
@@ -30356,6 +30392,22 @@ func (response UploadAttachment415ApplicationProblemPlusJSONResponse) VisitUploa
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadAttachment422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response UploadAttachment422ApplicationProblemPlusJSONResponse) VisitUploadAttachmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -56948,6 +57000,22 @@ func (response CreateUploadSession413ApplicationProblemPlusJSONResponse) VisitCr
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUploadSession422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUploadSession422ApplicationProblemPlusJSONResponse) VisitCreateUploadSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }

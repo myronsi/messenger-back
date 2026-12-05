@@ -47,6 +47,8 @@ var RateImportUpload = redis.Rate{Name: "import_upload", Rate: 1200, Period: tim
 
 var RateUploadPart = redis.Rate{Name: "upload_part", Rate: 120, Period: time.Minute, Burst: 40}
 
+var RateKeyBundle = redis.Rate{Name: "key_bundle", Rate: 30, Period: time.Hour, Burst: 10}
+
 type RunningImports interface {
 	RunningOfUser(ctx context.Context, userID int64) ([]postgres.ChatImport, error)
 }
@@ -142,6 +144,7 @@ type uploadForm struct {
 	kind       string
 	encrypted  bool
 	part       string
+	bundle     bundleIDs
 	durationMS *int
 	waveform   []int
 	startMS    *int
@@ -158,6 +161,21 @@ func (f *uploadForm) stickerCrop() (*media.StickerCrop, bool) {
 		return nil, false
 	}
 	return &media.StickerCrop{X: *x, Y: *y, Size: *size}, true
+}
+
+type bundleIDs struct {
+	chatID      *int64
+	recipientID *int64
+}
+
+func (b bundleIDs) target() (*media.BundleTarget, bool) {
+	if b.chatID == nil && b.recipientID == nil {
+		return nil, true
+	}
+	if b.chatID == nil || b.recipientID == nil {
+		return nil, false
+	}
+	return &media.BundleTarget{ChatID: *b.chatID, RecipientID: *b.recipientID}, true
 }
 
 func (f *uploadForm) close() {
@@ -246,6 +264,17 @@ func readUploadForm(r *http.Request, limit int64, beforeFile func(*uploadForm) e
 			f.encrypted = b
 		case "part":
 			f.part = v
+		case "chat_id", "recipient_id":
+			id, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || id <= 0 {
+				f.close()
+				return nil, errFormInvalid
+			}
+			if name == "chat_id" {
+				f.bundle.chatID = &id
+			} else {
+				f.bundle.recipientID = &id
+			}
 		case "duration_ms":
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 {
@@ -335,6 +364,8 @@ func (m *MediaServer) UploadAttachment(w http.ResponseWriter, r *http.Request, p
 		switch {
 		case forImport:
 			rate = RateImportUpload
+		case f.purpose == string(UploadPurposeKeyBundle):
+			rate = RateKeyBundle
 		case f.encrypted && f.part != "":
 			rate = RateUploadPart
 		}
@@ -357,10 +388,15 @@ func (m *MediaServer) UploadAttachment(w http.ResponseWriter, r *http.Request, p
 		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "crop_size", Message: "send crop_x, crop_y and crop_size together"})
 		return
 	}
+	bundle, ok := form.bundle.target()
+	if !ok {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "recipient_id", Message: "send chat_id and recipient_id together"})
+		return
+	}
 	a, tags, err := m.o.Service.UploadWithTags(r.Context(), media.Upload{
 		UploaderID: p.UserID, Purpose: form.purpose, Kind: form.kind, Filename: form.filename,
 		Body: form.file, DurationMS: form.durationMS, Waveform: form.waveform, StartMS: form.startMS, EndMS: form.endMS, Crop: crop,
-		ForImport: forImport, Encrypted: form.encrypted, Part: form.part,
+		ForImport: forImport, Encrypted: form.encrypted, Part: form.part, Bundle: bundle,
 	})
 	if err != nil {
 		m.uploadFailed(w, r, err)
@@ -376,6 +412,8 @@ func (m *MediaServer) UploadAttachment(w http.ResponseWriter, r *http.Request, p
 func (m *MediaServer) uploadFailed(w http.ResponseWriter, r *http.Request, err error) {
 	var tooLarge *http.MaxBytesError
 	switch {
+	case errors.Is(err, media.ErrBundleTarget):
+		WriteProblem(w, http.StatusForbidden, ErrorCodeForbidden)
 	case errors.Is(err, media.ErrTooLarge), errors.Is(err, media.ErrImageTooLarge), errors.As(err, &tooLarge):
 		WriteProblem(w, http.StatusRequestEntityTooLarge, ErrorCodePayloadTooLarge)
 	case errors.Is(err, media.ErrUnsupported):

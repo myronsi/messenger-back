@@ -64,6 +64,11 @@ Changes compared to v1:
   `chats.history_for_link_joins`, `participants.history_pending` with a partial index. Check constraints allow
   `encrypted_since` only on direct chats and groups that are not channels, and no public name while a group is
   encrypted ([e2ee-groups.md](e2ee-groups.md)). The down migration refuses while encrypted groups exist.
+- Key bundles (migration 000078): `attachments.recipient_id` (`ON DELETE SET NULL`) and purpose `key_bundle`, which must
+  be encrypted, have a `chat_id` and no `part`; only bundles have a recipient. Partial indexes on `recipient_id` and on
+  `created_at` of bundles. `upload_sessions.chat_id` and `recipient_id` carry the target to `complete`. Account
+  deletion deletes the bundles of the account in its transaction ([e2ee-keys.md](e2ee-keys.md)). The down migration
+  refuses while bundles or bundle sessions exist.
 
 ## Foreign keys and account deletion
 

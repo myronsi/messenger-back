@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.73
+  version: 2.1.0-alpha.74
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -1717,12 +1717,17 @@ paths:
         A sticker (`purpose: sticker`) that is already a 512×512 WebP within the sticker limits is stored the same
         way, and its smaller copies follow in the background; until then they are served from the original.
 
-        `encrypted: true` (only `purpose: message`, for chats with end-to-end encryption, `docs/e2ee-media.md`): the
+        `encrypted: true` (`purpose: message` or `key_bundle`, for chats with end-to-end encryption, `docs/e2ee-media.md`): the
         file is ciphertext the server never reads. It is stored as `application/octet-stream` with no file name, no
         thumbnail, display copy, placeholder or optimized copy, and the multipart file name and content type are
         ignored. `kind` is required and is only what the sender declares; `part` marks an encrypted `thumbnail` (at
         most 1 MiB) or `display` copy of another file. The size limit is that of the declared kind. Encrypted
         thumbnails and display copies have their own limit of 120 per minute (burst 40).
+
+        `purpose: key_bundle` (`docs/e2ee-keys.md`): the room keys of an end-to-end encrypted group for one other
+        member. Needs `encrypted: true`, `kind: file`, `chat_id` and `recipient_id`, sent before the file part; at
+        most 100 MiB and 30 bundles per hour (burst 10). `403` when the group is not encrypted now, is a channel, or
+        the caller or the recipient is not a member. A bundle is deleted after 30 days.
       parameters:
         - name: import_id
           in: query
@@ -1748,6 +1753,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /attachments/{attachment_id}/content:
     parameters:
@@ -1760,7 +1766,8 @@ paths:
       summary: Download an attachment
       description: |
         Only the uploader and members of a chat in which a message using the attachment is visible to them can
-        download it. The answer is the file, or a `302` redirect to a short-lived signed URL of the object
+        download it. A key bundle (`purpose: key_bundle`) only its uploader and its recipient, while both are members
+        of its group, and for 30 days. The answer is the file, or a `302` redirect to a short-lived signed URL of the object
         storage. Images, audio and video are sent `inline`; everything else as a download
         (`Content-Disposition: attachment`, `application/octet-stream`), always with
         `X-Content-Type-Options: nosniff`. An encrypted attachment (`encrypted: true`) is always sent as a download
@@ -1857,8 +1864,9 @@ paths:
         For large files: the client sends the file in chunks of `chunk_size` bytes with
         `PUT /upload-sessions/{upload_id}/chunks`, can ask how much arrived with `GET`, and finishes with
         `POST /upload-sessions/{upload_id}/complete`, which checks the file like `POST /attachments`. Sessions
-        without progress for 24 hours are deleted. At most 5 open sessions per user. `encrypted`, `kind` and `part`
-        work as in `POST /attachments`.
+        without progress for 24 hours are deleted. At most 5 open sessions per user. `encrypted`, `kind`, `part`,
+        `chat_id` and `recipient_id` work as in `POST /attachments`; a key bundle's group and recipient are checked
+        again on `complete`.
       requestBody:
         required: true
         content:
@@ -1875,6 +1883,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /upload-sessions/{upload_id}:
     parameters:
@@ -7235,7 +7244,8 @@ paths:
       summary: Device and cross-signing keys of users
       description: |
         Matrix `POST /keys/query` shape. Only the caller's own keys and those of people who share a direct chat with the
-        caller (message requests included) are returned; blocks in either direction hide them. Anyone else looks like a
+        caller (message requests included) or an end-to-end encrypted group (not a channel, not switched off) are
+        returned; blocks in either direction hide them. Anyone else looks like a
         user without keys. `user_signing_keys` holds only the caller's own key. No device names or other session details.
       requestBody:
         required: true
@@ -7354,8 +7364,8 @@ paths:
       description: |
         Matrix `PUT /sendToDevice` shape. Event types start with `m.`, `org.matrix.` or `io.messenger.`. The reach rule
         of `queryE2EEKeys` applies; messages to anyone else are dropped without an error. `*` means every device of
-        that user. Each inbox holds at most 1,000 messages or 8 MiB, and at most 200 of them from one other user;
-        messages over these limits are dropped. Every device that received something gets `e2ee_sync`.
+        that user. Each inbox holds at most 10,000 messages or 64 MiB, and at most 200 of them from one other user;
+        messages over these limits are dropped. At most 120 requests per minute (burst 120) per user. Every device that received something gets `e2ee_sync`.
       requestBody:
         required: true
         content:
@@ -9409,7 +9419,10 @@ components:
         `chat_wallpaper`: a still image (JPEG, PNG, WebP or HEIC) of at most 10 MB; no GIF or video. Use it with
         `PUT /me/wallpapers/default` or `PUT /chats/{chat_id}/wallpaper`. Its uploader can load it, and the other
         person of a direct chat once it was set there for both.
-      enum: [message, avatar, sticker, profile_music, profile_background, emoji, chat_wallpaper]
+
+        `key_bundle`: encrypted room keys of an end-to-end encrypted group for one other member, with `chat_id` and
+        `recipient_id` (see `uploadAttachment`).
+      enum: [message, avatar, sticker, profile_music, profile_background, emoji, chat_wallpaper, key_bundle]
     UploadAttachmentRequest:
       type: object
       required: [file, purpose]
@@ -9425,6 +9438,14 @@ components:
             The file is ciphertext for a chat with end-to-end encryption; only with `purpose: message` and `kind`
             (see `uploadAttachment`).
         part: { $ref: "#/components/schemas/AttachmentPart" }
+        chat_id:
+          description: |
+            `purpose: key_bundle` only: the end-to-end encrypted group the bundle is for. Both the caller and
+            `recipient_id` must be members of it.
+          $ref: "#/components/schemas/Id"
+        recipient_id:
+          description: "`purpose: key_bundle` only: the one member who may download the bundle besides the caller."
+          $ref: "#/components/schemas/Id"
         duration_ms:
           type: integer
           minimum: 0
@@ -9580,6 +9601,14 @@ components:
           type: boolean
           description: See `uploadAttachment`.
         part: { $ref: "#/components/schemas/AttachmentPart" }
+        chat_id:
+          description: |
+            `purpose: key_bundle` only: the end-to-end encrypted group the bundle is for. Both the caller and
+            `recipient_id` must be members of it.
+          $ref: "#/components/schemas/Id"
+        recipient_id:
+          description: "`purpose: key_bundle` only: the one member who may download the bundle besides the caller."
+          $ref: "#/components/schemas/Id"
         filename:
           type: string
           minLength: 1

@@ -40,6 +40,7 @@ func attachmentFrom(a sqlcdb.Attachment) Attachment {
 		AudioAlbum:      a.AudioAlbum,
 		Encrypted:       a.Encrypted,
 		Part:            a.Part,
+		RecipientID:     a.RecipientID,
 	}
 }
 
@@ -77,7 +78,7 @@ func (r attachmentRepo) Create(ctx context.Context, a NewAttachment) (Attachment
 			Waveform: a.Waveform, Purpose: a.Purpose, Kind: a.Kind, Filename: a.Filename,
 			Variants: a.Variants.encode(), Placeholder: a.Placeholder, ProcessingState: a.ProcessingState,
 			AudioTitle: a.AudioTitle, AudioArtist: a.AudioArtist, AudioAlbum: a.AudioAlbum,
-			Encrypted: a.Encrypted, Part: a.Part,
+			Encrypted: a.Encrypted, Part: a.Part, RecipientID: a.RecipientID,
 		})
 		out = attachmentFrom(row)
 		return err
@@ -226,6 +227,13 @@ func (r attachmentRepo) Unreferenced(ctx context.Context, olderThan time.Time, l
 		out[i] = UnreferencedAttachment{ID: row.ID, StorageKey: row.StorageKey, ThumbnailKey: row.ThumbnailKey}
 	}
 	return out, nil
+}
+
+func (r attachmentRepo) ExpiredKeyBundles(ctx context.Context, olderThan time.Time, limit int) ([]uuid.UUID, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	ids, err := r.s.q.ListExpiredKeyBundles(ctx, sqlcdb.ListExpiredKeyBundlesParams{OlderThan: olderThan, MaxRows: clampLimit(limit)})
+	return ids, mapError(err)
 }
 
 func (r attachmentRepo) DeleteIfUnreferenced(ctx context.Context, id uuid.UUID) ([]string, bool, error) {

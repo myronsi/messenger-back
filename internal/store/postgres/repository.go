@@ -495,6 +495,7 @@ type Attachment struct {
 	AudioAlbum      *string
 	Encrypted       bool
 	Part            *string
+	RecipientID     *int64
 }
 
 // NewAttachment describes a file that was stored under StorageKey.
@@ -520,6 +521,7 @@ type NewAttachment struct {
 	AudioAlbum      *string
 	Encrypted       bool
 	Part            *string
+	RecipientID     *int64
 }
 
 // AttachmentLink is a message that uses an attachment.
@@ -581,6 +583,7 @@ type AttachmentRepository interface {
 	// DeleteIfUnreferenced deletes the row when it is still unused and returns its storage keys; deleted is false
 	// when something started using it meanwhile.
 	DeleteIfUnreferenced(ctx context.Context, id uuid.UUID) (keys []string, deleted bool, err error)
+	ExpiredKeyBundles(ctx context.Context, olderThan time.Time, limit int) ([]uuid.UUID, error)
 	// SetUserAvatar makes the attachment the user's avatar and the current entry of the history; nil removes
 	// the avatar.
 	SetUserAvatar(ctx context.Context, userID int64, attachmentID *uuid.UUID) error

@@ -75,7 +75,7 @@ func (c Config) withDefaults() Config {
 	def(&c.MaxSignatures, 100)
 	def(&c.MaxToDeviceMessages, 1000)
 	def(&c.MaxToDeviceBytes, 64<<10)
-	def(&c.InboxEntries, 1000)
+	def(&c.InboxEntries, 10_000)
 	def(&c.MaxSyncEvents, 100)
 	def(&c.AccountDataBytes, 64<<10)
 	def(&c.AuthDataBytes, 16<<10)
@@ -89,7 +89,7 @@ func (c Config) withDefaults() Config {
 		c.AccountDataTotal = 256 << 10
 	}
 	if c.InboxBytes <= 0 {
-		c.InboxBytes = 8 << 20
+		c.InboxBytes = 64 << 20
 	}
 	if c.BackupBytes <= 0 {
 		c.BackupBytes = 128 << 20

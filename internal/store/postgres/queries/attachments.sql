@@ -1,10 +1,22 @@
 -- name: CreateAttachment :one
 INSERT INTO attachments (uploader_id, chat_id, storage_key, thumbnail_key, mime_type, size, width, height, duration, waveform, purpose, kind, filename,
-                         variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part)
+                         variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part, recipient_id)
 VALUES (@uploader_id, @chat_id, @storage_key, @thumbnail_key, @mime_type, @size, @width, @height, @duration, @waveform, @purpose, @kind, @filename,
         @variants, sqlc.narg(placeholder), sqlc.narg(processing_state), sqlc.narg(audio_title), sqlc.narg(audio_artist), sqlc.narg(audio_album),
-        @encrypted, sqlc.narg(part))
+        @encrypted, sqlc.narg(part), sqlc.narg(recipient_id))
 RETURNING *;
+
+-- name: DeleteKeyBundlesOfUser :many
+DELETE FROM attachments
+WHERE purpose = 'key_bundle' AND (uploader_id = @user_id OR recipient_id = @user_id)
+RETURNING storage_key;
+
+-- name: ListExpiredKeyBundles :many
+SELECT a.id FROM attachments a
+WHERE a.purpose = 'key_bundle'
+  AND (a.created_at < @older_than OR a.uploader_id IS NULL OR a.recipient_id IS NULL)
+ORDER BY a.created_at
+LIMIT @max_rows;
 
 -- name: GetAttachment :one
 SELECT * FROM attachments WHERE id = @id;

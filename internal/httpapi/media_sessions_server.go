@@ -81,6 +81,8 @@ func presentSession(s postgres.UploadSession) UploadSession {
 
 func (m *MediaServer) sessionFailed(w http.ResponseWriter, r *http.Request, sess postgres.UploadSession, err error) {
 	switch {
+	case errors.Is(err, media.ErrBundleTarget):
+		WriteProblem(w, http.StatusForbidden, ErrorCodeForbidden)
 	case errors.Is(err, media.ErrNoAccess):
 		WriteProblem(w, http.StatusNotFound, ErrorCodeNotFound)
 	case errors.Is(err, media.ErrUploadOffset), errors.Is(err, media.ErrUploadIncomplete):
@@ -108,8 +110,31 @@ func (m *MediaServer) CreateUploadSession(w http.ResponseWriter, r *http.Request
 		part = string(*body.Part)
 	}
 	rate := RateUpload
-	if encrypted && part != "" {
+	switch {
+	case body.Purpose == UploadPurposeKeyBundle:
+		rate = RateKeyBundle
+	case encrypted && part != "":
 		rate = RateUploadPart
+	}
+	var ids bundleIDs
+	for _, f := range []struct {
+		name string
+		in   *Id
+		out  **int64
+	}{{"chat_id", body.ChatId, &ids.chatID}, {"recipient_id", body.RecipientId, &ids.recipientID}} {
+		if f.in == nil {
+			continue
+		}
+		id, ok := parseID(w, f.name, *f.in)
+		if !ok {
+			return
+		}
+		*f.out = &id
+	}
+	bundle, ok := ids.target()
+	if !ok {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "recipient_id", Message: "send chat_id and recipient_id together"})
+		return
 	}
 	if !allow(w, r, m.o.Limiter, rate, strconv.FormatInt(p.UserID, 10), m.o.Log) {
 		return
@@ -120,7 +145,7 @@ func (m *MediaServer) CreateUploadSession(w http.ResponseWriter, r *http.Request
 	}
 	sess, err := m.o.Service.CreateSession(r.Context(), media.NewSession{
 		UploaderID: p.UserID, Purpose: string(body.Purpose), Kind: kind, Filename: body.Filename, Size: body.Size,
-		Encrypted: encrypted, Part: part,
+		Encrypted: encrypted, Part: part, Bundle: bundle,
 	})
 	if err != nil {
 		m.sessionFailed(w, r, sess, err)

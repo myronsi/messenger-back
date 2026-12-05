@@ -379,9 +379,14 @@ func (s *Store) deleteAccount(ctx context.Context, id int64, stillDue func(ctx c
 			}
 		}
 
+		bundleKeys, err := q.DeleteKeyBundlesOfUser(ctx, &id)
+		if err != nil {
+			return err
+		}
 		if out.AttachmentKeys, err = q.ListAttachmentKeysOfChats(ctx, doomed); err != nil {
 			return err
 		}
+		out.AttachmentKeys = append(out.AttachmentKeys, bundleKeys...)
 		all, err := q.ListChatIDsOfUser(ctx, id)
 		if err != nil {
 			return err

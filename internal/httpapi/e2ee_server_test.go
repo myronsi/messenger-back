@@ -18,6 +18,7 @@ import (
 	"github.com/myronsi/messenger-back/internal/config"
 	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/observability"
+	"github.com/myronsi/messenger-back/internal/store/redis"
 )
 
 type e2eeEnv struct {
@@ -25,7 +26,9 @@ type e2eeEnv struct {
 	ended chan []uuid.UUID
 }
 
-func newE2EEEnv(t *testing.T) *e2eeEnv {
+func newE2EEEnv(t *testing.T) *e2eeEnv { return newE2EEEnvWith(t, false) }
+
+func newE2EEEnvWith(t *testing.T, limited bool) *e2eeEnv {
 	t.Helper()
 	store, rdb := newPostgres(t), newRedis(t)
 	log := observability.NewLogger(&bytes.Buffer{}, 0, "test")
@@ -43,12 +46,16 @@ func newE2EEEnv(t *testing.T) *e2eeEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var limiter RateAllower
+	if limited {
+		limiter = redis.NewRateLimiter(rdb, "t"+uuid.NewString()+":")
+	}
 	svc, err = e2ee.New(e2ee.Config{ServerName: "messenger"}, store.E2EE(), authSvc, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	api := NewServer(NewAuthServer(AuthOptions{Service: authSvc, Log: log, BasePath: apiBase, CookieSecure: true}), nil).
-		WithE2EE(NewE2EEServer(E2EEOptions{Service: svc, Log: log}))
+		WithE2EE(NewE2EEServer(E2EEOptions{Service: svc, Log: log, Limiter: limiter}))
 	return &e2eeEnv{ended: ended, authEnv: &authEnv{store: store, router: NewRouter(Options{
 		HTTP:    config.HTTP{BasePath: apiBase, RequestTimeout: 10 * time.Second, ReadinessTimeout: time.Second, MaxBodyBytes: 1 << 16},
 		Log:     log,
