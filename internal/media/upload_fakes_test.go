@@ -107,7 +107,7 @@ func (m *memAttachments) Create(_ context.Context, n postgres.NewAttachment) (po
 		StorageKey: n.StorageKey, ThumbnailKey: n.ThumbnailKey, MimeType: n.MimeType, Size: n.Size, Width: n.Width,
 		Height: n.Height, Duration: n.Duration, Waveform: n.Waveform, CreatedAt: time.Now(),
 		Variants: n.Variants, Placeholder: n.Placeholder, ProcessingState: n.ProcessingState,
-		AudioTitle: n.AudioTitle, AudioArtist: n.AudioArtist, AudioAlbum: n.AudioAlbum,
+		AudioTitle: n.AudioTitle, AudioArtist: n.AudioArtist, AudioAlbum: n.AudioAlbum, Encrypted: n.Encrypted, Part: n.Part,
 	}
 	if a.Variants == nil {
 		a.Variants = postgres.Variants{}
@@ -260,7 +260,7 @@ func (m *memSessions) Create(_ context.Context, n postgres.NewUploadSession) (po
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := postgres.UploadSession{ID: uuid.New(), UploaderID: n.UploaderID, Purpose: n.Purpose, Kind: n.Kind, Filename: n.Filename,
-		Size: n.Size, ChunkSize: n.ChunkSize, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+		Size: n.Size, ChunkSize: n.ChunkSize, CreatedAt: time.Now(), UpdatedAt: time.Now(), Encrypted: n.Encrypted, Part: n.Part}
 	m.rows[s.ID] = s
 	return s, nil
 }

@@ -236,6 +236,24 @@ func (e AttachmentKind) Valid() bool {
 	}
 }
 
+// Defines values for AttachmentPart.
+const (
+	AttachmentPartDisplay   AttachmentPart = "display"
+	AttachmentPartThumbnail AttachmentPart = "thumbnail"
+)
+
+// Valid indicates whether the value is a known member of the AttachmentPart enum.
+func (e AttachmentPart) Valid() bool {
+	switch e {
+	case AttachmentPartDisplay:
+		return true
+	case AttachmentPartThumbnail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CallKind.
 const (
 	CallKindDirect CallKind = "direct"
@@ -608,6 +626,7 @@ const (
 	CreateUploadSessionRequestKindFile  CreateUploadSessionRequestKind = "file"
 	CreateUploadSessionRequestKindImage CreateUploadSessionRequestKind = "image"
 	CreateUploadSessionRequestKindVideo CreateUploadSessionRequestKind = "video"
+	CreateUploadSessionRequestKindVoice CreateUploadSessionRequestKind = "voice"
 )
 
 // Valid indicates whether the value is a known member of the CreateUploadSessionRequestKind enum.
@@ -620,6 +639,8 @@ func (e CreateUploadSessionRequestKind) Valid() bool {
 	case CreateUploadSessionRequestKindImage:
 		return true
 	case CreateUploadSessionRequestKindVideo:
+		return true
+	case CreateUploadSessionRequestKindVoice:
 		return true
 	default:
 		return false
@@ -2254,7 +2275,7 @@ type Attachment struct {
 	// AnimationUrl A GIF as a muted, looping MP4, much smaller than the GIF; `null` until made or for other files.
 	AnimationUrl *string `json:"animation_url,omitempty"`
 
-	// ContentType Detected by the server
+	// ContentType Detected by the server; `application/octet-stream` for an encrypted attachment.
 	ContentType string `json:"content_type"`
 
 	// DisplayUrl At most 1600 px to show in an image viewer instead of the original; `null` for small images and GIFs, which are shown as they are.
@@ -2265,13 +2286,22 @@ type Attachment struct {
 	// in another message.
 	Drawing    *Drawing `json:"drawing,omitempty"`
 	DurationMs *int     `json:"duration_ms,omitempty"`
-	Filename   string   `json:"filename"`
-	Height     *int     `json:"height,omitempty"`
+
+	// Encrypted Ciphertext of a chat with end-to-end encryption (`docs/e2ee-media.md`). The key, the real type and the
+	// name are inside the message's envelope. `width`, `height`, `thumbnail_url`, `display_url`,
+	// `placeholder`, `processing`, `duration_ms` and `waveform` are `null` for it.
+	Encrypted *bool `json:"encrypted,omitempty"`
+
+	// Filename Empty for an encrypted attachment; its name is inside the message's ciphertext.
+	Filename string `json:"filename"`
+	Height   *int   `json:"height,omitempty"`
 
 	// Id ID of an uploaded attachment (a UUID, unlike the decimal IDs of messages, users and chats).
 	//
 	// Examples: 5f0c8a64-2f2b-4c7e-9d0e-6b1f3a2c4d5e
-	Id   AttachmentRef  `json:"id"`
+	Id AttachmentRef `json:"id"`
+
+	// Kind For an encrypted attachment, the kind its sender declared.
 	Kind AttachmentKind `json:"kind"`
 
 	// MessageUrl Stickers only; a 320 px WebP for messages.
@@ -2279,6 +2309,9 @@ type Attachment struct {
 
 	// PanelUrl Stickers only; a still 128 px WebP for pickers and lists.
 	PanelUrl *string `json:"panel_url,omitempty"`
+
+	// Part Encrypted attachments only: `thumbnail` or `display` for a part, `null` for the file itself.
+	Part *AttachmentPart `json:"part,omitempty"`
 
 	// Placeholder A ThumbHash (base64) of the image or video poster, to draw a blurred preview before the thumbnail arrives.
 	Placeholder *string `json:"placeholder,omitempty"`
@@ -2322,6 +2355,10 @@ type AttachmentDrawing struct {
 
 // AttachmentKind defines model for AttachmentKind.
 type AttachmentKind string
+
+// AttachmentPart Encrypted uploads only: an encrypted thumbnail (at most 1 MiB) or smaller display copy of another encrypted
+// file of the same message. Which file it belongs to is known only inside the message's ciphertext.
+type AttachmentPart string
 
 // AttachmentRef ID of an uploaded attachment (a UUID, unlike the decimal IDs of messages, users and chats).
 //
@@ -2808,8 +2845,8 @@ type ContentReportReason string
 
 // ContentReportRequest defines model for ContentReportRequest.
 type ContentReportRequest struct {
-	// Franked Message reports only: the decrypted text and franking key of encrypted messages in the report, the
-	// reported one and up to 5 before and after it that the reporter can read. The server checks each against
+	// Franked Message reports only: the decrypted text (or content) and franking key of encrypted messages in the
+	// report, the reported one and up to 5 before and after it that the reporter can read. The server checks each against
 	// the message's stamp; only checked text reaches moderation, marked as verified. A message that does not
 	// check out, has no stamp or is not in the report answers `422` (field `franked`).
 	Franked *[]FrankedMessage `json:"franked,omitempty"`
@@ -2866,8 +2903,18 @@ type CreateStickerPackRequest struct {
 
 // CreateUploadSessionRequest defines model for CreateUploadSessionRequest.
 type CreateUploadSessionRequest struct {
-	Filename string                          `json:"filename"`
-	Kind     *CreateUploadSessionRequestKind `json:"kind,omitempty"`
+	// Encrypted See `uploadAttachment`.
+	Encrypted *bool `json:"encrypted,omitempty"`
+
+	// Filename Ignored with `encrypted`; send a neutral name.
+	Filename string `json:"filename"`
+
+	// Kind Required with `encrypted`; `voice` only with `encrypted`.
+	Kind *CreateUploadSessionRequestKind `json:"kind,omitempty"`
+
+	// Part Encrypted uploads only: an encrypted thumbnail (at most 1 MiB) or smaller display copy of another encrypted
+	// file of the same message. Which file it belongs to is known only inside the message's ciphertext.
+	Part *AttachmentPart `json:"part,omitempty"`
 
 	// Purpose `message`: an animated WebP keeps its frames (at most 300); the server removes its metadata and checks every
 	// frame. `avatar` and `profile_background` take only still WebP (`415` otherwise).
@@ -2902,7 +2949,7 @@ type CreateUploadSessionRequest struct {
 	Size int64 `json:"size"`
 }
 
-// CreateUploadSessionRequestKind defines model for CreateUploadSessionRequest.Kind.
+// CreateUploadSessionRequestKind Required with `encrypted`; `voice` only with `encrypted`.
 type CreateUploadSessionRequestKind string
 
 // Cursor Opaque cursor; `null` when there are no more results.
@@ -3415,8 +3462,14 @@ type ForwardedFrom struct {
 	SenderName string `json:"sender_name"`
 }
 
-// FrankedMessage defines model for FrankedMessage.
+// FrankedMessage `text` for a `text` message, `content` for a `file` or `voice` message.
 type FrankedMessage struct {
+	// Content The whole decrypted content of a `file` or `voice` message (`docs/e2ee-media.md`), which the server checks
+	// in Matrix canonical JSON. For the reported message the server keeps the keys of its files (not of
+	// thumbnails or display copies) wrapped, only while the report is open, so moderators can see them; for the
+	// other messages it keeps only caption and file names.
+	Content *map[string]interface{} `json:"content,omitempty"`
+
 	// FrankingKey The 32-byte franking key from inside the ciphertext, unpadded base64.
 	FrankingKey string `json:"franking_key"`
 
@@ -3426,7 +3479,18 @@ type FrankedMessage struct {
 	MessageId Id `json:"message_id"`
 
 	// Text The decrypted text, exactly as the sender committed to it.
-	Text string `json:"text"`
+	Text  *string `json:"text,omitempty"`
+	union json.RawMessage
+}
+
+// FrankedMessage0 defines model for FrankedMessage.0.
+type FrankedMessage0 struct {
+	Content interface{} `json:"content,omitempty"`
+}
+
+// FrankedMessage1 defines model for FrankedMessage.1.
+type FrankedMessage1 struct {
+	Text interface{} `json:"text,omitempty"`
 }
 
 // Group defines model for Group.
@@ -3846,6 +3910,8 @@ type Message struct {
 	Attachment *Attachment `json:"attachment"`
 
 	// Attachments Ordered images and videos of an album. The first item is also returned as attachment for older clients.
+	// For an encrypted message (`encrypted`) with more than one upload: its files in order, then their
+	// thumbnails and display copies (`Attachment.part`), at most 30.
 	Attachments *[]Attachment `json:"attachments,omitempty"`
 
 	// ChatId Decimal ID as a string (Snowflake IDs exceed 2^53).
@@ -4945,6 +5011,10 @@ type SendMessageRequest struct {
 	// AttachmentIds Ordered IDs of two to ten image or video uploads for one file message.
 	AttachmentIds *[]AttachmentRef `json:"attachment_ids,omitempty"`
 
+	// AttachmentParts With `encrypted` only: the encrypted thumbnails and display copies (`part`) of the message's files. Which
+	// part belongs to which file is only inside the ciphertext.
+	AttachmentParts *[]AttachmentRef `json:"attachment_parts,omitempty"`
+
 	// ClientTempId Client-generated ID that makes sending idempotent and ties acks and errors to the send.
 	ClientTempId ClientTempId `json:"client_temp_id"`
 
@@ -4957,15 +5027,20 @@ type SendMessageRequest struct {
 	// instead of the sender's own upload: that is how a member draws on an image someone sent.
 	Drawings *[]AttachmentDrawing `json:"drawings,omitempty"`
 
-	// Encrypted The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. Only
-	// with `type: text` and without `content`, attachments, sticker, drawings, poll, contact or location;
-	// `reply_to` works as usual. In an encrypted chat a request without it answers `409 chat_encrypted`.
+	// Encrypted The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. With
+	// `type: text`, or with `type: file` or `voice` and the message's encrypted uploads (`attachment_id` or
+	// `attachment_ids`, plus `attachment_parts`); never with `content`, sticker, drawings, poll, contact or
+	// location. `reply_to` works as usual. In an encrypted chat a request without it answers
+	// `409 chat_encrypted`, and so does an envelope with a plain upload; an encrypted upload in another chat
+	// answers `409 chat_not_encrypted`. An album holds only declared `image` and `video` files, a voice
+	// message one declared `voice` or `audio` file.
 	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
 
 	// FrankingCommitment With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
-	// 32-byte franking key for this message and put it inside the ciphertext. The server stamps it
-	// (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
-	// verified text.
+	// 32-byte franking key for this message and put it inside the ciphertext. For `file` and `voice` messages
+	// the HMAC covers the Matrix canonical JSON of the whole decrypted content (caption, file names, file keys
+	// and hashes) instead of the text. The server stamps it (`Message.franking`) so a report can later prove the
+	// content. Without it the message cannot be reported with verified content.
 	FrankingCommitment *string `json:"franking_commitment,omitempty"`
 
 	// Location The place of a `location` message.
@@ -5657,11 +5732,19 @@ type UploadAttachmentRequest struct {
 	// DurationMs Length of a voice message
 	DurationMs *int `json:"duration_ms,omitempty"`
 
+	// Encrypted The file is ciphertext for a chat with end-to-end encryption; only with `purpose: message` and `kind`
+	// (see `uploadAttachment`).
+	Encrypted *bool `json:"encrypted,omitempty"`
+
 	// EndMs `profile_music`: where the kept part ends, at most 30 s after `start_ms`. `sticker` from a video or GIF: at
 	// most 3 s after `start_ms`.
 	EndMs *int               `json:"end_ms,omitempty"`
 	File  openapi_types.File `json:"file"`
 	Kind  *AttachmentKind    `json:"kind,omitempty"`
+
+	// Part Encrypted uploads only: an encrypted thumbnail (at most 1 MiB) or smaller display copy of another encrypted
+	// file of the same message. Which file it belongs to is known only inside the message's ciphertext.
+	Part *AttachmentPart `json:"part,omitempty"`
 
 	// Purpose `message`: an animated WebP keeps its frames (at most 300); the server removes its metadata and checks every
 	// frame. `avatar` and `profile_background` take only still WebP (`415` otherwise).
@@ -9413,6 +9496,140 @@ func (a SessionLimitProblem) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return json.Marshal(object)
+}
+
+// AsFrankedMessage0 returns the union data inside the FrankedMessage as a FrankedMessage0
+func (t FrankedMessage) AsFrankedMessage0() (FrankedMessage0, error) {
+	var body FrankedMessage0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFrankedMessage0 overwrites any union data inside the FrankedMessage as the provided FrankedMessage0
+func (t *FrankedMessage) FromFrankedMessage0(v FrankedMessage0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFrankedMessage0 performs a merge with any union data inside the FrankedMessage, using the provided FrankedMessage0
+func (t *FrankedMessage) MergeFrankedMessage0(v FrankedMessage0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFrankedMessage1 returns the union data inside the FrankedMessage as a FrankedMessage1
+func (t FrankedMessage) AsFrankedMessage1() (FrankedMessage1, error) {
+	var body FrankedMessage1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFrankedMessage1 overwrites any union data inside the FrankedMessage as the provided FrankedMessage1
+func (t *FrankedMessage) FromFrankedMessage1(v FrankedMessage1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFrankedMessage1 performs a merge with any union data inside the FrankedMessage, using the provided FrankedMessage1
+func (t *FrankedMessage) MergeFrankedMessage1(v FrankedMessage1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FrankedMessage) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.Content != nil {
+		object["content"], err = json.Marshal(t.Content)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'content': %w", err)
+		}
+	}
+
+	object["franking_key"], err = json.Marshal(t.FrankingKey)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'franking_key': %w", err)
+	}
+
+	object["message_id"], err = json.Marshal(t.MessageId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'message_id': %w", err)
+	}
+
+	if t.Text != nil {
+		object["text"], err = json.Marshal(t.Text)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'text': %w", err)
+		}
+	}
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *FrankedMessage) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["content"]; found {
+		err = json.Unmarshal(raw, &t.Content)
+		if err != nil {
+			return fmt.Errorf("error reading 'content': %w", err)
+		}
+	}
+
+	if raw, found := object["franking_key"]; found {
+		err = json.Unmarshal(raw, &t.FrankingKey)
+		if err != nil {
+			return fmt.Errorf("error reading 'franking_key': %w", err)
+		}
+	}
+
+	if raw, found := object["message_id"]; found {
+		err = json.Unmarshal(raw, &t.MessageId)
+		if err != nil {
+			return fmt.Errorf("error reading 'message_id': %w", err)
+		}
+	}
+
+	if raw, found := object["text"]; found {
+		err = json.Unmarshal(raw, &t.Text)
+		if err != nil {
+			return fmt.Errorf("error reading 'text': %w", err)
+		}
+	}
+
+	return err
 }
 
 // AsTokenResponse returns the union data inside the LoginResponse as a TokenResponse

@@ -54,6 +54,7 @@ type Deps struct {
 	Messages Messages
 	Metrics  Metrics
 	Franking *franking.Keys
+	Storage  Storage
 	Log      *slog.Logger
 	Now      func() time.Time
 }
@@ -210,7 +211,11 @@ func (s *Service) ReportMessage(ctx context.Context, reporter, chatID, messageID
 	all = append(all, w.Before...)
 	all = append(all, w.Target)
 	all = append(all, w.After...)
-	verified, err := s.verifyFranked(all, chatID, franked)
+	verified, err := s.verifyFranked(ctx, all, chatID, franked)
+	if err != nil {
+		return err
+	}
+	files, err := s.reportFiles(verified[messageID].files)
 	if err != nil {
 		return err
 	}
@@ -224,7 +229,7 @@ func (s *Service) ReportMessage(ctx context.Context, reporter, chatID, messageID
 	}
 	return s.save(ctx, postgres.ContentReport{
 		ReporterID: reporter, Kind: postgres.ContentReportMessage, ChatID: chatID, MessageID: messageID,
-		TargetID: w.Target.SenderID, Reason: reason, Note: note,
+		TargetID: w.Target.SenderID, Reason: reason, Note: note, Files: files,
 	}, c)
 }
 
@@ -300,7 +305,7 @@ func (s *Service) save(ctx context.Context, r postgres.ContentReport, c Copy) er
 	return nil
 }
 
-func (s *Service) copyMessages(ctx context.Context, msgs []scylla.Message, reported int64, verified map[int64]string) ([]CopyMessage, error) {
+func (s *Service) copyMessages(ctx context.Context, msgs []scylla.Message, reported int64, verified map[int64]verifiedContent) ([]CopyMessage, error) {
 	var senderIDs []int64
 	var files []uuid.UUID
 	for i, m := range msgs {
@@ -341,8 +346,12 @@ func (s *Service) copyMessages(ctx context.Context, msgs []scylla.Message, repor
 		}
 		if m.Envelope != nil {
 			c.Encrypted = true
-			if text, ok := verified[m.ID]; ok {
-				c.Text, c.Verified = &text, true
+			if v, ok := verified[m.ID]; ok {
+				c.Verified = true
+				if v.text != "" {
+					c.Text = &v.text
+				}
+				c.Files = append(c.Files, v.names...)
 			}
 		}
 		if m.SenderID != nil {
@@ -357,7 +366,7 @@ func (s *Service) copyMessages(ctx context.Context, msgs []scylla.Message, repor
 			c.ForwardedFromName = &name
 		}
 		for _, a := range m.AttachmentIDs() {
-			if f, ok := attachments[uuid.UUID(a)]; ok {
+			if f, ok := attachments[uuid.UUID(a)]; ok && !f.Encrypted {
 				c.Files = append(c.Files, f.Filename)
 			}
 		}

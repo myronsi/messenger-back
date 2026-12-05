@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.71
+  version: 2.1.0-alpha.72
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -1716,6 +1716,13 @@ paths:
         thumbnail, display copy and placeholder follow in the background (`processing`, then `attachment_updated`).
         A sticker (`purpose: sticker`) that is already a 512×512 WebP within the sticker limits is stored the same
         way, and its smaller copies follow in the background; until then they are served from the original.
+
+        `encrypted: true` (only `purpose: message`, for chats with end-to-end encryption, `docs/e2ee-media.md`): the
+        file is ciphertext the server never reads. It is stored as `application/octet-stream` with no file name, no
+        thumbnail, display copy, placeholder or optimized copy, and the multipart file name and content type are
+        ignored. `kind` is required and is only what the sender declares; `part` marks an encrypted `thumbnail` (at
+        most 1 MiB) or `display` copy of another file. The size limit is that of the declared kind. Encrypted
+        thumbnails and display copies have their own limit of 120 per minute (burst 40).
       parameters:
         - name: import_id
           in: query
@@ -1756,7 +1763,8 @@ paths:
         download it. The answer is the file, or a `302` redirect to a short-lived signed URL of the object
         storage. Images, audio and video are sent `inline`; everything else as a download
         (`Content-Disposition: attachment`, `application/octet-stream`), always with
-        `X-Content-Type-Options: nosniff`.
+        `X-Content-Type-Options: nosniff`. An encrypted attachment (`encrypted: true`) is always sent as a download
+        of its ciphertext, with ranges, and `variant` is ignored for it.
 
         Without a bearer token the request needs `pt`, a playback token from
         `POST /attachments/{attachment_id}/playback`, so a `<video>` or `<audio>` element can stream the file with
@@ -1849,7 +1857,8 @@ paths:
         For large files: the client sends the file in chunks of `chunk_size` bytes with
         `PUT /upload-sessions/{upload_id}/chunks`, can ask how much arrived with `GET`, and finishes with
         `POST /upload-sessions/{upload_id}/complete`, which checks the file like `POST /attachments`. Sessions
-        without progress for 24 hours are deleted. At most 5 open sessions per user.
+        without progress for 24 hours are deleted. At most 5 open sessions per user. `encrypted`, `kind` and `part`
+        work as in `POST /attachments`.
       requestBody:
         required: true
         content:
@@ -8751,8 +8760,8 @@ components:
           type: array
           maxItems: 11
           description: |
-            Message reports only: the decrypted text and franking key of encrypted messages in the report, the
-            reported one and up to 5 before and after it that the reporter can read. The server checks each against
+            Message reports only: the decrypted text (or content) and franking key of encrypted messages in the
+            report, the reported one and up to 5 before and after it that the reporter can read. The server checks each against
             the message's stamp; only checked text reaches moderation, marked as verified. A message that does not
             check out, has no stamp or is not in the report answers `422` (field `franked`).
           items: { $ref: "#/components/schemas/FrankedMessage" }
@@ -9220,6 +9229,12 @@ components:
     AttachmentKind:
       type: string
       enum: [image, audio, voice, video, file]
+    AttachmentPart:
+      type: string
+      enum: [thumbnail, display]
+      description: |
+        Encrypted uploads only: an encrypted thumbnail (at most 1 MiB) or smaller display copy of another encrypted
+        file of the same message. Which file it belongs to is known only inside the message's ciphertext.
     UploadPurpose:
       type: string
       description: |
@@ -9260,6 +9275,12 @@ components:
           format: binary
         purpose: { $ref: "#/components/schemas/UploadPurpose" }
         kind: { $ref: "#/components/schemas/AttachmentKind" }
+        encrypted:
+          type: boolean
+          description: |
+            The file is ciphertext for a chat with end-to-end encryption; only with `purpose: message` and `kind`
+            (see `uploadAttachment`).
+        part: { $ref: "#/components/schemas/AttachmentPart" }
         duration_ms:
           type: integer
           minimum: 0
@@ -9301,11 +9322,26 @@ components:
       required: [id, kind, filename, content_type, size, url]
       properties:
         id: { $ref: "#/components/schemas/AttachmentRef" }
-        kind: { $ref: "#/components/schemas/AttachmentKind" }
-        filename: { type: string }
+        kind:
+          description: For an encrypted attachment, the kind its sender declared.
+          $ref: "#/components/schemas/AttachmentKind"
+        filename:
+          type: string
+          description: Empty for an encrypted attachment; its name is inside the message's ciphertext.
         content_type:
           type: string
-          description: Detected by the server
+          description: Detected by the server; `application/octet-stream` for an encrypted attachment.
+        encrypted:
+          type: boolean
+          description: |
+            Ciphertext of a chat with end-to-end encryption (`docs/e2ee-media.md`). The key, the real type and the
+            name are inside the message's envelope. `width`, `height`, `thumbnail_url`, `display_url`,
+            `placeholder`, `processing`, `duration_ms` and `waveform` are `null` for it.
+        part:
+          description: "Encrypted attachments only: `thumbnail` or `display` for a part, `null` for the file itself."
+          oneOf:
+            - $ref: "#/components/schemas/AttachmentPart"
+            - type: "null"
         size:
           type: integer
           minimum: 0
@@ -9394,8 +9430,17 @@ components:
         purpose: { $ref: "#/components/schemas/UploadPurpose" }
         kind:
           type: string
-          enum: [image, audio, video, file]
-        filename: { type: string, minLength: 1, maxLength: 255 }
+          enum: [image, audio, voice, video, file]
+          description: Required with `encrypted`; `voice` only with `encrypted`.
+        encrypted:
+          type: boolean
+          description: See `uploadAttachment`.
+        part: { $ref: "#/components/schemas/AttachmentPart" }
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Ignored with `encrypted`; send a neutral name.
         size:
           type: integer
           format: int64
@@ -9759,17 +9804,33 @@ components:
         key_id: { type: string, description: Which server key made the tag }
     FrankedMessage:
       type: object
-      required: [message_id, text, franking_key]
+      description: "`text` for a `text` message, `content` for a `file` or `voice` message."
+      required: [message_id, franking_key]
       properties:
         message_id: { $ref: "#/components/schemas/Id" }
         text:
           type: string
           maxLength: 4096
           description: The decrypted text, exactly as the sender committed to it.
+        content:
+          type: object
+          description: |
+            The whole decrypted content of a `file` or `voice` message (`docs/e2ee-media.md`), which the server checks
+            in Matrix canonical JSON. For the reported message the server keeps the keys of its files (not of
+            thumbnails or display copies) wrapped, only while the report is open, so moderators can see them; for the
+            other messages it keeps only caption and file names.
+          additionalProperties: true
         franking_key:
           type: string
           pattern: "^[A-Za-z0-9+/]{43}$"
           description: The 32-byte franking key from inside the ciphertext, unpadded base64.
+      oneOf:
+        - required: [text]
+          properties:
+            content: { not: {} }
+        - required: [content]
+          properties:
+            text: { not: {} }
       additionalProperties: false
     ReplyPreview:
       type: object
@@ -9909,9 +9970,12 @@ components:
           $ref: "#/components/schemas/Sticker"
         attachments:
           type: array
-          description: Ordered images and videos of an album. The first item is also returned as attachment for older clients.
+          description: |
+            Ordered images and videos of an album. The first item is also returned as attachment for older clients.
+            For an encrypted message (`encrypted`) with more than one upload: its files in order, then their
+            thumbnails and display copies (`Attachment.part`), at most 30.
           minItems: 2
-          maxItems: 10
+          maxItems: 30
           items: { $ref: "#/components/schemas/Attachment" }
         reactions:
           type: array
@@ -10299,18 +10363,23 @@ components:
         client_temp_id: { $ref: "#/components/schemas/ClientTempId" }
         encrypted:
           description: |
-            The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. Only
-            with `type: text` and without `content`, attachments, sticker, drawings, poll, contact or location;
-            `reply_to` works as usual. In an encrypted chat a request without it answers `409 chat_encrypted`.
+            The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. With
+            `type: text`, or with `type: file` or `voice` and the message's encrypted uploads (`attachment_id` or
+            `attachment_ids`, plus `attachment_parts`); never with `content`, sticker, drawings, poll, contact or
+            location. `reply_to` works as usual. In an encrypted chat a request without it answers
+            `409 chat_encrypted`, and so does an envelope with a plain upload; an encrypted upload in another chat
+            answers `409 chat_not_encrypted`. An album holds only declared `image` and `video` files, a voice
+            message one declared `voice` or `audio` file.
           $ref: "#/components/schemas/E2EEEnvelope"
         franking_commitment:
           type: string
           pattern: "^[A-Za-z0-9+/]{43}$"
           description: |
             With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
-            32-byte franking key for this message and put it inside the ciphertext. The server stamps it
-            (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
-            verified text.
+            32-byte franking key for this message and put it inside the ciphertext. For `file` and `voice` messages
+            the HMAC covers the Matrix canonical JSON of the whole decrypted content (caption, file names, file keys
+            and hashes) instead of the text. The server stamps it (`Message.franking`) so a report can later prove the
+            content. Without it the message cannot be reported with verified content.
         mentions:
           type: array
           description: |
@@ -10356,6 +10425,14 @@ components:
           description: Ordered IDs of two to ten image or video uploads for one file message.
           minItems: 2
           maxItems: 10
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/AttachmentRef" }
+        attachment_parts:
+          type: array
+          description: |
+            With `encrypted` only: the encrypted thumbnails and display copies (`part`) of the message's files. Which
+            part belongs to which file is only inside the ciphertext.
+          maxItems: 20
           uniqueItems: true
           items: { $ref: "#/components/schemas/AttachmentRef" }
         thread_root_id:
@@ -10433,6 +10510,7 @@ components:
             content: { not: {} }
             attachment_id: { not: {} }
             attachment_ids: { not: {} }
+            attachment_parts: { not: {} }
             drawings: { not: {} }
           if:
             properties:
@@ -10450,6 +10528,7 @@ components:
             content: { type: string, minLength: 1, maxLength: 4096 }
             attachment_id: { not: {} }
             attachment_ids: { not: {} }
+            attachment_parts: { not: {} }
             drawings: { not: {} }
             sticker_id: { not: {} }
     EditMessageRequest:

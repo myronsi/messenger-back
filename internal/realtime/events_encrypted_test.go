@@ -25,7 +25,8 @@ func TestDecodeEncryptedMessageAndEdit(t *testing.T) {
 func TestDecodeRejectsMixedEncryptedEvents(t *testing.T) {
 	cases := map[string]string{
 		"envelope and content":             `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"text","content":"x","encrypted":` + testEnvelope + `}}`,
-		"encrypted file":                   `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"file","attachment_id":"8b4d0b5e-35a1-4f34-9b2a-0d3c1c9a1d11","encrypted":` + testEnvelope + `}}`,
+		"encrypted file with content":      `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"file","content":"x","attachment_id":"8b4d0b5e-35a1-4f34-9b2a-0d3c1c9a1d11","encrypted":` + testEnvelope + `}}`,
+		"parts without envelope":           `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"file","attachment_id":"8b4d0b5e-35a1-4f34-9b2a-0d3c1c9a1d11","attachment_parts":["8b4d0b5e-35a1-4f34-9b2a-0d3c1c9a1d12"]}}`,
 		"encrypted comment":                `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"text","thread_root_id":"4","encrypted":` + testEnvelope + `}}`,
 		"mentions without envelope":        `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"text","content":"x","mentions":["7"]}}`,
 		"unknown envelope field":           `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"text","encrypted":{"algorithm":"m.megolm.v1.aes-sha2","plaintext":"x"}}}`,
@@ -39,5 +40,16 @@ func TestDecodeRejectsMixedEncryptedEvents(t *testing.T) {
 		if _, err := decodeClientEvent([]byte(raw)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestDecodeEncryptedAlbumWithParts(t *testing.T) {
+	ev, err := decodeClientEvent([]byte(`{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"file","encrypted":` + testEnvelope + `,"attachment_ids":["8b4d0b5e-35a1-4f34-9b2a-0d3c1c9a1d11","8b4d0b5e-35a1-4f34-9b2a-0d3c1c9a1d12"],"attachment_parts":["8b4d0b5e-35a1-4f34-9b2a-0d3c1c9a1d13"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := ev.Message
+	if m.Encrypted == nil || m.AttachmentID != nil || len(m.AlbumIDs) != 2 || len(m.Parts) != 1 {
+		t.Fatalf("decoded %+v", m)
 	}
 }

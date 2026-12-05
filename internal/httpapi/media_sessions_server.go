@@ -102,7 +102,16 @@ func (m *MediaServer) CreateUploadSession(w http.ResponseWriter, r *http.Request
 	if !decode(w, r, &body) {
 		return
 	}
-	if !allow(w, r, m.o.Limiter, RateUpload, strconv.FormatInt(p.UserID, 10), m.o.Log) {
+	encrypted := body.Encrypted != nil && *body.Encrypted
+	part := ""
+	if body.Part != nil {
+		part = string(*body.Part)
+	}
+	rate := RateUpload
+	if encrypted && part != "" {
+		rate = RateUploadPart
+	}
+	if !allow(w, r, m.o.Limiter, rate, strconv.FormatInt(p.UserID, 10), m.o.Log) {
 		return
 	}
 	kind := ""
@@ -111,6 +120,7 @@ func (m *MediaServer) CreateUploadSession(w http.ResponseWriter, r *http.Request
 	}
 	sess, err := m.o.Service.CreateSession(r.Context(), media.NewSession{
 		UploaderID: p.UserID, Purpose: string(body.Purpose), Kind: kind, Filename: body.Filename, Size: body.Size,
+		Encrypted: encrypted, Part: part,
 	})
 	if err != nil {
 		m.sessionFailed(w, r, sess, err)

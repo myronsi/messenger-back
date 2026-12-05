@@ -63,8 +63,10 @@ type messageData struct {
 	Type         string     `json:"type"`
 	Content      *string    `json:"content"`
 	AttachmentID *uuid.UUID `json:"-"`
-	ReplyTo      *int64     `json:"-"`
-	ThreadRootID *int64     `json:"-"`
+	AlbumIDs     []uuid.UUID
+	Parts        []uuid.UUID
+	ReplyTo      *int64 `json:"-"`
+	ThreadRootID *int64 `json:"-"`
 	Encrypted    *messages.Envelope
 	Mentions     []int64
 	MentionsAll  bool
@@ -214,6 +216,8 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 			Type         string             `json:"type"`
 			Content      *string            `json:"content"`
 			AttachmentID *string            `json:"attachment_id"`
+			AlbumIDs     []uuid.UUID        `json:"attachment_ids"`
+			Parts        []uuid.UUID        `json:"attachment_parts"`
 			ReplyTo      json.RawMessage    `json:"reply_to"`
 			ThreadRootID json.RawMessage    `json:"thread_root_id"`
 			Encrypted    *messages.Envelope `json:"encrypted"`
@@ -224,8 +228,8 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the message event")
 		}
-		if d.Encrypted == nil && (d.Mentions != nil || d.MentionsAll != nil || d.Commitment != nil) {
-			return clientEvent{}, fail("mentions, mentions_all and franking_commitment go only with encrypted")
+		if d.Encrypted == nil && (d.Mentions != nil || d.MentionsAll != nil || d.Commitment != nil || d.AlbumIDs != nil || d.Parts != nil) {
+			return clientEvent{}, fail("mentions, mentions_all, franking_commitment, attachment_ids and attachment_parts go only with encrypted")
 		}
 		m := &messageData{Type: d.Type, Content: d.Content, Encrypted: d.Encrypted, MentionsAll: d.MentionsAll != nil && *d.MentionsAll}
 		if d.Commitment != nil {
@@ -253,7 +257,13 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 			}
 		case "file", "voice":
 			if d.Encrypted != nil {
-				return clientEvent{}, fail("an encrypted message has type text")
+				if d.Content != nil || m.ThreadRootID != nil {
+					return clientEvent{}, fail("an encrypted message has no content or thread_root_id")
+				}
+				m.AlbumIDs, m.Parts = d.AlbumIDs, d.Parts
+				if d.AttachmentID == nil {
+					break
+				}
 			}
 			if d.AttachmentID == nil {
 				return clientEvent{}, fail("a %s message needs attachment_id", d.Type)

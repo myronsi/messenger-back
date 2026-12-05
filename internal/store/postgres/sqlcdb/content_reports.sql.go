@@ -8,6 +8,8 @@ package sqlcdb
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const countReportsBesideContentReport = `-- name: CountReportsBesideContentReport :one
@@ -33,6 +35,34 @@ func (q *Queries) CountReportsBesideContentReport(ctx context.Context, arg Count
 	var total int64
 	err := row.Scan(&total)
 	return total, err
+}
+
+const deleteContentReportFiles = `-- name: DeleteContentReportFiles :execrows
+DELETE FROM content_report_files WHERE report_id = $1
+`
+
+func (q *Queries) DeleteContentReportFiles(ctx context.Context, reportID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteContentReportFiles, reportID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteContentReportFilesOf = `-- name: DeleteContentReportFilesOf :exec
+DELETE FROM content_report_files f USING content_reports c
+WHERE f.report_id = c.id AND c.reporter_id = $1 AND c.chat_id = $2 AND c.message_id = $3
+`
+
+type DeleteContentReportFilesOfParams struct {
+	ReporterID *int64
+	ChatID     int64
+	MessageID  int64
+}
+
+func (q *Queries) DeleteContentReportFilesOf(ctx context.Context, arg DeleteContentReportFilesOfParams) error {
+	_, err := q.db.Exec(ctx, deleteContentReportFilesOf, arg.ReporterID, arg.ChatID, arg.MessageID)
+	return err
 }
 
 const deleteContentReportsBefore = `-- name: DeleteContentReportsBefore :execrows
@@ -76,6 +106,181 @@ func (q *Queries) GetContentReport(ctx context.Context, arg GetContentReportPara
 		&i.WithdrawnAt,
 	)
 	return i, err
+}
+
+const insertContentReportFile = `-- name: InsertContentReportFile :exec
+INSERT INTO content_report_files (report_id, n, attachment_id, kind, filename, content_type, key_id, wrapped_key, sha256)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+`
+
+type InsertContentReportFileParams struct {
+	ReportID     int64
+	N            int16
+	AttachmentID uuid.UUID
+	Kind         string
+	Filename     string
+	ContentType  string
+	KeyID        string
+	WrappedKey   []byte
+	Sha256       []byte
+}
+
+func (q *Queries) InsertContentReportFile(ctx context.Context, arg InsertContentReportFileParams) error {
+	_, err := q.db.Exec(ctx, insertContentReportFile,
+		arg.ReportID,
+		arg.N,
+		arg.AttachmentID,
+		arg.Kind,
+		arg.Filename,
+		arg.ContentType,
+		arg.KeyID,
+		arg.WrappedKey,
+		arg.Sha256,
+	)
+	return err
+}
+
+const listCheckingContentReportFiles = `-- name: ListCheckingContentReportFiles :many
+SELECT f.report_id, f.n, f.attachment_id, f.kind, f.filename, f.content_type, f.key_id, f.wrapped_key, f.sha256, f.state,
+       f.checked_at, f.created_at, a.storage_key, a.size
+FROM content_report_files f JOIN attachments a ON a.id = f.attachment_id
+WHERE f.state = 'checking'
+ORDER BY f.created_at
+LIMIT $1
+`
+
+type ListCheckingContentReportFilesRow struct {
+	ReportID     int64
+	N            int16
+	AttachmentID uuid.UUID
+	Kind         string
+	Filename     string
+	ContentType  string
+	KeyID        string
+	WrappedKey   []byte
+	Sha256       []byte
+	State        string
+	CheckedAt    *time.Time
+	CreatedAt    time.Time
+	StorageKey   string
+	Size         int64
+}
+
+func (q *Queries) ListCheckingContentReportFiles(ctx context.Context, maxRows int32) ([]ListCheckingContentReportFilesRow, error) {
+	rows, err := q.db.Query(ctx, listCheckingContentReportFiles, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCheckingContentReportFilesRow{}
+	for rows.Next() {
+		var i ListCheckingContentReportFilesRow
+		if err := rows.Scan(
+			&i.ReportID,
+			&i.N,
+			&i.AttachmentID,
+			&i.Kind,
+			&i.Filename,
+			&i.ContentType,
+			&i.KeyID,
+			&i.WrappedKey,
+			&i.Sha256,
+			&i.State,
+			&i.CheckedAt,
+			&i.CreatedAt,
+			&i.StorageKey,
+			&i.Size,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listContentReportFiles = `-- name: ListContentReportFiles :many
+SELECT f.report_id, f.n, f.attachment_id, f.kind, f.filename, f.content_type, f.key_id, f.wrapped_key, f.sha256, f.state,
+       f.checked_at, f.created_at, a.storage_key, a.size
+FROM content_report_files f JOIN attachments a ON a.id = f.attachment_id
+WHERE f.report_id = $1
+ORDER BY f.n
+`
+
+type ListContentReportFilesRow struct {
+	ReportID     int64
+	N            int16
+	AttachmentID uuid.UUID
+	Kind         string
+	Filename     string
+	ContentType  string
+	KeyID        string
+	WrappedKey   []byte
+	Sha256       []byte
+	State        string
+	CheckedAt    *time.Time
+	CreatedAt    time.Time
+	StorageKey   string
+	Size         int64
+}
+
+func (q *Queries) ListContentReportFiles(ctx context.Context, reportID int64) ([]ListContentReportFilesRow, error) {
+	rows, err := q.db.Query(ctx, listContentReportFiles, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListContentReportFilesRow{}
+	for rows.Next() {
+		var i ListContentReportFilesRow
+		if err := rows.Scan(
+			&i.ReportID,
+			&i.N,
+			&i.AttachmentID,
+			&i.Kind,
+			&i.Filename,
+			&i.ContentType,
+			&i.KeyID,
+			&i.WrappedKey,
+			&i.Sha256,
+			&i.State,
+			&i.CheckedAt,
+			&i.CreatedAt,
+			&i.StorageKey,
+			&i.Size,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setContentReportFileState = `-- name: SetContentReportFileState :exec
+UPDATE content_report_files SET state = $1, checked_at = $2
+WHERE report_id = $3 AND n = $4 AND state = 'checking'
+`
+
+type SetContentReportFileStateParams struct {
+	State     string
+	CheckedAt *time.Time
+	ReportID  int64
+	N         int16
+}
+
+func (q *Queries) SetContentReportFileState(ctx context.Context, arg SetContentReportFileStateParams) error {
+	_, err := q.db.Exec(ctx, setContentReportFileState,
+		arg.State,
+		arg.CheckedAt,
+		arg.ReportID,
+		arg.N,
+	)
+	return err
 }
 
 const upsertContentReport = `-- name: UpsertContentReport :one

@@ -1,24 +1,31 @@
 package contentreports
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
+	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/franking"
 	"github.com/myronsi/messenger-back/internal/messages"
 	"github.com/myronsi/messenger-back/internal/moderation"
+	"github.com/myronsi/messenger-back/internal/store/postgres"
 	"github.com/myronsi/messenger-back/internal/store/scylla"
 )
 
 const (
-	MaxFranked     = 2*messages.ReportContextSide + 1
-	MaxFrankedText = 4096
+	MaxFranked        = 2*messages.ReportContextSide + 1
+	MaxFrankedText    = 4096
+	MaxFrankedContent = 24576
 )
 
 type Franked struct {
 	MessageID int64
 	Text      string
+	Content   []byte
 	Key       []byte
 }
 
@@ -26,7 +33,7 @@ func frankedError(format string, args ...any) error {
 	return &moderation.FieldError{Field: "franked", Message: fmt.Sprintf(format, args...)}
 }
 
-func (s *Service) verifyFranked(msgs []scylla.Message, chatID int64, franked []Franked) (map[int64]string, error) {
+func (s *Service) verifyFranked(ctx context.Context, msgs []scylla.Message, chatID int64, franked []Franked) (map[int64]verifiedContent, error) {
 	if len(franked) == 0 {
 		return nil, nil
 	}
@@ -37,26 +44,75 @@ func (s *Service) verifyFranked(msgs []scylla.Message, chatID int64, franked []F
 	for _, m := range msgs {
 		byID[m.ID] = m
 	}
-	out := make(map[int64]string, len(franked))
+	attachments, err := s.frankedAttachments(ctx, byID, franked)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]verifiedContent, len(franked))
 	for _, f := range franked {
 		if _, dup := out[f.MessageID]; dup {
 			return nil, frankedError("message %d is listed twice", f.MessageID)
-		}
-		if !utf8.ValidString(f.Text) || strings.ContainsRune(f.Text, 0) || utf8.RuneCountInString(f.Text) > MaxFrankedText {
-			return nil, frankedError("the text of message %d must be at most %d characters", f.MessageID, MaxFrankedText)
 		}
 		m, ok := byID[f.MessageID]
 		if !ok {
 			return nil, frankedError("message %d is not in the report", f.MessageID)
 		}
-		e, ok := messages.ParseEnvelope(m.Envelope)
-		if !ok || e.Franking == nil || m.SenderID == nil {
-			return nil, frankedError("message %d has no franking stamp", f.MessageID)
+		v, err := s.verifyOne(m, chatID, f, attachments)
+		if err != nil {
+			return nil, err
 		}
-		if !s.d.Franking.VerifyStamp(*e.Franking, chatID, *m.SenderID, m.ID) || !franking.Opens(*e.Franking, f.Key, f.Text) {
-			return nil, frankedError("message %d could not be verified", f.MessageID)
-		}
-		out[f.MessageID] = f.Text
+		out[f.MessageID] = v
 	}
 	return out, nil
+}
+
+func (s *Service) frankedAttachments(ctx context.Context, byID map[int64]scylla.Message, franked []Franked) (map[uuid.UUID]postgres.Attachment, error) {
+	var ids []uuid.UUID
+	for _, f := range franked {
+		if f.Content == nil {
+			continue
+		}
+		for _, a := range byID[f.MessageID].AttachmentIDs() {
+			ids = append(ids, uuid.UUID(a))
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	found, err := s.d.Store.Attachments().GetMany(ctx, ids)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	return found, nil
+}
+
+func (s *Service) verifyOne(m scylla.Message, chatID int64, f Franked, attachments map[uuid.UUID]postgres.Attachment) (verifiedContent, error) {
+	media := m.Type == scylla.TypeFile || m.Type == scylla.TypeVoice
+	var plaintext string
+	switch {
+	case m.Type == scylla.TypeText && f.Content == nil:
+		if !utf8.ValidString(f.Text) || strings.ContainsRune(f.Text, 0) || utf8.RuneCountInString(f.Text) > MaxFrankedText {
+			return verifiedContent{}, frankedError("the text of message %d must be at most %d characters", f.MessageID, MaxFrankedText)
+		}
+		plaintext = f.Text
+	case media && f.Content != nil:
+		canonical, err := e2ee.Canonical(f.Content)
+		if err != nil || len(canonical) > MaxFrankedContent {
+			return verifiedContent{}, frankedError("the content of message %d must be a JSON object of at most %d bytes", f.MessageID, MaxFrankedContent)
+		}
+		plaintext = string(canonical)
+	default:
+		return verifiedContent{}, frankedError("message %d needs text for a text message or content for a file or voice message", f.MessageID)
+	}
+	e, ok := messages.ParseEnvelope(m.Envelope)
+	if !ok || e.Franking == nil || m.SenderID == nil {
+		return verifiedContent{}, frankedError("message %d has no franking stamp", f.MessageID)
+	}
+	if !s.d.Franking.VerifyStamp(*e.Franking, chatID, *m.SenderID, m.ID) || !franking.Opens(*e.Franking, f.Key, plaintext) {
+		return verifiedContent{}, frankedError("message %d could not be verified", f.MessageID)
+	}
+	if !media {
+		return verifiedContent{text: plaintext}, nil
+	}
+	return parseMedia(m, []byte(plaintext), attachments)
 }

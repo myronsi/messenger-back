@@ -130,12 +130,11 @@ func validateMentionIDs(ids []int64) error {
 }
 
 func validateEncryptedSend(r SendRequest) error {
-	if r.Type != "text" {
-		return invalid("an encrypted message has type text")
+	if err := validateEncryptedUploads(r); err != nil {
+		return err
 	}
-	if r.Content != nil || r.AttachmentID != nil || r.AlbumIDs != nil || len(r.Drawings) > 0 || r.StickerID != nil ||
-		r.Poll != nil || r.Contact != nil || r.Location != nil {
-		return invalid("an encrypted message has no content, attachment, sticker, drawings, poll, contact or location")
+	if r.Content != nil || len(r.Drawings) > 0 || r.StickerID != nil || r.Poll != nil || r.Contact != nil || r.Location != nil {
+		return invalid("an encrypted message has no content, sticker, drawings, poll, contact or location")
 	}
 	if r.ThreadRootID != nil {
 		return invalid("an encrypted message cannot be a comment")

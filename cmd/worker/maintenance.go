@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/myronsi/messenger-back/internal/calls"
+	"github.com/myronsi/messenger-back/internal/contentreports"
 	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/jobs"
 	"github.com/myronsi/messenger-back/internal/media"
@@ -18,11 +19,12 @@ import (
 )
 
 const (
-	maintenanceEvery   = time.Hour
-	deletionSweepEvery = 5 * time.Minute
-	birthdayEvery      = 10 * time.Minute
-	moderationEvery    = 24 * time.Hour
-	deletionLostAfter  = 15 * time.Minute
+	maintenanceEvery     = time.Hour
+	deletionSweepEvery   = 5 * time.Minute
+	reportFileCheckEvery = 30 * time.Second
+	birthdayEvery        = 10 * time.Minute
+	moderationEvery      = 24 * time.Hour
+	deletionLostAfter    = 15 * time.Minute
 	// sessionRetention is how long ended sessions and the refresh rotation history are kept. After that a
 	// replayed old refresh token is simply unknown instead of being recognised as reuse.
 	sessionRetention = 30 * 24 * time.Hour
@@ -207,4 +209,23 @@ func unhideStickerPack(ctx context.Context, log *slog.Logger, store *postgres.St
 	}
 	log.InfoContext(ctx, "sticker pack unhidden", "pack_id", id, "changed", changed)
 	return nil
+}
+
+func checkReportFiles(ctx context.Context, log *slog.Logger, reports *contentreports.Service, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			n, err := reports.CheckFiles(ctx, 20)
+			if err != nil && ctx.Err() == nil {
+				log.ErrorContext(ctx, "checking reported files failed", "err", err)
+			}
+			if n > 0 {
+				log.InfoContext(ctx, "checked reported files", "count", n)
+			}
+		}
+	}
 }

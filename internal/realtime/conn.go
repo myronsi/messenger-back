@@ -268,7 +268,8 @@ func (c *conn) ack(ev clientEvent, data any) []byte {
 func (c *conn) sendRequest(ev clientEvent) messages.SendRequest {
 	return messages.SendRequest{
 		ChatID: ev.ChatID, SenderID: c.userID, ClientTempID: ev.ClientTempID, Type: ev.Message.Type,
-		Content: ev.Message.Content, AttachmentID: ev.Message.AttachmentID, ReplyTo: ev.Message.ReplyTo, ThreadRootID: ev.Message.ThreadRootID,
+		Content: ev.Message.Content, AttachmentID: ev.Message.AttachmentID, AlbumIDs: ev.Message.AlbumIDs, Parts: ev.Message.Parts,
+		ReplyTo: ev.Message.ReplyTo, ThreadRootID: ev.Message.ThreadRootID,
 		Encrypted: ev.Message.Encrypted, SessionID: c.sessionID, Mentions: ev.Message.Mentions, MentionsAll: ev.Message.MentionsAll,
 		FrankingCommitment: ev.Message.Commitment,
 	}

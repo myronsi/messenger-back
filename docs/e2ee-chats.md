@@ -26,10 +26,11 @@ The switch is one-way and is stored as `chats.encrypted_since` (a check constrai
 
 ## Messages
 
-After the switch the chat takes only encrypted `text` messages:
+After the switch the chat takes only encrypted messages: `text`, and from milestone 3 `file` and `voice` messages
+with encrypted uploads ([e2ee-media.md](e2ee-media.md)):
 
 - `SendMessageRequest.encrypted` (HTTP) or `data.encrypted` of the WebSocket `message` event carries an `E2EEEnvelope`: `algorithm` (`m.megolm.v1.aes-sha2`), `ciphertext` (unpadded base64, at most 24576 characters), `session_id`, `sender_key` (1 to 128 printable ASCII characters each) and `device_id`, which must be the sending session.
-- An encrypted message has no `content`, attachment, sticker, drawings, poll, contact or location, and is not a comment. `reply_to` works as usual.
+- An encrypted message has no `content`, sticker, drawings, poll, contact or location, takes only encrypted uploads, and is not a comment. `reply_to` works as usual.
 - The server keeps the cleartext metadata it needs: type, reply-to, mentions and the `@all` flag, edit and delete markers. `mentions` (at most 50 unique ids) and `mentions_all` are sent next to the envelope because the server cannot read the text. Only members count, the sender never; `mentions_all` counts only in groups and only for owners and admins, as `@all` in text does.
 - The envelope is stored as JSON in the ScyllaDB column `envelope` of `messages` and `thread_messages`; `content` stays `null`. `Message.encrypted` and `ReplyPreview.encrypted` carry it to clients, in history, chat-list previews and events.
 
@@ -73,7 +74,8 @@ key the server stamps nothing: sending still works, but such messages cannot be 
 message sent without `franking_commitment` cannot either.
 
 The plaintext the commitment covers is the decrypted text exactly as the sender's client sent it (the `body` of the
-Megolm event). Milestone 2 carries text only.
+Megolm event). For `file` and `voice` messages it is the canonical JSON of the whole content, and the report sends
+`content` instead of `text` ([e2ee-media.md](e2ee-media.md#reported-files)).
 
 ## What the server skips
 

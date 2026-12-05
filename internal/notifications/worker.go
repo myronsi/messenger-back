@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gocql/gocql"
 	"github.com/google/uuid"
 
 	"github.com/myronsi/messenger-back/internal/emoji"
@@ -287,7 +288,7 @@ func (w *Worker) content(ctx context.Context, j postgres.NotificationJob, m scyl
 	}
 	out.groupPic = chat.Type == postgres.ChatGroup && chat.AvatarAttachmentID != nil
 	out.channel = chat.IsChannel()
-	out.image = HasImage(m, kind)
+	out.image = m.Envelope == nil && HasImage(m, kind)
 	for uid := range out.payloads {
 		r := eligible[uid]
 		p := base
@@ -335,6 +336,9 @@ func (w *Worker) contentType(ctx context.Context, m scylla.Message) string {
 	if len(ids) == 0 {
 		return ContentText
 	}
+	if m.Envelope != nil {
+		return w.encryptedContentType(ctx, ids)
+	}
 	if len(ids) > 1 {
 		return ContentAlbum
 	}
@@ -351,6 +355,34 @@ func (w *Worker) contentType(ctx context.Context, m scylla.Message) string {
 	case strings.HasPrefix(a.MimeType, "video/"):
 		return ContentVideo
 	case strings.HasPrefix(a.MimeType, "audio/"):
+		return ContentAudio
+	}
+	return ContentFile
+}
+
+func (w *Worker) encryptedContentType(ctx context.Context, ids []gocql.UUID) string {
+	if w.Attachments == nil {
+		return ContentFile
+	}
+	files, kind := 0, ""
+	for _, id := range ids {
+		a, err := w.Attachments.Get(ctx, uuid.UUID(id))
+		if err != nil {
+			return ContentFile
+		}
+		if a.Part != nil {
+			break
+		}
+		files, kind = files+1, a.Kind
+	}
+	switch {
+	case files > 1:
+		return ContentAlbum
+	case kind == "image":
+		return ContentPhoto
+	case kind == "video":
+		return ContentVideo
+	case kind == "audio":
 		return ContentAudio
 	}
 	return ContentFile
