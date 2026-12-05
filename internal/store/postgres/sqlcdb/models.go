@@ -354,6 +354,7 @@ type E2eeBackupKey struct {
 	SessionData       []byte
 	SizeBytes         int32
 	UpdatedAt         time.Time
+	UserID            int64
 }
 
 type E2eeBackupVersion struct {
@@ -375,17 +376,25 @@ type E2eeCrossSigningKey struct {
 }
 
 type E2eeDevice struct {
-	SessionID  uuid.UUID
-	UserID     int64
-	DeviceKeys []byte
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	SessionID   uuid.UUID
+	UserID      int64
+	DeviceKeys  []byte
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ToDeviceSeq int64
 }
 
 type E2eeDeviceListChange struct {
 	Position  int64
 	UserID    int64
 	CreatedAt time.Time
+	OnlyFor   *int64
+}
+
+type E2eeDeviceListStream struct {
+	Singleton  bool
+	Position   int64
+	PurgedUpto int64
 }
 
 type E2eeFallbackKey struct {
@@ -415,7 +424,6 @@ type E2eeSignature struct {
 }
 
 type E2eeToDevice struct {
-	Position        int64
 	SessionID       uuid.UUID
 	SenderUserID    int64
 	SenderSessionID uuid.UUID
@@ -423,6 +431,7 @@ type E2eeToDevice struct {
 	Content         []byte
 	SizeBytes       int32
 	CreatedAt       time.Time
+	Seq             int64
 }
 
 type E2eeToDeviceTxn struct {

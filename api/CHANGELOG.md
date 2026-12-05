@@ -2,6 +2,15 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.67
+
+- E2EE key server, review changes to alpha.66: `GET /e2ee/sync` reports `to_device.more` (required) when more events
+  wait. `GET /e2ee/room-keys/keys` is paged: query `from` and `limit` (at most 1,000), response `next_batch`.
+  `keys/upload` takes one-time and fallback keys of algorithm `signed_curve25519` only and at most one fallback key.
+  Changing a backup's `auth_data` needs `auth`. Account data is capped at 32 types and 256 KiB per user; a device
+  inbox takes at most 200 messages from one other user. Backup versions count from 1 per user. The endpoints answer
+  `501` until the installation sets `E2EE_SERVER_NAME`.
+
 ## 2.1.0-alpha.66
 
 - End-to-end encryption, milestone 1 (key infrastructure, `docs/e2ee-keys.md`): new `e2ee` endpoints in the shapes of

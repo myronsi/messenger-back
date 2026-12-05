@@ -38,7 +38,7 @@ An upload replaces the bundle's files and `migrations/` as a whole: after a roll
 
 `deploy.sh <app_dir> <image>`:
 
-1. **Checks:** stops at once, changing nothing, if `.env` is missing, the disk is too full, or `CALLS_ENABLED=true` comes with incomplete call settings. It prints `calls: enabled` or `calls: disabled`. Then it pulls the image (and LiveKit's with calls enabled); a failed pull also leaves the deployment as it was.
+1. **Checks:** stops at once, changing nothing, if `.env` is missing, the disk is too full, or `CALLS_ENABLED=true` comes with incomplete call settings. It prints `calls: enabled` or `calls: disabled`, and `e2ee: enabled as <name>` or `e2ee: disabled`; a malformed `E2EE_SERVER_NAME` also stops it. Then it pulls the image (and LiveKit's with calls enabled); a failed pull also leaves the deployment as it was.
 2. **Stores:** with the bundled stores, it starts them and creates the ScyllaDB keyspace and the bucket.
 3. **Backup:** writes a `pg_dump` (custom format) of `DATABASE_URL` to `backups/` and keeps the last 10. If the dump fails, nothing is migrated or deployed.
 4. **Migrations:** runs the PostgreSQL and ScyllaDB migrations. If one fails, the running version stays. A database that is already newer than the release (a rollback) is left as it is. Then `geoip-init` downloads the DB-IP Lite city database into the `geoip-data` volume when it is missing. A failed download only means sessions and security events have no location; the deployment continues.

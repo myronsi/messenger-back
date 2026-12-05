@@ -13,7 +13,7 @@ import (
 )
 
 const ackE2EEToDevice = `-- name: AckE2EEToDevice :execrows
-DELETE FROM e2ee_to_device WHERE session_id = $1 AND position <= $2
+DELETE FROM e2ee_to_device WHERE session_id = $1 AND seq <= $2
 `
 
 type AckE2EEToDeviceParams struct {
@@ -30,38 +30,55 @@ func (q *Queries) AckE2EEToDevice(ctx context.Context, arg AckE2EEToDeviceParams
 }
 
 const bumpE2EEBackupEtag = `-- name: BumpE2EEBackupEtag :one
-UPDATE e2ee_backup_versions SET etag = etag + 1 WHERE version = $1 RETURNING etag
+UPDATE e2ee_backup_versions SET etag = etag + 1 WHERE user_id = $1 AND version = $2 RETURNING etag
 `
 
-func (q *Queries) BumpE2EEBackupEtag(ctx context.Context, version int64) (int64, error) {
-	row := q.db.QueryRow(ctx, bumpE2EEBackupEtag, version)
+type BumpE2EEBackupEtagParams struct {
+	UserID  int64
+	Version int64
+}
+
+func (q *Queries) BumpE2EEBackupEtag(ctx context.Context, arg BumpE2EEBackupEtagParams) (int64, error) {
+	row := q.db.QueryRow(ctx, bumpE2EEBackupEtag, arg.UserID, arg.Version)
 	var etag int64
 	err := row.Scan(&etag)
 	return etag, err
 }
 
 const changedE2EEDeviceListUsers = `-- name: ChangedE2EEDeviceListUsers :many
-SELECT DISTINCT c.user_id
-FROM e2ee_device_list_changes c
-WHERE c.position > $1 AND c.position <= $2
-  AND (c.user_id = $3 OR c.user_id IN (
+SELECT c.user_id FROM e2ee_device_list_changes c
+WHERE c.user_id = $1 AND c.only_for IS NULL AND c.position > $2 AND c.position <= $3
+UNION
+SELECT c.user_id FROM e2ee_device_list_changes c
+WHERE c.only_for = $1 AND c.position > $2 AND c.position <= $3
+UNION
+SELECT p.user_id FROM (
     SELECT other.user_id
     FROM participants mine
     JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
     JOIN chats ch ON ch.id = mine.chat_id
-    WHERE mine.user_id = $3 AND ch.type = 'direct'
-  ))
-ORDER BY c.user_id
+    WHERE mine.user_id = $1 AND ch.type = 'direct'
+      AND NOT EXISTS (
+        SELECT 1 FROM user_blocks b
+        WHERE (b.blocker_id = mine.user_id AND b.blocked_id = other.user_id)
+           OR (b.blocker_id = other.user_id AND b.blocked_id = mine.user_id)
+      )
+) p
+WHERE EXISTS (
+    SELECT 1 FROM e2ee_device_list_changes c
+    WHERE c.user_id = p.user_id AND c.only_for IS NULL AND c.position > $2 AND c.position <= $3
+)
+ORDER BY 1
 `
 
 type ChangedE2EEDeviceListUsersParams struct {
+	ViewerID int64
 	Since    int64
 	Upto     int64
-	ViewerID int64
 }
 
 func (q *Queries) ChangedE2EEDeviceListUsers(ctx context.Context, arg ChangedE2EEDeviceListUsersParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, changedE2EEDeviceListUsers, arg.Since, arg.Upto, arg.ViewerID)
+	rows, err := q.db.Query(ctx, changedE2EEDeviceListUsers, arg.ViewerID, arg.Since, arg.Upto)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +208,9 @@ func (q *Queries) CountE2EEOneTimeKeys(ctx context.Context, sessionID uuid.UUID)
 }
 
 const createE2EEBackupVersion = `-- name: CreateE2EEBackupVersion :one
-INSERT INTO e2ee_backup_versions (user_id, algorithm, auth_data) VALUES ($1, $2, $3)
+INSERT INTO e2ee_backup_versions (user_id, version, algorithm, auth_data)
+SELECT $1, COALESCE(max(v.version), 0) + 1, $2, $3
+FROM e2ee_backup_versions v WHERE v.user_id = $1
 RETURNING version, user_id, algorithm, auth_data, etag, created_at, deleted_at
 `
 
@@ -255,11 +274,16 @@ func (q *Queries) CurrentE2EEBackupVersionForUpdate(ctx context.Context, userID 
 }
 
 const deleteE2EEBackupKeys = `-- name: DeleteE2EEBackupKeys :execrows
-DELETE FROM e2ee_backup_keys WHERE version = $1
+DELETE FROM e2ee_backup_keys WHERE user_id = $1 AND version = $2
 `
 
-func (q *Queries) DeleteE2EEBackupKeys(ctx context.Context, version int64) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteE2EEBackupKeys, version)
+type DeleteE2EEBackupKeysParams struct {
+	UserID  int64
+	Version int64
+}
+
+func (q *Queries) DeleteE2EEBackupKeys(ctx context.Context, arg DeleteE2EEBackupKeysParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteE2EEBackupKeys, arg.UserID, arg.Version)
 	if err != nil {
 		return 0, err
 	}
@@ -313,6 +337,22 @@ func (q *Queries) DeleteE2EEDevices(ctx context.Context, sessionIds []uuid.UUID)
 	return items, nil
 }
 
+const deleteE2EESignaturesOfDevices = `-- name: DeleteE2EESignaturesOfDevices :exec
+DELETE FROM e2ee_signatures
+WHERE (target_user_id, target_key_id) IN (SELECT unnest($1::BIGINT[]), unnest($2::TEXT[]))
+   OR (signer_user_id, signing_key_id) IN (SELECT unnest($1::BIGINT[]), 'ed25519:' || unnest($2::TEXT[]))
+`
+
+type DeleteE2EESignaturesOfDevicesParams struct {
+	UserIds []int64
+	KeyIds  []string
+}
+
+func (q *Queries) DeleteE2EESignaturesOfDevices(ctx context.Context, arg DeleteE2EESignaturesOfDevicesParams) error {
+	_, err := q.db.Exec(ctx, deleteE2EESignaturesOfDevices, arg.UserIds, arg.KeyIds)
+	return err
+}
+
 const deleteE2EESignaturesOfKeys = `-- name: DeleteE2EESignaturesOfKeys :exec
 DELETE FROM e2ee_signatures
 WHERE (target_user_id = $1 AND target_key_id = ANY($2::TEXT[]))
@@ -330,20 +370,145 @@ func (q *Queries) DeleteE2EESignaturesOfKeys(ctx context.Context, arg DeleteE2EE
 	return err
 }
 
-const e2EEBackupUsage = `-- name: E2EEBackupUsage :one
-SELECT count(*)::INT AS keys, COALESCE(sum(size_bytes), 0)::BIGINT AS bytes FROM e2ee_backup_keys WHERE version = $1
+const e2EEAccountDataUsage = `-- name: E2EEAccountDataUsage :one
+SELECT count(*)::INT AS types, COALESCE(sum(size_bytes), 0)::BIGINT AS bytes
+FROM e2ee_account_data WHERE user_id = $1 AND data_type <> $2
 `
+
+type E2EEAccountDataUsageParams struct {
+	UserID   int64
+	DataType string
+}
+
+type E2EEAccountDataUsageRow struct {
+	Types int32
+	Bytes int64
+}
+
+func (q *Queries) E2EEAccountDataUsage(ctx context.Context, arg E2EEAccountDataUsageParams) (E2EEAccountDataUsageRow, error) {
+	row := q.db.QueryRow(ctx, e2EEAccountDataUsage, arg.UserID, arg.DataType)
+	var i E2EEAccountDataUsageRow
+	err := row.Scan(&i.Types, &i.Bytes)
+	return i, err
+}
+
+const e2EEBackupKeysPresent = `-- name: E2EEBackupKeysPresent :many
+SELECT k.room_id, k.megolm_session_id, k.size_bytes
+FROM e2ee_backup_keys k
+JOIN (SELECT unnest($1::TEXT[]) AS room_id, unnest($2::TEXT[]) AS megolm_session_id) n
+  ON n.room_id = k.room_id AND n.megolm_session_id = k.megolm_session_id
+WHERE k.user_id = $3 AND k.version = $4
+`
+
+type E2EEBackupKeysPresentParams struct {
+	RoomIds          []string
+	MegolmSessionIds []string
+	UserID           int64
+	Version          int64
+}
+
+type E2EEBackupKeysPresentRow struct {
+	RoomID          string
+	MegolmSessionID string
+	SizeBytes       int32
+}
+
+func (q *Queries) E2EEBackupKeysPresent(ctx context.Context, arg E2EEBackupKeysPresentParams) ([]E2EEBackupKeysPresentRow, error) {
+	rows, err := q.db.Query(ctx, e2EEBackupKeysPresent,
+		arg.RoomIds,
+		arg.MegolmSessionIds,
+		arg.UserID,
+		arg.Version,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []E2EEBackupKeysPresentRow{}
+	for rows.Next() {
+		var i E2EEBackupKeysPresentRow
+		if err := rows.Scan(&i.RoomID, &i.MegolmSessionID, &i.SizeBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const e2EEBackupUsage = `-- name: E2EEBackupUsage :one
+SELECT count(*)::INT AS keys, COALESCE(sum(size_bytes), 0)::BIGINT AS bytes
+FROM e2ee_backup_keys WHERE user_id = $1 AND version = $2
+`
+
+type E2EEBackupUsageParams struct {
+	UserID  int64
+	Version int64
+}
 
 type E2EEBackupUsageRow struct {
 	Keys  int32
 	Bytes int64
 }
 
-func (q *Queries) E2EEBackupUsage(ctx context.Context, version int64) (E2EEBackupUsageRow, error) {
-	row := q.db.QueryRow(ctx, e2EEBackupUsage, version)
+func (q *Queries) E2EEBackupUsage(ctx context.Context, arg E2EEBackupUsageParams) (E2EEBackupUsageRow, error) {
+	row := q.db.QueryRow(ctx, e2EEBackupUsage, arg.UserID, arg.Version)
 	var i E2EEBackupUsageRow
 	err := row.Scan(&i.Keys, &i.Bytes)
 	return i, err
+}
+
+const e2EEDeviceListStream = `-- name: E2EEDeviceListStream :one
+SELECT position, purged_upto FROM e2ee_device_list_stream
+`
+
+type E2EEDeviceListStreamRow struct {
+	Position   int64
+	PurgedUpto int64
+}
+
+func (q *Queries) E2EEDeviceListStream(ctx context.Context) (E2EEDeviceListStreamRow, error) {
+	row := q.db.QueryRow(ctx, e2EEDeviceListStream)
+	var i E2EEDeviceListStreamRow
+	err := row.Scan(&i.Position, &i.PurgedUpto)
+	return i, err
+}
+
+const e2EEInboxSenderUsage = `-- name: E2EEInboxSenderUsage :many
+SELECT session_id, count(*)::INT AS entries
+FROM e2ee_to_device WHERE session_id = ANY($1::UUID[]) AND sender_user_id = $2 GROUP BY session_id
+`
+
+type E2EEInboxSenderUsageParams struct {
+	SessionIds   []uuid.UUID
+	SenderUserID int64
+}
+
+type E2EEInboxSenderUsageRow struct {
+	SessionID uuid.UUID
+	Entries   int32
+}
+
+func (q *Queries) E2EEInboxSenderUsage(ctx context.Context, arg E2EEInboxSenderUsageParams) ([]E2EEInboxSenderUsageRow, error) {
+	rows, err := q.db.Query(ctx, e2EEInboxSenderUsage, arg.SessionIds, arg.SenderUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []E2EEInboxSenderUsageRow{}
+	for rows.Next() {
+		var i E2EEInboxSenderUsageRow
+		if err := rows.Scan(&i.SessionID, &i.Entries); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const e2EEInboxUsage = `-- name: E2EEInboxUsage :many
@@ -378,16 +543,19 @@ func (q *Queries) E2EEInboxUsage(ctx context.Context, sessionIds []uuid.UUID) ([
 }
 
 const e2EEPeers = `-- name: E2EEPeers :many
-SELECT DISTINCT other.user_id
-FROM participants mine
-JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
-JOIN chats ch ON ch.id = mine.chat_id
-WHERE mine.user_id = $1 AND ch.type = 'direct' AND other.user_id = ANY($2::BIGINT[])
-  AND NOT EXISTS (
-    SELECT 1 FROM user_blocks b
-    WHERE (b.blocker_id = mine.user_id AND b.blocked_id = other.user_id)
-       OR (b.blocker_id = other.user_id AND b.blocked_id = mine.user_id)
-  )
+SELECT DISTINCT p.user_id FROM (
+    SELECT other.user_id
+    FROM participants mine
+    JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
+    JOIN chats ch ON ch.id = mine.chat_id
+    WHERE mine.user_id = $1 AND ch.type = 'direct'
+      AND NOT EXISTS (
+        SELECT 1 FROM user_blocks b
+        WHERE (b.blocker_id = mine.user_id AND b.blocked_id = other.user_id)
+           OR (b.blocker_id = other.user_id AND b.blocked_id = mine.user_id)
+      )
+) p
+WHERE p.user_id = ANY($2::BIGINT[])
 `
 
 type E2EEPeersParams struct {
@@ -456,7 +624,7 @@ func (q *Queries) GetE2EEBackupVersion(ctx context.Context, arg GetE2EEBackupVer
 }
 
 const getE2EEDeviceForUpdate = `-- name: GetE2EEDeviceForUpdate :one
-SELECT session_id, user_id, device_keys, created_at, updated_at FROM e2ee_devices WHERE session_id = $1 FOR UPDATE
+SELECT session_id, user_id, device_keys, created_at, updated_at, to_device_seq FROM e2ee_devices WHERE session_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetE2EEDeviceForUpdate(ctx context.Context, sessionID uuid.UUID) (E2eeDevice, error) {
@@ -468,6 +636,7 @@ func (q *Queries) GetE2EEDeviceForUpdate(ctx context.Context, sessionID uuid.UUI
 		&i.DeviceKeys,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ToDeviceSeq,
 	)
 	return i, err
 }
@@ -487,23 +656,20 @@ func (q *Queries) InsertE2EEDevice(ctx context.Context, arg InsertE2EEDevicePara
 	return err
 }
 
-const insertE2EEDeviceListChange = `-- name: InsertE2EEDeviceListChange :one
-INSERT INTO e2ee_device_list_changes (user_id) VALUES ($1) RETURNING position
+const insertE2EEDeviceListChanges = `-- name: InsertE2EEDeviceListChanges :exec
+INSERT INTO e2ee_device_list_changes (position, user_id, only_for)
+SELECT $1::BIGINT + t.n - 1, t.user_id, $2::BIGINT
+FROM unnest($3::BIGINT[]) WITH ORDINALITY AS t(user_id, n)
 `
 
-func (q *Queries) InsertE2EEDeviceListChange(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, insertE2EEDeviceListChange, userID)
-	var position int64
-	err := row.Scan(&position)
-	return position, err
+type InsertE2EEDeviceListChangesParams struct {
+	First   int64
+	OnlyFor *int64
+	UserIds []int64
 }
 
-const insertE2EEDeviceListChanges = `-- name: InsertE2EEDeviceListChanges :exec
-INSERT INTO e2ee_device_list_changes (user_id) SELECT DISTINCT unnest($1::BIGINT[])
-`
-
-func (q *Queries) InsertE2EEDeviceListChanges(ctx context.Context, userIds []int64) error {
-	_, err := q.db.Exec(ctx, insertE2EEDeviceListChanges, userIds)
+func (q *Queries) InsertE2EEDeviceListChanges(ctx context.Context, arg InsertE2EEDeviceListChangesParams) error {
+	_, err := q.db.Exec(ctx, insertE2EEDeviceListChanges, arg.First, arg.OnlyFor, arg.UserIds)
 	return err
 }
 
@@ -534,29 +700,28 @@ func (q *Queries) InsertE2EEOneTimeKeys(ctx context.Context, arg InsertE2EEOneTi
 }
 
 const insertE2EEToDevice = `-- name: InsertE2EEToDevice :execrows
-INSERT INTO e2ee_to_device (session_id, sender_user_id, sender_session_id, event_type, content, size_bytes)
-SELECT m.session_id, $1::BIGINT, $2::UUID, $3::TEXT, m.content, m.size_bytes
-FROM (
-    SELECT unnest($4::UUID[]) AS session_id, unnest($5::JSONB[]) AS content, unnest($6::INT[]) AS size_bytes
-) m
-JOIN e2ee_devices d ON d.session_id = m.session_id
+INSERT INTO e2ee_to_device (session_id, seq, sender_user_id, sender_session_id, event_type, content, size_bytes)
+SELECT unnest($1::UUID[]), unnest($2::BIGINT[]), $3::BIGINT, $4::UUID, $5::TEXT,
+       unnest($6::JSONB[]), unnest($7::INT[])
 `
 
 type InsertE2EEToDeviceParams struct {
+	SessionIds      []uuid.UUID
+	Seqs            []int64
 	SenderUserID    int64
 	SenderSessionID uuid.UUID
 	EventType       string
-	SessionIds      []uuid.UUID
 	Contents        [][]byte
 	Sizes           []int32
 }
 
 func (q *Queries) InsertE2EEToDevice(ctx context.Context, arg InsertE2EEToDeviceParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertE2EEToDevice,
+		arg.SessionIds,
+		arg.Seqs,
 		arg.SenderUserID,
 		arg.SenderSessionID,
 		arg.EventType,
-		arg.SessionIds,
 		arg.Contents,
 		arg.Sizes,
 	)
@@ -566,21 +731,21 @@ func (q *Queries) InsertE2EEToDevice(ctx context.Context, arg InsertE2EEToDevice
 	return result.RowsAffected(), nil
 }
 
-const latestE2EEDeviceListPosition = `-- name: LatestE2EEDeviceListPosition :one
-SELECT COALESCE(max(position), 0)::BIGINT FROM e2ee_device_list_changes
-`
-
-func (q *Queries) LatestE2EEDeviceListPosition(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, latestE2EEDeviceListPosition)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const listE2EEBackupKeys = `-- name: ListE2EEBackupKeys :many
 SELECT room_id, megolm_session_id, first_message_index, forwarded_count, is_verified, session_data
-FROM e2ee_backup_keys WHERE version = $1 ORDER BY room_id, megolm_session_id
+FROM e2ee_backup_keys
+WHERE user_id = $1 AND version = $2 AND (room_id, megolm_session_id) > ($3::TEXT, $4::TEXT)
+ORDER BY room_id, megolm_session_id
+LIMIT $5
 `
+
+type ListE2EEBackupKeysParams struct {
+	UserID       int64
+	Version      int64
+	AfterRoom    string
+	AfterSession string
+	MaxKeys      int32
+}
 
 type ListE2EEBackupKeysRow struct {
 	RoomID            string
@@ -591,8 +756,14 @@ type ListE2EEBackupKeysRow struct {
 	SessionData       []byte
 }
 
-func (q *Queries) ListE2EEBackupKeys(ctx context.Context, version int64) ([]ListE2EEBackupKeysRow, error) {
-	rows, err := q.db.Query(ctx, listE2EEBackupKeys, version)
+func (q *Queries) ListE2EEBackupKeys(ctx context.Context, arg ListE2EEBackupKeysParams) ([]ListE2EEBackupKeysRow, error) {
+	rows, err := q.db.Query(ctx, listE2EEBackupKeys,
+		arg.UserID,
+		arg.Version,
+		arg.AfterRoom,
+		arg.AfterSession,
+		arg.MaxKeys,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -740,12 +911,19 @@ func (q *Queries) ListE2EEDevicesOfUsers(ctx context.Context, userIds []int64) (
 }
 
 const listE2EEPeersOfUser = `-- name: ListE2EEPeersOfUser :many
-SELECT DISTINCT other.user_id
-FROM participants mine
-JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
-JOIN chats ch ON ch.id = mine.chat_id
-WHERE mine.user_id = $1 AND ch.type = 'direct'
-ORDER BY other.user_id
+SELECT DISTINCT p.user_id FROM (
+    SELECT other.user_id
+    FROM participants mine
+    JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
+    JOIN chats ch ON ch.id = mine.chat_id
+    WHERE mine.user_id = $1 AND ch.type = 'direct'
+      AND NOT EXISTS (
+        SELECT 1 FROM user_blocks b
+        WHERE (b.blocker_id = mine.user_id AND b.blocked_id = other.user_id)
+           OR (b.blocker_id = other.user_id AND b.blocked_id = mine.user_id)
+      )
+) p
+ORDER BY p.user_id
 `
 
 func (q *Queries) ListE2EEPeersOfUser(ctx context.Context, viewerID int64) ([]int64, error) {
@@ -806,9 +984,9 @@ func (q *Queries) ListE2EESignaturesVisibleTo(ctx context.Context, arg ListE2EES
 }
 
 const listE2EEToDevice = `-- name: ListE2EEToDevice :many
-SELECT position, sender_user_id, event_type, content
-FROM e2ee_to_device WHERE session_id = $1 AND position > $2
-ORDER BY position LIMIT $3
+SELECT seq, sender_user_id, event_type, content
+FROM e2ee_to_device WHERE session_id = $1 AND seq > $2
+ORDER BY seq LIMIT $3
 `
 
 type ListE2EEToDeviceParams struct {
@@ -818,7 +996,7 @@ type ListE2EEToDeviceParams struct {
 }
 
 type ListE2EEToDeviceRow struct {
-	Position     int64
+	Seq          int64
 	SenderUserID int64
 	EventType    string
 	Content      []byte
@@ -834,7 +1012,7 @@ func (q *Queries) ListE2EEToDevice(ctx context.Context, arg ListE2EEToDevicePara
 	for rows.Next() {
 		var i ListE2EEToDeviceRow
 		if err := rows.Scan(
-			&i.Position,
+			&i.Seq,
 			&i.SenderUserID,
 			&i.EventType,
 			&i.Content,
@@ -873,35 +1051,93 @@ func (q *Queries) ListUnusedE2EEFallbackAlgorithms(ctx context.Context, sessionI
 	return items, nil
 }
 
-const oldestE2EEDeviceListPosition = `-- name: OldestE2EEDeviceListPosition :one
-SELECT COALESCE(min(position), 0)::BIGINT FROM e2ee_device_list_changes
+const lockE2EEAccountData = `-- name: LockE2EEAccountData :exec
+SELECT pg_advisory_xact_lock(hashtextextended('e2ee_account_data', $1::BIGINT))
 `
 
-func (q *Queries) OldestE2EEDeviceListPosition(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, oldestE2EEDeviceListPosition)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+func (q *Queries) LockE2EEAccountData(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, lockE2EEAccountData, userID)
+	return err
 }
 
-const purgeE2EEDeviceListChanges = `-- name: PurgeE2EEDeviceListChanges :execrows
-DELETE FROM e2ee_device_list_changes WHERE created_at < $1
+const lockE2EEInboxes = `-- name: LockE2EEInboxes :many
+SELECT session_id, to_device_seq FROM e2ee_devices
+WHERE session_id = ANY($1::UUID[]) ORDER BY session_id FOR UPDATE
 `
 
-func (q *Queries) PurgeE2EEDeviceListChanges(ctx context.Context, before time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, purgeE2EEDeviceListChanges, before)
+type LockE2EEInboxesRow struct {
+	SessionID   uuid.UUID
+	ToDeviceSeq int64
+}
+
+func (q *Queries) LockE2EEInboxes(ctx context.Context, sessionIds []uuid.UUID) ([]LockE2EEInboxesRow, error) {
+	rows, err := q.db.Query(ctx, lockE2EEInboxes, sessionIds)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []LockE2EEInboxesRow{}
+	for rows.Next() {
+		var i LockE2EEInboxesRow
+		if err := rows.Scan(&i.SessionID, &i.ToDeviceSeq); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nextE2EEDeviceListPositions = `-- name: NextE2EEDeviceListPositions :one
+UPDATE e2ee_device_list_stream SET position = position + $1::BIGINT RETURNING position
+`
+
+func (q *Queries) NextE2EEDeviceListPositions(ctx context.Context, n int64) (int64, error) {
+	row := q.db.QueryRow(ctx, nextE2EEDeviceListPositions, n)
+	var position int64
+	err := row.Scan(&position)
+	return position, err
+}
+
+const purgeE2EEDeviceListChanges = `-- name: PurgeE2EEDeviceListChanges :one
+WITH gone AS (
+    DELETE FROM e2ee_device_list_changes WHERE position IN (
+        SELECT x.position FROM e2ee_device_list_changes x WHERE x.created_at < $1 ORDER BY x.position LIMIT $2
+    ) RETURNING position
+), mark AS (
+    UPDATE e2ee_device_list_stream SET purged_upto = GREATEST(purged_upto, (SELECT COALESCE(max(position), 0) FROM gone))
+    RETURNING purged_upto
+)
+SELECT (SELECT count(*) FROM gone)::BIGINT AS purged FROM mark
+`
+
+type PurgeE2EEDeviceListChangesParams struct {
+	Before time.Time
+	Batch  int32
+}
+
+func (q *Queries) PurgeE2EEDeviceListChanges(ctx context.Context, arg PurgeE2EEDeviceListChangesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, purgeE2EEDeviceListChanges, arg.Before, arg.Batch)
+	var purged int64
+	err := row.Scan(&purged)
+	return purged, err
 }
 
 const purgeE2EEToDevice = `-- name: PurgeE2EEToDevice :execrows
-DELETE FROM e2ee_to_device WHERE created_at < $1
+DELETE FROM e2ee_to_device WHERE (session_id, seq) IN (
+    SELECT x.session_id, x.seq FROM e2ee_to_device x WHERE x.created_at < $1 ORDER BY x.created_at LIMIT $2
+)
 `
 
-func (q *Queries) PurgeE2EEToDevice(ctx context.Context, before time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, purgeE2EEToDevice, before)
+type PurgeE2EEToDeviceParams struct {
+	Before time.Time
+	Batch  int32
+}
+
+func (q *Queries) PurgeE2EEToDevice(ctx context.Context, arg PurgeE2EEToDeviceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeE2EEToDevice, arg.Before, arg.Batch)
 	if err != nil {
 		return 0, err
 	}
@@ -909,11 +1145,18 @@ func (q *Queries) PurgeE2EEToDevice(ctx context.Context, before time.Time) (int6
 }
 
 const purgeE2EEToDeviceTxns = `-- name: PurgeE2EEToDeviceTxns :execrows
-DELETE FROM e2ee_to_device_txns WHERE created_at < $1
+DELETE FROM e2ee_to_device_txns WHERE (sender_session_id, txn_id) IN (
+    SELECT x.sender_session_id, x.txn_id FROM e2ee_to_device_txns x WHERE x.created_at < $1 ORDER BY x.created_at LIMIT $2
+)
 `
 
-func (q *Queries) PurgeE2EEToDeviceTxns(ctx context.Context, before time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, purgeE2EEToDeviceTxns, before)
+type PurgeE2EEToDeviceTxnsParams struct {
+	Before time.Time
+	Batch  int32
+}
+
+func (q *Queries) PurgeE2EEToDeviceTxns(ctx context.Context, arg PurgeE2EEToDeviceTxnsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeE2EEToDeviceTxns, arg.Before, arg.Batch)
 	if err != nil {
 		return 0, err
 	}
@@ -921,9 +1164,12 @@ func (q *Queries) PurgeE2EEToDeviceTxns(ctx context.Context, before time.Time) (
 }
 
 const purgeEndedE2EEDevices = `-- name: PurgeEndedE2EEDevices :many
-DELETE FROM e2ee_devices d USING user_sessions s
-WHERE s.id = d.session_id AND (s.revoked_at IS NOT NULL OR s.expires_at <= now())
-RETURNING d.session_id, d.user_id
+DELETE FROM e2ee_devices WHERE session_id IN (
+    SELECT d.session_id FROM e2ee_devices d JOIN user_sessions s ON s.id = d.session_id
+    WHERE s.revoked_at IS NOT NULL OR s.expires_at <= now()
+    ORDER BY d.session_id LIMIT $1
+)
+RETURNING session_id, user_id
 `
 
 type PurgeEndedE2EEDevicesRow struct {
@@ -931,8 +1177,8 @@ type PurgeEndedE2EEDevicesRow struct {
 	UserID    int64
 }
 
-func (q *Queries) PurgeEndedE2EEDevices(ctx context.Context) ([]PurgeEndedE2EEDevicesRow, error) {
-	rows, err := q.db.Query(ctx, purgeEndedE2EEDevices)
+func (q *Queries) PurgeEndedE2EEDevices(ctx context.Context, batch int32) ([]PurgeEndedE2EEDevicesRow, error) {
+	rows, err := q.db.Query(ctx, purgeEndedE2EEDevices, batch)
 	if err != nil {
 		return nil, err
 	}
@@ -949,6 +1195,22 @@ func (q *Queries) PurgeEndedE2EEDevices(ctx context.Context) ([]PurgeEndedE2EEDe
 		return nil, err
 	}
 	return items, nil
+}
+
+const setE2EEInboxSeqs = `-- name: SetE2EEInboxSeqs :exec
+UPDATE e2ee_devices d SET to_device_seq = v.seq
+FROM (SELECT unnest($1::UUID[]) AS session_id, unnest($2::BIGINT[]) AS seq) v
+WHERE d.session_id = v.session_id
+`
+
+type SetE2EEInboxSeqsParams struct {
+	SessionIds []uuid.UUID
+	Seqs       []int64
+}
+
+func (q *Queries) SetE2EEInboxSeqs(ctx context.Context, arg SetE2EEInboxSeqsParams) error {
+	_, err := q.db.Exec(ctx, setE2EEInboxSeqs, arg.SessionIds, arg.Seqs)
+	return err
 }
 
 const updateE2EEBackupAuthData = `-- name: UpdateE2EEBackupAuthData :execrows
@@ -1001,10 +1263,10 @@ func (q *Queries) UpsertE2EEAccountData(ctx context.Context, arg UpsertE2EEAccou
 }
 
 const upsertE2EEBackupKeys = `-- name: UpsertE2EEBackupKeys :execrows
-INSERT INTO e2ee_backup_keys AS e (version, room_id, megolm_session_id, first_message_index, forwarded_count, is_verified, session_data, size_bytes)
-SELECT $1::BIGINT, unnest($2::TEXT[]), unnest($3::TEXT[]), unnest($4::INT[]),
-       unnest($5::INT[]), unnest($6::BOOLEAN[]), unnest($7::JSONB[]), unnest($8::INT[])
-ON CONFLICT (version, room_id, megolm_session_id) DO UPDATE
+INSERT INTO e2ee_backup_keys AS e (user_id, version, room_id, megolm_session_id, first_message_index, forwarded_count, is_verified, session_data, size_bytes)
+SELECT $1::BIGINT, $2::BIGINT, unnest($3::TEXT[]), unnest($4::TEXT[]), unnest($5::INT[]),
+       unnest($6::INT[]), unnest($7::BOOLEAN[]), unnest($8::JSONB[]), unnest($9::INT[])
+ON CONFLICT (user_id, version, room_id, megolm_session_id) DO UPDATE
 SET first_message_index = EXCLUDED.first_message_index, forwarded_count = EXCLUDED.forwarded_count,
     is_verified = EXCLUDED.is_verified, session_data = EXCLUDED.session_data, size_bytes = EXCLUDED.size_bytes, updated_at = now()
 WHERE (EXCLUDED.is_verified AND NOT e.is_verified)
@@ -1014,6 +1276,7 @@ WHERE (EXCLUDED.is_verified AND NOT e.is_verified)
 `
 
 type UpsertE2EEBackupKeysParams struct {
+	UserID              int64
 	Version             int64
 	RoomIds             []string
 	MegolmSessionIds    []string
@@ -1026,6 +1289,7 @@ type UpsertE2EEBackupKeysParams struct {
 
 func (q *Queries) UpsertE2EEBackupKeys(ctx context.Context, arg UpsertE2EEBackupKeysParams) (int64, error) {
 	result, err := q.db.Exec(ctx, upsertE2EEBackupKeys,
+		arg.UserID,
 		arg.Version,
 		arg.RoomIds,
 		arg.MegolmSessionIds,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,6 +38,11 @@ type E2EEKeyUpload struct {
 type E2EEKeyCounts struct {
 	OneTimeKeys    map[string]int
 	UnusedFallback []string
+}
+
+type E2EEUploadResult struct {
+	E2EEKeyCounts
+	DeviceCreated bool
 }
 
 type E2EEKeyClaim struct {
@@ -79,6 +85,7 @@ type E2EEToDeviceBatch struct {
 	Messages        []E2EEToDeviceMessage
 	MaxEntries      int
 	MaxBytes        int64
+	MaxFromPeer     int
 }
 
 type E2EEToDeviceEvent struct {
@@ -99,6 +106,7 @@ type E2EESyncRequest struct {
 
 type E2EESyncResult struct {
 	Events             []E2EEToDeviceEvent
+	More               bool
 	ToDevicePosition   int64
 	DeviceListPosition int64
 	ChangedUsers       []int64
@@ -123,6 +131,16 @@ type E2EEBackupKey struct {
 	SessionData       json.RawMessage
 }
 
+type E2EEBackupPage struct {
+	Keys []E2EEBackupKey
+	More bool
+}
+
+type E2EEAccountDataLimits struct {
+	MaxTypes int
+	MaxBytes int64
+}
+
 type E2EEPurged struct {
 	Devices       []E2EEDevice
 	ToDevice      int64
@@ -131,7 +149,7 @@ type E2EEPurged struct {
 }
 
 type E2EERepository interface {
-	UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEKeyCounts, error)
+	UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEUploadResult, error)
 	Devices(ctx context.Context, userIDs []int64) ([]E2EEDevice, error)
 	DeviceSessions(ctx context.Context, userID int64) ([]uuid.UUID, error)
 	CrossSigningKeys(ctx context.Context, userIDs []int64) ([]E2EECrossSigningKey, error)
@@ -146,24 +164,40 @@ type E2EERepository interface {
 	DeleteDevices(ctx context.Context, sessionIDs []uuid.UUID) ([]E2EEDevice, error)
 	Purge(ctx context.Context, inboxBefore, txnBefore, changesBefore time.Time) (E2EEPurged, error)
 	AccountData(ctx context.Context, userID int64, dataType string) (json.RawMessage, error)
-	SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage) error
+	SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage, limits E2EEAccountDataLimits) error
 	CurrentBackup(ctx context.Context, userID int64) (E2EEBackupVersion, error)
 	Backup(ctx context.Context, userID, version int64) (E2EEBackupVersion, error)
 	CreateBackup(ctx context.Context, userID int64, algorithm string, authData json.RawMessage, expectedCurrent *int64) (E2EEBackupVersion, error)
 	UpdateBackup(ctx context.Context, userID, version int64, algorithm string, authData json.RawMessage) error
 	DeleteBackup(ctx context.Context, userID, version int64) error
 	PutBackupKeys(ctx context.Context, userID, version int64, keys []E2EEBackupKey, maxKeys int, maxBytes int64) (E2EEBackupVersion, error)
-	BackupKeys(ctx context.Context, userID, version int64) ([]E2EEBackupKey, error)
+	BackupKeys(ctx context.Context, userID, version int64, afterRoom, afterSession string, limit int) (E2EEBackupPage, error)
 }
 
 func (s *Store) E2EE() E2EERepository { return e2eeRepo{s} }
 
 type e2eeRepo struct{ s *Store }
 
-func (r e2eeRepo) UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEKeyCounts, error) {
-	var counts E2EEKeyCounts
+func recordDeviceListChanges(ctx context.Context, q *sqlcdb.Queries, users []int64, onlyFor *int64) error {
+	unique := slices.Clone(users)
+	slices.Sort(unique)
+	unique = slices.Compact(unique)
+	if len(unique) == 0 {
+		return nil
+	}
+	last, err := q.NextE2EEDeviceListPositions(ctx, int64(len(unique)))
+	if err != nil {
+		return err
+	}
+	return q.InsertE2EEDeviceListChanges(ctx, sqlcdb.InsertE2EEDeviceListChangesParams{
+		First: last - int64(len(unique)) + 1, OnlyFor: onlyFor, UserIds: unique,
+	})
+}
+
+func (r e2eeRepo) UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEUploadResult, error) {
+	var out E2EEUploadResult
 	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
-		counts = E2EEKeyCounts{}
+		out = E2EEUploadResult{}
 		stored, err := q.GetE2EEDeviceForUpdate(ctx, u.SessionID)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
@@ -173,9 +207,7 @@ func (r e2eeRepo) UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEKeyCount
 			if err = q.InsertE2EEDevice(ctx, sqlcdb.InsertE2EEDeviceParams{SessionID: u.SessionID, UserID: u.UserID, DeviceKeys: u.DeviceKeys}); err != nil {
 				return err
 			}
-			if _, err = q.InsertE2EEDeviceListChange(ctx, u.UserID); err != nil {
-				return err
-			}
+			out.DeviceCreated = true
 		case err != nil:
 			return err
 		case stored.UserID != u.UserID:
@@ -208,10 +240,15 @@ func (r e2eeRepo) UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEKeyCount
 				return err
 			}
 		}
-		counts, err = keyCounts(ctx, q, u.SessionID)
+		if out.DeviceCreated {
+			if err := recordDeviceListChanges(ctx, q, []int64{u.UserID}, nil); err != nil {
+				return err
+			}
+		}
+		out.E2EEKeyCounts, err = keyCounts(ctx, q, u.SessionID)
 		return err
 	})
-	return counts, err
+	return out, err
 }
 
 func keyCounts(ctx context.Context, q *sqlcdb.Queries, session uuid.UUID) (E2EEKeyCounts, error) {
@@ -257,13 +294,9 @@ func (r e2eeRepo) CrossSigningKeys(ctx context.Context, userIDs []int64) ([]E2EE
 	}
 	out := make([]E2EECrossSigningKey, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, crossSigningFrom(row))
+		out = append(out, E2EECrossSigningKey{UserID: row.UserID, Usage: row.Usage, PublicKey: row.PublicKey, JSON: row.KeyJson})
 	}
 	return out, nil
-}
-
-func crossSigningFrom(row sqlcdb.E2eeCrossSigningKey) E2EECrossSigningKey {
-	return E2EECrossSigningKey{UserID: row.UserID, Usage: row.Usage, PublicKey: row.PublicKey, JSON: row.KeyJson}
 }
 
 func (r e2eeRepo) SignaturesVisibleTo(ctx context.Context, viewerID int64, userIDs []int64) ([]E2EESignature, error) {
@@ -345,14 +378,14 @@ func (r e2eeRepo) ReplaceCrossSigningKeys(ctx context.Context, userID int64, key
 				return err
 			}
 		}
-		_, err = q.InsertE2EEDeviceListChange(ctx, userID)
-		return err
+		return recordDeviceListChanges(ctx, q, []int64{userID}, nil)
 	})
 }
 
 func (r e2eeRepo) AddSignatures(ctx context.Context, signerID int64, sigs []E2EESignature) error {
 	return r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
-		changed := []int64{signerID}
+		own := false
+		var others []int64
 		for _, sig := range sigs {
 			if err := q.UpsertE2EESignature(ctx, sqlcdb.UpsertE2EESignatureParams{
 				TargetUserID: sig.TargetUserID, TargetKeyID: sig.TargetKeyID, SignerUserID: signerID,
@@ -360,8 +393,18 @@ func (r e2eeRepo) AddSignatures(ctx context.Context, signerID int64, sigs []E2EE
 			}); err != nil {
 				return err
 			}
+			if sig.TargetUserID == signerID {
+				own = true
+			} else {
+				others = append(others, sig.TargetUserID)
+			}
 		}
-		return q.InsertE2EEDeviceListChanges(ctx, changed)
+		if own {
+			if err := recordDeviceListChanges(ctx, q, []int64{signerID}, nil); err != nil {
+				return err
+			}
+		}
+		return recordDeviceListChanges(ctx, q, others, &signerID)
 	})
 }
 
@@ -393,51 +436,109 @@ func (r e2eeRepo) SendToDevice(ctx context.Context, b E2EEToDeviceBatch) ([]uuid
 	var delivered []uuid.UUID
 	var duplicate bool
 	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
-		delivered, duplicate = nil, false
-		n, err := q.ClaimE2EEToDeviceTxn(ctx, sqlcdb.ClaimE2EEToDeviceTxnParams{SenderSessionID: b.SenderSessionID, TxnID: b.TxnID})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			duplicate = true
-			return nil
-		}
-		sessions := make([]uuid.UUID, 0, len(b.Messages))
-		for _, m := range b.Messages {
-			sessions = append(sessions, m.SessionID)
-		}
-		usage, err := q.E2EEInboxUsage(ctx, sessions)
-		if err != nil {
-			return err
-		}
-		type load struct {
-			entries int
-			bytes   int64
-		}
-		used := make(map[uuid.UUID]load, len(usage))
-		for _, u := range usage {
-			used[u.SessionID] = load{entries: int(u.Entries), bytes: u.Bytes}
-		}
-		p := sqlcdb.InsertE2EEToDeviceParams{SenderUserID: b.SenderUserID, SenderSessionID: b.SenderSessionID, EventType: b.EventType}
-		for _, m := range b.Messages {
-			l := used[m.SessionID]
-			size := int64(len(m.Content))
-			if l.entries+1 > b.MaxEntries || l.bytes+size > b.MaxBytes {
-				continue
-			}
-			used[m.SessionID] = load{entries: l.entries + 1, bytes: l.bytes + size}
-			p.SessionIds = append(p.SessionIds, m.SessionID)
-			p.Contents = append(p.Contents, m.Content)
-			p.Sizes = append(p.Sizes, int32(size)) //nolint:gosec // bounded by the request body limit
-			delivered = append(delivered, m.SessionID)
-		}
-		if len(p.SessionIds) == 0 {
-			return nil
-		}
-		_, err = q.InsertE2EEToDevice(ctx, p)
+		var err error
+		delivered, duplicate, err = sendToDevice(ctx, q, b)
 		return err
 	})
 	return delivered, duplicate, err
+}
+
+func sendToDevice(ctx context.Context, q *sqlcdb.Queries, b E2EEToDeviceBatch) ([]uuid.UUID, bool, error) {
+	var delivered []uuid.UUID
+	n, err := q.ClaimE2EEToDeviceTxn(ctx, sqlcdb.ClaimE2EEToDeviceTxnParams{SenderSessionID: b.SenderSessionID, TxnID: b.TxnID})
+	if err != nil {
+		return nil, false, err
+	}
+	if n == 0 {
+		return nil, true, nil
+	}
+	sessions := make([]uuid.UUID, 0, len(b.Messages))
+	for _, m := range b.Messages {
+		sessions = append(sessions, m.SessionID)
+	}
+	locked, err := q.LockE2EEInboxes(ctx, sessions)
+	if err != nil {
+		return nil, false, err
+	}
+	seq := make(map[uuid.UUID]int64, len(locked))
+	for _, l := range locked {
+		seq[l.SessionID] = l.ToDeviceSeq
+	}
+	usage, err := q.E2EEInboxUsage(ctx, sessions)
+	if err != nil {
+		return nil, false, err
+	}
+	fromSender, err := q.E2EEInboxSenderUsage(ctx, sqlcdb.E2EEInboxSenderUsageParams{SessionIds: sessions, SenderUserID: b.SenderUserID})
+	if err != nil {
+		return nil, false, err
+	}
+	type load struct {
+		entries, fromSender int
+		bytes               int64
+	}
+	used := make(map[uuid.UUID]load, len(usage))
+	for _, u := range usage {
+		used[u.SessionID] = load{entries: int(u.Entries), bytes: u.Bytes}
+	}
+	for _, f := range fromSender {
+		l := used[f.SessionID]
+		l.fromSender = int(f.Entries)
+		used[f.SessionID] = l
+	}
+	owner, err := ownE2EESessions(ctx, q, b.SenderUserID, sessions)
+	if err != nil {
+		return nil, false, err
+	}
+	p := sqlcdb.InsertE2EEToDeviceParams{SenderUserID: b.SenderUserID, SenderSessionID: b.SenderSessionID, EventType: b.EventType}
+	for _, m := range b.Messages {
+		next, ok := seq[m.SessionID]
+		if !ok {
+			continue
+		}
+		l := used[m.SessionID]
+		size := int64(len(m.Content))
+		if l.entries+1 > b.MaxEntries || l.bytes+size > b.MaxBytes {
+			continue
+		}
+		if !owner[m.SessionID] && b.MaxFromPeer > 0 && l.fromSender+1 > b.MaxFromPeer {
+			continue
+		}
+		used[m.SessionID] = load{entries: l.entries + 1, fromSender: l.fromSender + 1, bytes: l.bytes + size}
+		seq[m.SessionID] = next + 1
+		p.SessionIds = append(p.SessionIds, m.SessionID)
+		p.Seqs = append(p.Seqs, next+1)
+		p.Contents = append(p.Contents, m.Content)
+		p.Sizes = append(p.Sizes, int32(size)) //nolint:gosec // bounded by the request body limit
+		delivered = append(delivered, m.SessionID)
+	}
+	if len(p.SessionIds) == 0 {
+		return nil, false, nil
+	}
+	if _, err = q.InsertE2EEToDevice(ctx, p); err != nil {
+		return nil, false, err
+	}
+	set := sqlcdb.SetE2EEInboxSeqsParams{}
+	for _, s := range sessions {
+		if v, ok := seq[s]; ok && !slices.Contains(set.SessionIds, s) {
+			set.SessionIds = append(set.SessionIds, s)
+			set.Seqs = append(set.Seqs, v)
+		}
+	}
+	return delivered, false, q.SetE2EEInboxSeqs(ctx, set)
+}
+
+func ownE2EESessions(ctx context.Context, q *sqlcdb.Queries, userID int64, sessions []uuid.UUID) (map[uuid.UUID]bool, error) {
+	mine, err := q.ListE2EEDeviceSessionsOfUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]bool, len(mine))
+	for _, s := range mine {
+		if slices.Contains(sessions, s) {
+			out[s] = true
+		}
+	}
+	return out, nil
 }
 
 func (r e2eeRepo) Sync(ctx context.Context, req E2EESyncRequest) (E2EESyncResult, error) {
@@ -448,29 +549,28 @@ func (r e2eeRepo) Sync(ctx context.Context, req E2EESyncRequest) (E2EESyncResult
 			return err
 		}
 		rows, err := q.ListE2EEToDevice(ctx, sqlcdb.ListE2EEToDeviceParams{
-			SessionID: req.SessionID, After: req.ToDeviceSince, MaxEvents: int32(req.MaxEvents), //nolint:gosec // small constant
+			SessionID: req.SessionID, After: req.ToDeviceSince, MaxEvents: int32(req.MaxEvents + 1), //nolint:gosec // small constant
 		})
 		if err != nil {
 			return err
 		}
+		if len(rows) > req.MaxEvents {
+			rows, out.More = rows[:req.MaxEvents], true
+		}
 		out.Events = make([]E2EEToDeviceEvent, 0, len(rows))
 		for _, row := range rows {
 			out.Events = append(out.Events, E2EEToDeviceEvent{
-				Position: row.Position, SenderUserID: row.SenderUserID, Type: row.EventType, Content: row.Content,
+				Position: row.Seq, SenderUserID: row.SenderUserID, Type: row.EventType, Content: row.Content,
 			})
-			out.ToDevicePosition = row.Position
+			out.ToDevicePosition = row.Seq
 		}
-		latest, err := q.LatestE2EEDeviceListPosition(ctx)
+		stream, err := q.E2EEDeviceListStream(ctx)
 		if err != nil {
 			return err
 		}
-		out.DeviceListPosition = latest
-		if req.HasSince && req.DeviceListFrom < latest {
-			oldest, err := q.OldestE2EEDeviceListPosition(ctx)
-			if err != nil {
-				return err
-			}
-			if req.DeviceListFrom+1 < oldest {
+		out.DeviceListPosition = stream.Position
+		if req.HasSince && req.DeviceListFrom < stream.Position {
+			if req.DeviceListFrom < stream.PurgedUpto {
 				peers, err := q.ListE2EEPeersOfUser(ctx, req.UserID)
 				if err != nil {
 					return err
@@ -478,7 +578,7 @@ func (r e2eeRepo) Sync(ctx context.Context, req E2EESyncRequest) (E2EESyncResult
 				out.ChangedUsers = append([]int64{req.UserID}, peers...)
 			} else {
 				out.ChangedUsers, err = q.ChangedE2EEDeviceListUsers(ctx, sqlcdb.ChangedE2EEDeviceListUsersParams{
-					Since: req.DeviceListFrom, Upto: latest, ViewerID: req.UserID,
+					ViewerID: req.UserID, Since: req.DeviceListFrom, Upto: stream.Position,
 				})
 				if err != nil {
 					return err
@@ -489,6 +589,23 @@ func (r e2eeRepo) Sync(ctx context.Context, req E2EESyncRequest) (E2EESyncResult
 		return err
 	})
 	return out, err
+}
+
+func removeDevices(ctx context.Context, q *sqlcdb.Queries, rows []E2EEDevice) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	p := sqlcdb.DeleteE2EESignaturesOfDevicesParams{}
+	users := make([]int64, 0, len(rows))
+	for _, d := range rows {
+		p.UserIds = append(p.UserIds, d.UserID)
+		p.KeyIds = append(p.KeyIds, d.SessionID.String())
+		users = append(users, d.UserID)
+	}
+	if err := q.DeleteE2EESignaturesOfDevices(ctx, p); err != nil {
+		return err
+	}
+	return recordDeviceListChanges(ctx, q, users, nil)
 }
 
 func (r e2eeRepo) DeleteDevices(ctx context.Context, sessionIDs []uuid.UUID) ([]E2EEDevice, error) {
@@ -502,47 +619,66 @@ func (r e2eeRepo) DeleteDevices(ctx context.Context, sessionIDs []uuid.UUID) ([]
 			return err
 		}
 		out = make([]E2EEDevice, 0, len(rows))
-		users := make([]int64, 0, len(rows))
 		for _, row := range rows {
 			out = append(out, E2EEDevice{SessionID: row.SessionID, UserID: row.UserID})
-			users = append(users, row.UserID)
 		}
-		if len(users) == 0 {
-			return nil
-		}
-		return q.InsertE2EEDeviceListChanges(ctx, users)
+		return removeDevices(ctx, q, out)
 	})
 	return out, err
 }
 
 func (r e2eeRepo) Purge(ctx context.Context, inboxBefore, txnBefore, changesBefore time.Time) (E2EEPurged, error) {
 	var out E2EEPurged
-	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
-		out = E2EEPurged{}
-		rows, err := q.PurgeEndedE2EEDevices(ctx)
-		if err != nil {
-			return err
-		}
-		users := make([]int64, 0, len(rows))
-		for _, row := range rows {
-			out.Devices = append(out.Devices, E2EEDevice{SessionID: row.SessionID, UserID: row.UserID})
-			users = append(users, row.UserID)
-		}
-		if len(users) > 0 {
-			if err = q.InsertE2EEDeviceListChanges(ctx, users); err != nil {
+	for {
+		var batch []E2EEDevice
+		err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+			batch = nil
+			rows, err := q.PurgeEndedE2EEDevices(ctx, purgeBatch)
+			if err != nil {
 				return err
 			}
+			for _, row := range rows {
+				batch = append(batch, E2EEDevice{SessionID: row.SessionID, UserID: row.UserID})
+			}
+			return removeDevices(ctx, q, batch)
+		})
+		if err != nil {
+			return out, err
 		}
-		if out.ToDevice, err = q.PurgeE2EEToDevice(ctx, inboxBefore); err != nil {
-			return err
+		out.Devices = append(out.Devices, batch...)
+		if len(batch) < purgeBatch {
+			break
 		}
-		if out.Transactions, err = q.PurgeE2EEToDeviceTxns(ctx, txnBefore); err != nil {
-			return err
+	}
+	steps := []struct {
+		total *int64
+		run   func(ctx context.Context) (int64, error)
+	}{
+		{&out.ToDevice, func(ctx context.Context) (int64, error) {
+			return r.s.q.PurgeE2EEToDevice(ctx, sqlcdb.PurgeE2EEToDeviceParams{Before: inboxBefore, Batch: purgeBatch})
+		}},
+		{&out.Transactions, func(ctx context.Context) (int64, error) {
+			return r.s.q.PurgeE2EEToDeviceTxns(ctx, sqlcdb.PurgeE2EEToDeviceTxnsParams{Before: txnBefore, Batch: purgeBatch})
+		}},
+		{&out.DeviceChanges, func(ctx context.Context) (int64, error) {
+			return r.s.q.PurgeE2EEDeviceListChanges(ctx, sqlcdb.PurgeE2EEDeviceListChangesParams{Before: changesBefore, Batch: purgeBatch})
+		}},
+	}
+	for _, step := range steps {
+		for {
+			callCtx, cancel := r.s.call(ctx)
+			n, err := step.run(callCtx)
+			cancel()
+			if err != nil {
+				return out, mapError(err)
+			}
+			*step.total += n
+			if n < purgeBatch {
+				break
+			}
 		}
-		out.DeviceChanges, err = q.PurgeE2EEDeviceListChanges(ctx, changesBefore)
-		return err
-	})
-	return out, err
+	}
+	return out, nil
 }
 
 func (r e2eeRepo) AccountData(ctx context.Context, userID int64, dataType string) (json.RawMessage, error) {
@@ -552,12 +688,22 @@ func (r e2eeRepo) AccountData(ctx context.Context, userID int64, dataType string
 	return content, mapError(err)
 }
 
-func (r e2eeRepo) SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage) error {
-	ctx, cancel := r.s.call(ctx)
-	defer cancel()
-	return mapError(r.s.q.UpsertE2EEAccountData(ctx, sqlcdb.UpsertE2EEAccountDataParams{
-		UserID: userID, DataType: dataType, Content: content, SizeBytes: int32(len(content)), //nolint:gosec // bounded by the request body limit
-	}))
+func (r e2eeRepo) SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage, limits E2EEAccountDataLimits) error {
+	return r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		if err := q.LockE2EEAccountData(ctx, userID); err != nil {
+			return err
+		}
+		usage, err := q.E2EEAccountDataUsage(ctx, sqlcdb.E2EEAccountDataUsageParams{UserID: userID, DataType: dataType})
+		if err != nil {
+			return err
+		}
+		if int(usage.Types)+1 > limits.MaxTypes || usage.Bytes+int64(len(content)) > limits.MaxBytes {
+			return ErrLimit
+		}
+		return q.UpsertE2EEAccountData(ctx, sqlcdb.UpsertE2EEAccountDataParams{
+			UserID: userID, DataType: dataType, Content: content, SizeBytes: int32(len(content)), //nolint:gosec // bounded by the request body limit
+		})
+	})
 }
 
 func backupFrom(row sqlcdb.E2eeBackupVersion) E2EEBackupVersion {
@@ -566,7 +712,7 @@ func backupFrom(row sqlcdb.E2eeBackupVersion) E2EEBackupVersion {
 
 func withBackupCount(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.E2eeBackupVersion) (E2EEBackupVersion, error) {
 	out := backupFrom(row)
-	usage, err := q.E2EEBackupUsage(ctx, row.Version)
+	usage, err := q.E2EEBackupUsage(ctx, sqlcdb.E2EEBackupUsageParams{UserID: row.UserID, Version: row.Version})
 	out.Keys = int(usage.Keys)
 	return out, err
 }
@@ -611,7 +757,7 @@ func (r e2eeRepo) CreateBackup(ctx context.Context, userID int64, algorithm stri
 			if _, err = q.DeleteE2EEBackupVersion(ctx, sqlcdb.DeleteE2EEBackupVersionParams{UserID: userID, Version: current.Version}); err != nil {
 				return err
 			}
-			if _, err = q.DeleteE2EEBackupKeys(ctx, current.Version); err != nil {
+			if _, err = q.DeleteE2EEBackupKeys(ctx, sqlcdb.DeleteE2EEBackupKeysParams{UserID: userID, Version: current.Version}); err != nil {
 				return err
 			}
 		}
@@ -649,7 +795,7 @@ func (r e2eeRepo) DeleteBackup(ctx context.Context, userID, version int64) error
 		if n == 0 {
 			return ErrNotFound
 		}
-		_, err = q.DeleteE2EEBackupKeys(ctx, version)
+		_, err = q.DeleteE2EEBackupKeys(ctx, sqlcdb.DeleteE2EEBackupKeysParams{UserID: userID, Version: version})
 		return err
 	})
 }
@@ -667,14 +813,12 @@ func (r e2eeRepo) PutBackupKeys(ctx context.Context, userID, version int64, keys
 		if current.Version != version {
 			return ErrConflict
 		}
-		usage, err := q.E2EEBackupUsage(ctx, version)
+		usage, err := q.E2EEBackupUsage(ctx, sqlcdb.E2EEBackupUsageParams{UserID: userID, Version: version})
 		if err != nil {
 			return err
 		}
-		var added int64
-		p := sqlcdb.UpsertE2EEBackupKeysParams{Version: version}
+		p := sqlcdb.UpsertE2EEBackupKeysParams{UserID: userID, Version: version}
 		for _, k := range keys {
-			added += int64(len(k.SessionData))
 			p.RoomIds = append(p.RoomIds, k.RoomID)
 			p.MegolmSessionIds = append(p.MegolmSessionIds, k.MegolmSessionID)
 			p.FirstMessageIndexes = append(p.FirstMessageIndexes, k.FirstMessageIndex)
@@ -683,7 +827,26 @@ func (r e2eeRepo) PutBackupKeys(ctx context.Context, userID, version int64, keys
 			p.SessionDatas = append(p.SessionDatas, k.SessionData)
 			p.Sizes = append(p.Sizes, int32(len(k.SessionData))) //nolint:gosec // bounded by the request body limit
 		}
-		if int(usage.Keys)+len(keys) > maxKeys || usage.Bytes+added > maxBytes {
+		present, err := q.E2EEBackupKeysPresent(ctx, sqlcdb.E2EEBackupKeysPresentParams{
+			RoomIds: p.RoomIds, MegolmSessionIds: p.MegolmSessionIds, UserID: userID, Version: version,
+		})
+		if err != nil {
+			return err
+		}
+		type keyRef struct{ room, session string }
+		had := make(map[keyRef]int64, len(present))
+		for _, row := range present {
+			had[keyRef{row.RoomID, row.MegolmSessionID}] = int64(row.SizeBytes)
+		}
+		added, grown := 0, int64(0)
+		for _, k := range keys {
+			old, ok := had[keyRef{k.RoomID, k.MegolmSessionID}]
+			if !ok {
+				added++
+			}
+			grown += max(0, int64(len(k.SessionData))-old)
+		}
+		if int(usage.Keys)+added > maxKeys || usage.Bytes+grown > maxBytes {
 			return ErrLimit
 		}
 		if len(keys) > 0 {
@@ -691,7 +854,7 @@ func (r e2eeRepo) PutBackupKeys(ctx context.Context, userID, version int64, keys
 				return err
 			}
 		}
-		etag, err := q.BumpE2EEBackupEtag(ctx, version)
+		etag, err := q.BumpE2EEBackupEtag(ctx, sqlcdb.BumpE2EEBackupEtagParams{UserID: userID, Version: version})
 		if err != nil {
 			return err
 		}
@@ -702,19 +865,25 @@ func (r e2eeRepo) PutBackupKeys(ctx context.Context, userID, version int64, keys
 	return out, err
 }
 
-func (r e2eeRepo) BackupKeys(ctx context.Context, userID, version int64) ([]E2EEBackupKey, error) {
+func (r e2eeRepo) BackupKeys(ctx context.Context, userID, version int64, afterRoom, afterSession string, limit int) (E2EEBackupPage, error) {
 	if _, err := r.Backup(ctx, userID, version); err != nil {
-		return nil, err
+		return E2EEBackupPage{}, err
 	}
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
-	rows, err := r.s.q.ListE2EEBackupKeys(ctx, version)
+	rows, err := r.s.q.ListE2EEBackupKeys(ctx, sqlcdb.ListE2EEBackupKeysParams{
+		UserID: userID, Version: version, AfterRoom: afterRoom, AfterSession: afterSession, MaxKeys: int32(limit + 1), //nolint:gosec // small constant
+	})
 	if err != nil {
-		return nil, mapError(err)
+		return E2EEBackupPage{}, mapError(err)
 	}
-	out := make([]E2EEBackupKey, 0, len(rows))
+	var out E2EEBackupPage
+	if len(rows) > limit {
+		rows, out.More = rows[:limit], true
+	}
+	out.Keys = make([]E2EEBackupKey, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, E2EEBackupKey{
+		out.Keys = append(out.Keys, E2EEBackupKey{
 			RoomID: row.RoomID, MegolmSessionID: row.MegolmSessionID, FirstMessageIndex: row.FirstMessageIndex,
 			ForwardedCount: row.ForwardedCount, IsVerified: row.IsVerified, SessionData: row.SessionData,
 		})

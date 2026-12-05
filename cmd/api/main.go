@@ -174,9 +174,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	e2eeSvc, err = e2ee.New(e2ee.Config{ServerName: cfg.E2EE.ServerName}, pg.E2EE(), authSvc, rt.fanout, log)
-	if err != nil {
-		return err
+	if cfg.E2EE.Enabled() {
+		if e2eeSvc, err = e2ee.New(e2ee.Config{ServerName: cfg.E2EE.ServerName}, pg.E2EE(), authSvc, rt.fanout, log); err != nil {
+			return err
+		}
+	} else {
+		log.Info("e2ee key server disabled: E2EE_SERVER_NAME is not set")
 	}
 	var callHooks chats.CallHooks
 	var callWebhook http.Handler

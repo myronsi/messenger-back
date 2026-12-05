@@ -121,6 +121,16 @@ else
   echo "calls: disabled (CALLS_ENABLED is not true)"
 fi
 
+e2ee_name="$(value E2EE_SERVER_NAME)"
+if [[ -z "$e2ee_name" ]]; then
+  echo "e2ee: disabled (E2EE_SERVER_NAME is not set)"
+elif [[ "$e2ee_name" =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]]; then
+  echo "e2ee: enabled as $e2ee_name (never change it once keys exist)"
+else
+  echo "E2EE_SERVER_NAME must be 1 to 63 lowercase letters, digits, dots or hyphens. Nothing was changed." >&2
+  exit 1
+fi
+
 # Roll back to what is actually running; .env may name an image that was never pulled.
 previous_image=""
 running="$(docker compose ps -q api 2>/dev/null || true)"

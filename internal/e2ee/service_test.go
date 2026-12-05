@@ -453,6 +453,23 @@ func TestAccountDataAndBackupNeedReauthToReplace(t *testing.T) {
 	if err = h.svc.UpdateBackup(ctx, a.p, v1.Version, BackupVersionRequest{Algorithm: req.Algorithm, AuthData: raw(t, map[string]any{"public_key": "pk2"})}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("update that changes the public key: err = %v", err)
 	}
+	if err = h.svc.UpdateBackup(ctx, a.p, v1.Version, BackupVersionRequest{Algorithm: req.Algorithm, AuthData: raw(t, map[string]any{"public_key": map[string]any{"x": 1}})}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("update with an object as public key: err = %v", err)
+	}
+	if err = h.svc.UpdateBackup(ctx, a.p, v1.Version, BackupVersionRequest{Algorithm: req.Algorithm, AuthData: req.AuthData}); err != nil {
+		t.Fatalf("update without a change: %v", err)
+	}
+	resigned := BackupVersionRequest{Algorithm: req.Algorithm, AuthData: raw(t, map[string]any{"public_key": "pk1", "signatures": map[string]any{}})}
+	if err = h.svc.UpdateBackup(ctx, a.p, v1.Version, resigned); !errors.Is(err, ErrReauthRequired) {
+		t.Fatalf("rewriting auth_data without password: err = %v", err)
+	}
+	resigned.Auth = &Reauth{Password: "secret"}
+	if err = h.svc.UpdateBackup(ctx, a.p, v1.Version, resigned); err != nil {
+		t.Fatalf("rewriting auth_data with the password: %v", err)
+	}
+	if _, err = h.svc.CreateBackup(ctx, a.p, BackupVersionRequest{Algorithm: req.Algorithm, AuthData: raw(t, map[string]any{"public_key": []any{1}}), Auth: &Reauth{Password: "secret"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("backup with an array as public key: err = %v", err)
+	}
 	put, err := h.svc.PutBackupKeys(ctx, a.p, v1.Version, BackupKeys{Rooms: map[string]RoomKeyBackup{
 		"!room:messenger": {Sessions: map[string]KeyBackupData{"sess/ion+1": {SessionData: raw(t, map[string]any{"ciphertext": "c"})}}},
 	}})
@@ -470,11 +487,45 @@ func TestAccountDataAndBackupNeedReauthToReplace(t *testing.T) {
 	if v2.Version == v1.Version {
 		t.Fatal("replacing a backup kept its version")
 	}
-	if _, err = h.svc.BackupKeys(ctx, a.p, v1.Version); !errors.Is(err, ErrNotFound) {
+	if _, err = h.svc.BackupKeys(ctx, a.p, v1.Version, "", 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("keys of the replaced backup: err = %v", err)
 	}
 	if err = h.svc.DeleteBackup(ctx, a.p, v2.Version, BackupDeleteRequest{Auth: &Reauth{Password: "secret"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUploadAcceptsOnlyCurve25519Keys(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	d := h.device(h.user("anna"))
+	for name, req := range map[string]UploadRequest{
+		"other one-time algorithm": {OneTimeKeys: map[string]json.RawMessage{"made_up_alg:AAAAAQ": raw(t, map[string]any{"key": "x"})}},
+		"other fallback algorithm": {FallbackKeys: map[string]json.RawMessage{"made_up_alg:AAAAAQ": raw(t, map[string]any{"key": "x"})}},
+		"two fallback keys": {FallbackKeys: map[string]json.RawMessage{
+			"signed_curve25519:AAAAAQ": raw(t, map[string]any{"key": "x"}), "signed_curve25519:AAAAAg": raw(t, map[string]any{"key": "y"}),
+		}},
+	} {
+		if _, err := h.svc.Upload(ctx, d.p, req); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
+		}
+	}
+}
+
+func TestCanonicalKeepsLineSeparators(t *testing.T) {
+	for in, want := range map[string]string{
+		"{\"a\":\"x y z\"}": "{\"a\":\"x y z\"}",
+		`{"a":"\\u2028"}`:   `{"a":"\\u2028"}`,
+		`{"b":"<&>","a":1}`: `{"a":1,"b":"<&>"}`,
+	} {
+		obj, err := decodeObject(json.RawMessage(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := canonical(obj)
+		if err != nil || string(got) != want {
+			t.Errorf("canonical(%s) = %s, want %s", in, got, want)
+		}
 	}
 }
 
