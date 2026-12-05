@@ -4145,6 +4145,9 @@ type Message struct {
 	ReplyPreview *ReplyPreview `json:"reply_preview,omitempty"`
 	ReplyTo      *Id           `json:"reply_to"`
 
+	// SealedPoll The sealed poll of a `poll` message in an encrypted chat (since 2.1.0-alpha.76), instead of `poll`.
+	SealedPoll *SealedPoll `json:"sealed_poll,omitempty"`
+
 	// Sender `null` for system messages, and for channel posts when the channel does not sign posts (shown as the
 	// channel), except for the post's own author. Comments always carry their sender.
 	Sender *User `json:"sender"`
@@ -5113,6 +5116,75 @@ type ReportUserRequest struct {
 	Reason ReportReason `json:"reason"`
 }
 
+// SealedPoll A poll of an encrypted chat as the requesting user sees it. `total_voters` and `reveal_key` are `null` until
+// that user voted, unless they created the poll or it is closed (`votes_visible`). The counts come from the
+// votes (`GET .../poll/sealed-votes`), which the app decrypts and counts.
+type SealedPoll struct {
+	Anonymous bool       `json:"anonymous"`
+	CanClose  bool       `json:"can_close"`
+	CloseAt   *Timestamp `json:"close_at"`
+	ClosedAt  *Timestamp `json:"closed_at"`
+
+	// MyVote The caller's own vote ciphertext; `null` when they have not voted.
+	MyVote *string `json:"my_vote"`
+	Quiz   bool    `json:"quiz"`
+
+	// RevealKey The quiz reveal key once the caller may see the results; `null` otherwise and for other polls.
+	RevealKey *string `json:"reveal_key"`
+
+	// TotalVoters Members with a vote stored; a hint only, since apps drop votes they cannot count.
+	TotalVoters *int `json:"total_voters"`
+
+	// Version Grows with every vote change and when the poll closes; fetch votes with `after` set to the version you have.
+	Version      int  `json:"version"`
+	VotesVisible bool `json:"votes_visible"`
+}
+
+// SealedPollCreate The cleartext the server needs for a poll in an encrypted chat; question, options, answer mode and the quiz
+// answer stay inside the envelope. `close_at` must be 5 minutes to 30 days ahead. `reveal_key` goes with a quiz,
+// and a quiz needs it: the server gives it out under the results rule so the app can open the sealed answer.
+type SealedPollCreate struct {
+	Anonymous *bool      `json:"anonymous,omitempty"`
+	CloseAt   *Timestamp `json:"close_at,omitempty"`
+	Quiz      *bool      `json:"quiz,omitempty"`
+
+	// RevealKey 32 random bytes as unpadded base64url.
+	RevealKey *string `json:"reveal_key,omitempty"`
+}
+
+// SealedVote defines model for SealedVote.
+type SealedVote struct {
+	// Ciphertext The vote, unpadded base64; `null` when it was taken back.
+	Ciphertext *string `json:"ciphertext"`
+
+	// Slot Anonymous polls only. Stable for one voter in one poll and different across polls (16 bytes, unpadded base64url).
+	Slot    *string `json:"slot,omitempty"`
+	Version int     `json:"version"`
+
+	// VoterId Public polls only.
+	//
+	// Examples: 7217400317439950848
+	VoterId *Id `json:"voter_id,omitempty"`
+}
+
+// SealedVoteRequest defines model for SealedVoteRequest.
+type SealedVoteRequest struct {
+	// Ciphertext 80 bytes (16-byte IV, 32-byte AES-CTR ciphertext, 32-byte HMAC) as standard base64, padded or not; other
+	// lengths answer `422`. `null` takes the vote back.
+	Ciphertext *string `json:"ciphertext"`
+}
+
+// SealedVotesPage defines model for SealedVotesPage.
+type SealedVotesPage struct {
+	RevealKey   *string `json:"reveal_key"`
+	TotalVoters *int    `json:"total_voters"`
+	Version     int     `json:"version"`
+
+	// Visible `false` until the caller voted, unless they created the poll or it is closed; then `votes` is empty.
+	Visible bool         `json:"visible"`
+	Votes   []SealedVote `json:"votes"`
+}
+
 // SearchChatKind `channel` keeps only subscribed channels.
 type SearchChatKind string
 
@@ -5220,6 +5292,10 @@ type SendMessageRequest struct {
 	// operation; the WebSocket `message` event does not take them.
 	Poll    *PollCreate `json:"poll,omitempty"`
 	ReplyTo *Id         `json:"reply_to,omitempty"`
+
+	// SealedPoll With `type: poll` and `encrypted` only: a poll in an encrypted chat. The poll itself is inside the
+	// envelope; this is the cleartext the server needs.
+	SealedPoll *SealedPollCreate `json:"sealed_poll,omitempty"`
 
 	// StickerId The sticker of a `sticker` message, from any pack that is not deleted. Sticker messages have no content,
 	// attachment or drawings; the server sets `content` to the sticker's emoji. Send stickers with this
@@ -7089,6 +7165,26 @@ type PinMessageParams struct {
 
 // ClosePollParams defines parameters for ClosePoll.
 type ClosePollParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// VoteSealedPollParams defines parameters for VoteSealedPoll.
+type VoteSealedPollParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// ListSealedVotesParams defines parameters for ListSealedVotes.
+type ListSealedVotesParams struct {
+	After *int `form:"after,omitempty" json:"after,omitempty"`
+
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -9098,6 +9194,9 @@ type SetPostCommentsJSONRequestBody = CommentsEnabledRequest
 // PinMessageJSONRequestBody defines body for PinMessage for application/json ContentType.
 type PinMessageJSONRequestBody = PinMessageRequest
 
+// VoteSealedPollJSONRequestBody defines body for VoteSealedPoll for application/json ContentType.
+type VoteSealedPollJSONRequestBody = SealedVoteRequest
+
 // VotePollJSONRequestBody defines body for VotePoll for application/json ContentType.
 type VotePollJSONRequestBody = PollVoteRequest
 
@@ -10286,6 +10385,12 @@ type ServerInterface interface {
 	// ClosePoll Close a poll
 	// (POST /chats/{chat_id}/messages/{message_id}/poll/close)
 	ClosePoll(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ClosePollParams)
+	// VoteSealedPoll Vote in a sealed poll of an encrypted chat, change the vote or take it back
+	// (PUT /chats/{chat_id}/messages/{message_id}/poll/sealed-vote)
+	VoteSealedPoll(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params VoteSealedPollParams)
+	// ListSealedVotes The vote ciphertexts of a sealed poll
+	// (GET /chats/{chat_id}/messages/{message_id}/poll/sealed-votes)
+	ListSealedVotes(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ListSealedVotesParams)
 	// ListPollVoters Who voted for an option of a public poll
 	// (GET /chats/{chat_id}/messages/{message_id}/poll/voters)
 	ListPollVoters(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ListPollVotersParams)
@@ -16084,6 +16189,175 @@ func (siw *ServerInterfaceWrapper) ClosePoll(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClosePoll(w, r, chatId, messageId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VoteSealedPoll operation middleware
+func (siw *ServerInterfaceWrapper) VoteSealedPoll(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "message_id" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "message_id", r.PathValue("message_id"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "message_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params VoteSealedPollParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VoteSealedPoll(w, r, chatId, messageId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSealedVotes operation middleware
+func (siw *ServerInterfaceWrapper) ListSealedVotes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "message_id" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "message_id", r.PathValue("message_id"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "message_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSealedVotesParams
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSealedVotes(w, r, chatId, messageId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -30277,6 +30551,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/pins", wrapper.ListPinnedMessages)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/votes", wrapper.VotePoll)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/close", wrapper.ClosePoll)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/sealed-vote", wrapper.VoteSealedPoll)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/sealed-votes", wrapper.ListSealedVotes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/voters", wrapper.ListPollVoters)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/reactions", wrapper.ListEncryptedReactions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/imports", wrapper.ListChatImports)
@@ -38818,6 +39094,282 @@ func (response ClosePoll426ApplicationProblemPlusJSONResponse) VisitClosePollRes
 	return err
 }
 
+type VoteSealedPollRequestObject struct {
+	ChatId    ChatId    `json:"chat_id"`
+	MessageId MessageId `json:"message_id"`
+	Params    VoteSealedPollParams
+	Body      *VoteSealedPollJSONRequestBody
+}
+
+type VoteSealedPollResponseObject interface {
+	VisitVoteSealedPollResponse(w http.ResponseWriter) error
+}
+
+type VoteSealedPoll200JSONResponse SealedPoll
+
+func (response VoteSealedPoll200JSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll400ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll401ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll403ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll404ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll409ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll422ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll426ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VoteSealedPoll429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response VoteSealedPoll429ApplicationProblemPlusJSONResponse) VisitVoteSealedPollResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSealedVotesRequestObject struct {
+	ChatId    ChatId    `json:"chat_id"`
+	MessageId MessageId `json:"message_id"`
+	Params    ListSealedVotesParams
+}
+
+type ListSealedVotesResponseObject interface {
+	VisitListSealedVotesResponse(w http.ResponseWriter) error
+}
+
+type ListSealedVotes200JSONResponse SealedVotesPage
+
+func (response ListSealedVotes200JSONResponse) VisitListSealedVotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSealedVotes400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListSealedVotes400ApplicationProblemPlusJSONResponse) VisitListSealedVotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSealedVotes401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListSealedVotes401ApplicationProblemPlusJSONResponse) VisitListSealedVotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSealedVotes403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListSealedVotes403ApplicationProblemPlusJSONResponse) VisitListSealedVotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSealedVotes404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListSealedVotes404ApplicationProblemPlusJSONResponse) VisitListSealedVotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSealedVotes409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ListSealedVotes409ApplicationProblemPlusJSONResponse) VisitListSealedVotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSealedVotes426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListSealedVotes426ApplicationProblemPlusJSONResponse) VisitListSealedVotesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListPollVotersRequestObject struct {
 	ChatId    ChatId    `json:"chat_id"`
 	MessageId MessageId `json:"message_id"`
@@ -38902,6 +39454,22 @@ func (response ListPollVoters404ApplicationProblemPlusJSONResponse) VisitListPol
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPollVoters409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ListPollVoters409ApplicationProblemPlusJSONResponse) VisitListPollVotersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -59188,6 +59756,12 @@ type StrictServerInterface interface {
 	// ClosePoll Close a poll
 	// (POST /chats/{chat_id}/messages/{message_id}/poll/close)
 	ClosePoll(ctx context.Context, request ClosePollRequestObject) (ClosePollResponseObject, error)
+	// VoteSealedPoll Vote in a sealed poll of an encrypted chat, change the vote or take it back
+	// (PUT /chats/{chat_id}/messages/{message_id}/poll/sealed-vote)
+	VoteSealedPoll(ctx context.Context, request VoteSealedPollRequestObject) (VoteSealedPollResponseObject, error)
+	// ListSealedVotes The vote ciphertexts of a sealed poll
+	// (GET /chats/{chat_id}/messages/{message_id}/poll/sealed-votes)
+	ListSealedVotes(ctx context.Context, request ListSealedVotesRequestObject) (ListSealedVotesResponseObject, error)
 	// ListPollVoters Who voted for an option of a public poll
 	// (GET /chats/{chat_id}/messages/{message_id}/poll/voters)
 	ListPollVoters(ctx context.Context, request ListPollVotersRequestObject) (ListPollVotersResponseObject, error)
@@ -61971,6 +62545,69 @@ func (sh *strictHandler) ClosePoll(w http.ResponseWriter, r *http.Request, chatI
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ClosePollResponseObject); ok {
 		if err := validResponse.VisitClosePollResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VoteSealedPoll operation middleware
+func (sh *strictHandler) VoteSealedPoll(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params VoteSealedPollParams) {
+	var request VoteSealedPollRequestObject
+
+	request.ChatId = chatId
+	request.MessageId = messageId
+	request.Params = params
+
+	var body VoteSealedPollJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.VoteSealedPoll(ctx, request.(VoteSealedPollRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VoteSealedPoll")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VoteSealedPollResponseObject); ok {
+		if err := validResponse.VisitVoteSealedPollResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSealedVotes operation middleware
+func (sh *strictHandler) ListSealedVotes(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ListSealedVotesParams) {
+	var request ListSealedVotesRequestObject
+
+	request.ChatId = chatId
+	request.MessageId = messageId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListSealedVotes(ctx, request.(ListSealedVotesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSealedVotes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSealedVotesResponseObject); ok {
+		if err := validResponse.VisitListSealedVotesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

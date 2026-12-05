@@ -196,7 +196,7 @@ func startRealtime(p *app.Process, pg *postgres.Store, rd *redis.Store, sc *scyl
 		Dedup: redis.NewDedup(rdb, "", 0), IDs: idsrc, Notifier: fan, Accepted: p.Metrics.MessageAccepted, Log: log,
 		Events: st.events, QueueNotification: pg.Notifications().Enqueue, NotificationReady: pg.Notifications().Ready, Emoji: emoji.New(pg), Moderation: mod,
 		Counter: counter, Changes: pg.Sync(), Imports: raw, Directory: dir, Maps: maps.NewSigner(maps.DeriveKey(cfg.JWTSecret.Reveal())),
-		Franking: frank,
+		Franking: frank, PollSlotKey: messages.DerivePollSlotKey(cfg.JWTSecret.Reveal()),
 	})
 	gw, err = realtime.New(realtime.Options{
 		Auth: ticketAuth, Messages: svc, Fanout: fan, Bus: bus, Presence: presence,

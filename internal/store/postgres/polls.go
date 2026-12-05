@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/myronsi/messenger-back/internal/store/postgres/sqlcdb"
 )
 
@@ -32,6 +34,15 @@ type Poll struct {
 	CreatedAt       time.Time
 	Counts          []int
 	Voters          int
+	Encrypted       bool
+	RevealKey       *string
+}
+
+type SealedVote struct {
+	VoterID    int64
+	Slot       []byte
+	Ciphertext *string
+	Version    int
 }
 
 func (p Poll) Quiz() bool { return p.CorrectOption != nil }
@@ -71,6 +82,11 @@ type PollRepository interface {
 	PollVoters(ctx context.Context, messageID int64, option int, after *PollVoter, limit int) ([]PollVoter, error)
 	DeletePolls(ctx context.Context, chatID int64, messageIDs []int64) error
 	DeletePollsUpTo(ctx context.Context, chatID, upTo int64) error
+	CreateSealedPoll(ctx context.Context, p Poll) error
+	SealedVote(ctx context.Context, messageID, voterID int64, slot []byte, ciphertext *string, now time.Time) (Poll, bool, error)
+	SealedVotes(ctx context.Context, messageID int64, afterVersion int) ([]SealedVote, error)
+	UserSealedVotes(ctx context.Context, voterID int64, messageIDs []int64) (map[int64]string, error)
+	SealedVotesAmong(ctx context.Context, messageID int64, voterIDs []int64) (map[int64]string, error)
 }
 
 func (s *Store) Polls() PollRepository { return pollRepo{s} }
@@ -81,10 +97,13 @@ var _ PollRepository = pollRepo{}
 
 func pollFrom(p sqlcdb.Poll) Poll {
 	out := Poll{
-		MessageID: p.MessageID, ChatID: p.ChatID, CreatorID: p.CreatorID, Question: p.Question, Options: p.Options,
+		MessageID: p.MessageID, ChatID: p.ChatID, CreatorID: p.CreatorID, Options: p.Options,
 		MultipleAnswers: p.MultipleAnswers, Anonymous: p.Anonymous, Explanation: p.Explanation, CloseAt: p.CloseAt,
 		ClosedAt: p.ClosedAt, ClosedBy: p.ClosedBy, Version: int(p.Version), CreatedAt: p.CreatedAt,
-		Counts: make([]int, len(p.Options)),
+		Counts: make([]int, len(p.Options)), Encrypted: p.Encrypted, RevealKey: p.RevealKey,
+	}
+	if p.Question != nil {
+		out.Question = *p.Question
 	}
 	if p.CorrectOption != nil {
 		c := int(*p.CorrectOption)
@@ -96,8 +115,9 @@ func pollFrom(p sqlcdb.Poll) Poll {
 func (r pollRepo) CreatePoll(ctx context.Context, p Poll) error {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
+	question := p.Question
 	params := sqlcdb.InsertPollParams{
-		MessageID: p.MessageID, ChatID: p.ChatID, CreatorID: p.CreatorID, Question: p.Question, Options: p.Options,
+		MessageID: p.MessageID, ChatID: p.ChatID, CreatorID: p.CreatorID, Question: &question, Options: p.Options,
 		MultipleAnswers: p.MultipleAnswers, Anonymous: p.Anonymous, Explanation: p.Explanation, CloseAt: p.CloseAt,
 	}
 	if p.CorrectOption != nil {
@@ -130,6 +150,16 @@ func withCounts(ctx context.Context, q *sqlcdb.Queries, polls map[int64]Poll) er
 		p := polls[v.MessageID]
 		p.Voters = int(v.Voters)
 		polls[v.MessageID] = p
+	}
+	sealed, err := q.SealedVoterCounts(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, v := range sealed {
+		if p := polls[v.MessageID]; p.Encrypted {
+			p.Voters = int(v.Voters)
+			polls[v.MessageID] = p
+		}
 	}
 	return nil
 }
@@ -351,4 +381,118 @@ func (r pollRepo) DeletePollsUpTo(ctx context.Context, chatID, upTo int64) error
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
 	return mapError(r.s.q.DeletePollsUpTo(ctx, sqlcdb.DeletePollsUpToParams{ChatID: chatID, UpTo: upTo}))
+}
+
+func (r pollRepo) CreateSealedPoll(ctx context.Context, p Poll) error {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	return mapError(r.s.q.InsertSealedPoll(ctx, sqlcdb.InsertSealedPollParams{
+		MessageID: p.MessageID, ChatID: p.ChatID, CreatorID: p.CreatorID, Anonymous: p.Anonymous, CloseAt: p.CloseAt, RevealKey: p.RevealKey,
+	}))
+}
+
+func sameVote(a, b *string) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+func (r pollRepo) SealedVote(ctx context.Context, messageID, voterID int64, slot []byte, ciphertext *string, now time.Time) (Poll, bool, error) {
+	var poll Poll
+	var changed bool
+	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		poll, changed = Poll{}, false
+		row, err := q.LockPoll(ctx, messageID)
+		if err != nil {
+			return err
+		}
+		p := pollFrom(row)
+		if p.IsClosed(now) {
+			return ErrPollClosed
+		}
+		var had *string
+		current, err := q.GetSealedVote(ctx, sqlcdb.GetSealedVoteParams{MessageID: messageID, VoterID: voterID})
+		switch {
+		case err == nil:
+			had, slot = current.Ciphertext, current.Slot
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		if sameVote(had, ciphertext) {
+			polls := map[int64]Poll{messageID: p}
+			if err := withCounts(ctx, q, polls); err != nil {
+				return err
+			}
+			poll = polls[messageID]
+			return nil
+		}
+		if p.RevealKey != nil && had != nil {
+			return ErrQuizAnswered
+		}
+		bumped, err := q.BumpPollVersion(ctx, messageID)
+		if err != nil {
+			return err
+		}
+		if err := q.UpsertSealedVote(ctx, sqlcdb.UpsertSealedVoteParams{
+			MessageID: messageID, VoterID: voterID, Slot: slot, Ciphertext: ciphertext, Version: bumped.Version, UpdatedAt: now,
+		}); err != nil {
+			return err
+		}
+		polls := map[int64]Poll{messageID: pollFrom(bumped)}
+		if err := withCounts(ctx, q, polls); err != nil {
+			return err
+		}
+		poll, changed = polls[messageID], true
+		return nil
+	})
+	if errors.Is(err, ErrPollClosed) || errors.Is(err, ErrQuizAnswered) {
+		return Poll{}, false, err
+	}
+	return poll, changed, mapError(err)
+}
+
+func (r pollRepo) SealedVotes(ctx context.Context, messageID int64, afterVersion int) ([]SealedVote, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	rows, err := r.s.q.SealedVotesAfter(ctx, sqlcdb.SealedVotesAfterParams{MessageID: messageID, AfterVersion: rowLimit(afterVersion)})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	out := make([]SealedVote, len(rows))
+	for i, v := range rows {
+		out[i] = SealedVote{VoterID: v.VoterID, Slot: v.Slot, Ciphertext: v.Ciphertext, Version: int(v.Version)}
+	}
+	return out, nil
+}
+
+func (r pollRepo) UserSealedVotes(ctx context.Context, voterID int64, messageIDs []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(messageIDs) == 0 {
+		return out, nil
+	}
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	rows, err := r.s.q.UserSealedVotes(ctx, sqlcdb.UserSealedVotesParams{MessageIds: messageIDs, VoterID: voterID})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	for _, v := range rows {
+		out[v.MessageID] = v.Ciphertext
+	}
+	return out, nil
+}
+
+func (r pollRepo) SealedVotesAmong(ctx context.Context, messageID int64, voterIDs []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(voterIDs) == 0 {
+		return out, nil
+	}
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	rows, err := r.s.q.SealedVotesAmong(ctx, sqlcdb.SealedVotesAmongParams{MessageID: messageID, VoterIds: voterIDs})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	for _, v := range rows {
+		out[v.VoterID] = v.Ciphertext
+	}
+	return out, nil
 }

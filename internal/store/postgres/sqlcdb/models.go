@@ -634,7 +634,7 @@ type Poll struct {
 	MessageID       int64
 	ChatID          int64
 	CreatorID       int64
-	Question        string
+	Question        *string
 	Options         []string
 	MultipleAnswers bool
 	Anonymous       bool
@@ -645,6 +645,17 @@ type Poll struct {
 	ClosedBy        *int64
 	Version         int32
 	CreatedAt       time.Time
+	Encrypted       bool
+	RevealKey       *string
+}
+
+type PollSealedVote struct {
+	MessageID  int64
+	VoterID    int64
+	Slot       []byte
+	Ciphertext *string
+	Version    int32
+	UpdatedAt  time.Time
 }
 
 type PollVote struct {

@@ -28,6 +28,7 @@ type PollView struct {
 	ResultsVisible bool
 	CanClose       bool
 	Closed         bool
+	MyVote         *string
 }
 
 func mayCloseAs(role postgres.Role) bool {
@@ -97,6 +98,10 @@ func (s *Service) PollViews(ctx context.Context, viewer, chatID int64, msgs []sc
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	sealed, err := s.d.Store.Polls().UserSealedVotes(ctx, viewer, ids)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
 	role, group, err := s.viewerRole(ctx, chatID, viewer)
 	if err != nil {
 		return nil, err
@@ -104,6 +109,10 @@ func (s *Service) PollViews(ctx context.Context, viewer, chatID int64, msgs []sc
 	now := s.now()
 	out := make(map[int64]PollView, len(polls))
 	for id, p := range polls {
+		if p.Encrypted {
+			out[id] = SealedPollViewFor(p, viewer, sealedVote(sealed, id), role, group, now)
+			continue
+		}
 		out[id] = PollViewFor(p, viewer, votes[id], role, group, now)
 	}
 	return out, nil
@@ -162,6 +171,9 @@ func (s *Service) Vote(ctx context.Context, userID, chatID, messageID int64, opt
 	if err := s.requireNotBlocked(ctx, userID, chatID); err != nil {
 		return PollView{}, err
 	}
+	if p.Encrypted {
+		return PollView{}, ErrChatEncrypted
+	}
 	if err := validVote(p, options); err != nil {
 		return PollView{}, err
 	}
@@ -182,14 +194,28 @@ func (s *Service) Vote(ctx context.Context, userID, chatID, messageID int64, opt
 	return s.viewFor(ctx, updated, userID)
 }
 
-func (s *Service) viewFor(ctx context.Context, p postgres.Poll, userID int64) (PollView, error) {
-	votes, err := s.d.Store.Polls().UserVotes(ctx, userID, []int64{p.MessageID})
-	if err != nil {
-		return PollView{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+func sealedVote(votes map[int64]string, id int64) *string {
+	if v, ok := votes[id]; ok {
+		return &v
 	}
+	return nil
+}
+
+func (s *Service) viewFor(ctx context.Context, p postgres.Poll, userID int64) (PollView, error) {
 	role, group, err := s.viewerRole(ctx, p.ChatID, userID)
 	if err != nil {
 		return PollView{}, err
+	}
+	if p.Encrypted {
+		sealed, err := s.d.Store.Polls().UserSealedVotes(ctx, userID, []int64{p.MessageID})
+		if err != nil {
+			return PollView{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return SealedPollViewFor(p, userID, sealedVote(sealed, p.MessageID), role, group, s.now()), nil
+	}
+	votes, err := s.d.Store.Polls().UserVotes(ctx, userID, []int64{p.MessageID})
+	if err != nil {
+		return PollView{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return PollViewFor(p, userID, votes[p.MessageID], role, group, s.now()), nil
 }
@@ -229,6 +255,9 @@ func (s *Service) PollVoters(ctx context.Context, userID, chatID, messageID int6
 	p, err := s.pollMessage(ctx, userID, chatID, messageID)
 	if err != nil {
 		return nil, err
+	}
+	if p.Encrypted {
+		return nil, ErrChatEncrypted
 	}
 	if err := s.requirePoster(ctx, chatID, userID); err != nil {
 		return nil, err

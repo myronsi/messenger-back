@@ -131,14 +131,19 @@ func validateMentionIDs(ids []int64) error {
 }
 
 func validateEncryptedSend(r SendRequest) error {
-	if r.Type == scylla.TypeSticker {
+	if err := validateSealedPollShape(r); err != nil {
+		return err
+	}
+	switch r.Type {
+	case scylla.TypePoll:
+	case scylla.TypeSticker:
 		if r.StickerID == nil {
 			return invalid("a sticker message needs sticker_id")
 		}
 		if r.AttachmentID != nil || r.AlbumIDs != nil || r.Parts != nil {
 			return invalid("a sticker message has no attachment")
 		}
-	} else {
+	default:
 		if err := validateEncryptedUploads(r); err != nil {
 			return err
 		}

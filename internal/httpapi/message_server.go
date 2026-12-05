@@ -383,6 +383,9 @@ func (m *MessageServer) SendMessage(w http.ResponseWriter, r *http.Request, chat
 	if req.Mentions, ok = mentionIDs(w, body.Mentions); !ok {
 		return
 	}
+	if sp := body.SealedPoll; sp != nil {
+		req.SealedPoll = &messages.SealedPollInput{Anonymous: sp.Anonymous == nil || *sp.Anonymous, Quiz: sp.Quiz != nil && *sp.Quiz, CloseAt: sp.CloseAt, RevealKey: sp.RevealKey}
+	}
 	if f := body.ForwardedFrom; f != nil {
 		fromChat, ok := parseID(w, "forwarded_from.chat_id", f.ChatId)
 		if !ok {

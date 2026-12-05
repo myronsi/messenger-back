@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ServerPollUpdatedEvent",
-  "description": "Someone voted, changed or took back a vote, or the poll closed. Goes to every member of the chat, each with the poll as they see it (results only after they voted, for the creator, or once closed). In channels a vote sends it only to the voter's own sessions; the others get poll_counts. Replace Message.poll when version is higher than the one you have.",
+  "description": "Someone voted, changed or took back a vote, or the poll closed. Goes to every member of the chat, each with the poll as they see it (results only after they voted, for the creator, or once closed). In channels a vote sends it only to the voter's own sessions; the others get poll_counts. Replace Message.poll when version is higher than the one you have. A sealed poll of an encrypted chat comes as sealed_poll instead of poll; for anonymous sealed polls in groups at most every 10 s per poll.",
   "type": "object",
   "properties": {
     "type": {
@@ -21,11 +21,35 @@
         },
         "poll": {
           "$ref": "../../openapi.yaml#/components/schemas/Poll"
+        },
+        "sealed_poll": {
+          "$ref": "../../openapi.yaml#/components/schemas/SealedPoll"
         }
       },
       "required": [
-        "message_id",
-        "poll"
+        "message_id"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "poll"
+          ],
+          "properties": {
+            "sealed_poll": {
+              "not": {}
+            }
+          }
+        },
+        {
+          "required": [
+            "sealed_poll"
+          ],
+          "properties": {
+            "poll": {
+              "not": {}
+            }
+          }
+        }
       ]
     }
   },

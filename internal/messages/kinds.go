@@ -343,6 +343,9 @@ type kindExtra struct {
 }
 
 func (s *Service) prepareKind(ctx context.Context, r SendRequest) (kindExtra, error) {
+	if r.SealedPoll != nil {
+		return kindExtra{}, nil
+	}
 	switch r.Type {
 	case scylla.TypePoll:
 		p, err := s.cleanPoll(ctx, r.SenderID, *r.Poll)
