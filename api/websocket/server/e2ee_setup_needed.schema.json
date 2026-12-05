@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ServerE2EESetupNeededEvent",
+  "description": "The group was switched to end-to-end encryption and this user has not finished setup (cross-signing keys and a key backup). Only this user's sessions get it, also for a muted group; see docs/e2ee-groups.md.",
+  "type": "object",
+  "required": [
+    "type",
+    "event_id",
+    "chat_id",
+    "data"
+  ],
+  "properties": {
+    "type": {
+      "const": "e2ee_setup_needed"
+    },
+    "event_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "chat_id": {
+      "$ref": "../../openapi.yaml#/components/schemas/Id"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false
+    }
+  }
+}

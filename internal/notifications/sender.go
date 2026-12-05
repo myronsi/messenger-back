@@ -78,6 +78,9 @@ func (p Payload) topic() string {
 	if p.Kind == BirthdayKind {
 		return "birthday-" + p.ChatID
 	}
+	if p.Kind == SetupNeededKind {
+		return "e2ee-setup-" + p.ChatID
+	}
 	return "messenger-" + p.ChatID
 }
 

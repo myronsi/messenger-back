@@ -159,9 +159,6 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 	}
 
 	group := e.group(t, alice, "G", bob)
-	if r := e.do(t, request{method: http.MethodPost, path: "/chats/" + group + "/encryption", token: alice.access}); r.Code != http.StatusConflict || r.code() != "conflict" {
-		t.Fatalf("group: %d %s", r.Code, r.Body)
-	}
 	if r := e.do(t, request{method: http.MethodPost, path: "/chats/" + group + "/messages", token: alice.access, body: map[string]any{"client_temp_id": "g", "type": "text", "encrypted": env}}); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
 		t.Fatalf("envelope to a plain chat: %d %s", r.Code, r.Body)
 	}

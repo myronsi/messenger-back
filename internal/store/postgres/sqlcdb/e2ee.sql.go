@@ -946,6 +946,30 @@ func (q *Queries) ListE2EEPeersOfUser(ctx context.Context, viewerID int64) ([]in
 	return items, nil
 }
 
+const listE2EEReadyUsers = `-- name: ListE2EEReadyUsers :many
+SELECT u::bigint AS user_id FROM unnest($1::bigint[]) AS u WHERE e2ee_ready(u)
+`
+
+func (q *Queries) ListE2EEReadyUsers(ctx context.Context, userIds []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listE2EEReadyUsers, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listE2EESignaturesVisibleTo = `-- name: ListE2EESignaturesVisibleTo :many
 SELECT target_user_id, target_key_id, signer_user_id, signing_key_id, signature, created_at FROM e2ee_signatures
 WHERE target_user_id = ANY($1::BIGINT[]) AND (signer_user_id = target_user_id OR signer_user_id = $2)

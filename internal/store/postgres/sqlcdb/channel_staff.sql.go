@@ -80,7 +80,7 @@ UPDATE chats SET
     category = CASE WHEN $5::boolean THEN NULL ELSE category END,
     tags = ARRAY(SELECT t FROM unnest(tags) WITH ORDINALITY AS u (t, o) WHERE NOT t = ANY ($6::text[]) ORDER BY o)
 WHERE id = $7 AND group_mode = 'channel'
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
 `
 
 type StaffUpdateChannelParams struct {
@@ -135,6 +135,8 @@ func (q *Queries) StaffUpdateChannel(ctx context.Context, arg StaffUpdateChannel
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }

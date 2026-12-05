@@ -868,6 +868,26 @@ func (Unimplemented) ResolveSessionLimit(w http.ResponseWriter, r *http.Request,
 	notImplemented(w, r)
 }
 
+func (Unimplemented) PreviewChatEncryption(w http.ResponseWriter, r *http.Request, chatId ChatId, params PreviewChatEncryptionParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) DisableGroupEncryption(w http.ResponseWriter, r *http.Request, chatId ChatId, params DisableGroupEncryptionParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) ListGroupHistoryRequests(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupHistoryRequestsParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) CompleteGroupHistoryRequest(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params CompleteGroupHistoryRequestParams) {
+	notImplemented(w, r)
+}
+
+func (Unimplemented) ListGroupMemberIds(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupMemberIdsParams) {
+	notImplemented(w, r)
+}
+
 func (Unimplemented) EncryptChat(w http.ResponseWriter, r *http.Request, chatId ChatId, params EncryptChatParams) {
 	notImplemented(w, r)
 }

@@ -47,6 +47,8 @@ func chatFrom(c sqlcdb.Chat) Chat {
 		StaffSensitive:         c.StaffSensitive,
 		PublicNameLocked:       c.PublicNameLocked,
 		EncryptedSince:         c.EncryptedSince,
+		EncryptedUntil:         c.EncryptedUntil,
+		HistoryForLinkJoins:    c.HistoryForLinkJoins,
 	}
 }
 
@@ -61,6 +63,7 @@ func participantFrom(p sqlcdb.Participant) Participant {
 		IsRequest:         p.IsRequest,
 		Engaged:           p.Engaged,
 		NotifyComments:    p.NotifyComments,
+		HistoryPending:    p.HistoryPending,
 	}
 }
 
@@ -142,7 +145,7 @@ func (r chatRepo) CreateGroup(ctx context.Context, g NewGroup) (Chat, error) {
 	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
 		row, err := q.InsertGroupChat(ctx, sqlcdb.InsertGroupChatParams{
 			Name: &g.Name, Description: g.Description, AvatarUrl: g.AvatarURL, CreatedBy: &g.OwnerID,
-			GroupMode: string(cmp.Or(g.Mode, ModeGroup)),
+			GroupMode: string(cmp.Or(g.Mode, ModeGroup)), Encrypted: g.Encrypted,
 		})
 		if err != nil {
 			return err

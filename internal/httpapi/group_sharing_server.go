@@ -51,6 +51,10 @@ func PresentPublicGroup(card chats.GroupCard, basePath, inviteToken string) Publ
 		sensitive := c.IsSensitive()
 		out.Sensitive = &sensitive
 	}
+	if c.Encrypted() {
+		encrypted := true
+		out.Encrypted = &encrypted
+	}
 	if c.Name != nil {
 		out.Name = *c.Name
 	}

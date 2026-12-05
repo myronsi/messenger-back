@@ -1,6 +1,6 @@
 # Encrypted direct chats
 
-Milestone 2 of end-to-end encryption: a direct chat can switch to Megolm, after which the server stores and delivers envelopes it cannot read. The key server of milestone 1 (`docs/e2ee-keys.md`) carries the keys; this page covers the chat side. Milestone 2 runs on development and staging only (`E2EE_SERVER_NAME` set); production stays without it until it is decided.
+Milestone 2 of end-to-end encryption: a direct chat can switch to Megolm, after which the server stores and delivers envelopes it cannot read. The key server of milestone 1 (`docs/e2ee-keys.md`) carries the keys; this page covers the chat side. Encrypted groups (milestone 4) follow the same message rules; their switch, member limits and history requests are in [e2ee-groups.md](e2ee-groups.md). Milestone 2 runs on development and staging only (`E2EE_SERVER_NAME` set); production stays without it until it is decided.
 
 ## Matrix names
 
@@ -17,12 +17,12 @@ Milestone 2 of end-to-end encryption: a direct chat can switch to Megolm, after 
 |---|---|
 | the server has no `E2EE_SERVER_NAME` | `501` |
 | not a member | `404 not_found` |
-| a group or channel | `409 conflict` |
+| a channel | `409 conflict` (groups: [e2ee-groups.md](e2ee-groups.md#switching-an-existing-group)) |
 | a member has no master cross-signing key or no current key backup version | `409 e2ee_not_ready` |
 | ready | `200`, the chat with `encrypted_since` |
 | already switched | `200`, the chat unchanged, nothing sent again |
 
-The switch is one-way and is stored as `chats.encrypted_since` (a check constraint allows it only on direct chats). On the switch the server writes a system line `encryption_enabled` and sends `chat_list_update` to both members. Existing direct chats switch the same way once both members finished setup.
+The switch is one-way for a direct chat and is stored as `chats.encrypted_since` (a check constraint allows it only on direct chats and groups that are not channels). On the switch the server writes a system line `encryption_enabled` and sends `chat_list_update` to both members. Existing direct chats switch the same way once both members finished setup.
 
 ## Messages
 

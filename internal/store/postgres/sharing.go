@@ -81,7 +81,7 @@ type SharingRepository interface {
 	RevokeInviteLinkAs(ctx context.Context, chatID, actorID, linkID int64) error
 	ActiveInviteLink(ctx context.Context, token string) (InviteLink, error)
 
-	JoinByLink(ctx context.Context, userID int64, token string) (int64, bool, error)
+	JoinByLink(ctx context.Context, userID int64, token string) (chatID int64, joined bool, linkCreator *int64, err error)
 	JoinPublic(ctx context.Context, userID int64, name string) (int64, bool, error)
 
 	BanAs(ctx context.Context, chatID, actorID, userID int64) error
@@ -134,6 +134,15 @@ func (r sharingRepo) SetPublicNameAs(ctx context.Context, chatID, actorID int64,
 		if err := actingIn(ctx, q, chatID, actorID, managers); err != nil {
 			return err
 		}
+		if name != nil {
+			cur, err := q.GetChat(ctx, chatID)
+			if err != nil {
+				return err
+			}
+			if chatFrom(cur).Encrypted() {
+				return ErrChatEncrypted
+			}
+		}
 		c, err := q.SetChatPublicName(ctx, sqlcdb.SetChatPublicNameParams{ID: chatID, PublicName: name})
 		if err != nil {
 			return err
@@ -175,7 +184,7 @@ func (r sharingRepo) SearchPublicGroups(ctx context.Context, f PublicGroupFilter
 			ClearedBeforeMessageID: row.ClearedBeforeMessageID, BackgroundKind: row.BackgroundKind,
 			BackgroundAttachmentID: row.BackgroundAttachmentID, BackgroundPreset: row.BackgroundPreset,
 			BackgroundColors: row.BackgroundColors, PublicName: row.PublicName, GroupMode: row.GroupMode,
-			CommentsEnabled: row.CommentsEnabled, CommentSlowMode: row.CommentSlowMode, Category: row.Category, Tags: row.Tags, Sensitive: row.Sensitive, Recommendable: row.Recommendable, SignPosts: row.SignPosts, SuspendedAt: row.SuspendedAt, StaffSensitive: row.StaffSensitive, PublicNameLocked: row.PublicNameLocked, EncryptedSince: row.EncryptedSince,
+			CommentsEnabled: row.CommentsEnabled, CommentSlowMode: row.CommentSlowMode, Category: row.Category, Tags: row.Tags, Sensitive: row.Sensitive, Recommendable: row.Recommendable, SignPosts: row.SignPosts, SuspendedAt: row.SuspendedAt, StaffSensitive: row.StaffSensitive, PublicNameLocked: row.PublicNameLocked, EncryptedSince: row.EncryptedSince, EncryptedUntil: row.EncryptedUntil, HistoryForLinkJoins: row.HistoryForLinkJoins,
 		}), MemberCount: int(row.MemberCount)}
 	}
 	return out, nil
@@ -277,7 +286,7 @@ func (r sharingRepo) ActiveInviteLink(ctx context.Context, token string) (Invite
 	return linkFrom(l), nil
 }
 
-func joinChat(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) (bool, error) {
+func joinChat(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64, public bool) (bool, error) {
 	c, err := q.LockChat(ctx, chatID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrNotFound
@@ -285,7 +294,7 @@ func joinChat(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) (boo
 	if err != nil {
 		return false, err
 	}
-	if ChatType(c.Type) != ChatGroup || c.SuspendedAt != nil {
+	if ChatType(c.Type) != ChatGroup || c.SuspendedAt != nil || (public && chatFrom(c).Encrypted()) {
 		return false, ErrNotFound
 	}
 	if _, err := q.LockParticipant(ctx, sqlcdb.LockParticipantParams{ChatID: chatID, UserID: userID}); err == nil {
@@ -312,11 +321,12 @@ func joinChat(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) (boo
 	return true, nil
 }
 
-func (r sharingRepo) JoinByLink(ctx context.Context, userID int64, token string) (int64, bool, error) {
+func (r sharingRepo) JoinByLink(ctx context.Context, userID int64, token string) (int64, bool, *int64, error) {
 	var chatID int64
 	var joined bool
+	var creator *int64
 	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
-		chatID, joined = 0, false
+		chatID, joined, creator = 0, false, nil
 		if _, err := q.LockUserShared(ctx, userID); err != nil {
 			return err
 		}
@@ -336,8 +346,8 @@ func (r sharingRepo) JoinByLink(ctx context.Context, userID int64, token string)
 		if !linkFrom(l).Active(time.Now()) {
 			return ErrLinkInvalid
 		}
-		chatID = l.ChatID
-		joined, err = joinChat(ctx, q, l.ChatID, userID)
+		chatID, creator = l.ChatID, l.CreatedBy
+		joined, err = joinChat(ctx, q, l.ChatID, userID, false)
 		if err != nil || !joined {
 			return err
 		}
@@ -349,7 +359,7 @@ func (r sharingRepo) JoinByLink(ctx context.Context, userID int64, token string)
 		}
 		return nil
 	})
-	return chatID, joined, mapError(err)
+	return chatID, joined, creator, mapError(err)
 }
 
 func (r sharingRepo) JoinPublic(ctx context.Context, userID int64, name string) (int64, bool, error) {
@@ -368,7 +378,7 @@ func (r sharingRepo) JoinPublic(ctx context.Context, userID int64, name string) 
 			return err
 		}
 		chatID = *owner.ChatID
-		joined, err = joinChat(ctx, q, chatID, userID)
+		joined, err = joinChat(ctx, q, chatID, userID, true)
 		return err
 	})
 	return chatID, joined, mapError(err)

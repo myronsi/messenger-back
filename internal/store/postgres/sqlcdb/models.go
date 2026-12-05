@@ -223,6 +223,8 @@ type Chat struct {
 	StaffSensitive         bool
 	PublicNameLocked       bool
 	EncryptedSince         *time.Time
+	EncryptedUntil         *time.Time
+	HistoryForLinkJoins    bool
 }
 
 type ChatBan struct {
@@ -604,6 +606,7 @@ type Participant struct {
 	Engaged                bool
 	IsRequest              bool
 	NotifyComments         bool
+	HistoryPending         bool
 }
 
 type Playlist struct {

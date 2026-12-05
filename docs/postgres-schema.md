@@ -60,6 +60,10 @@ Changes compared to v1:
 - Encrypted media (migration 000076): `attachments.encrypted` and `attachments.part` (only on encrypted rows, which
   may have an empty `filename`), the same two columns on `upload_sessions`, and `content_report_files`, the wrapped
   keys of reported encrypted files, removed with their report ([e2ee-media.md](e2ee-media.md#reported-files)).
+- Encrypted groups (migration 000077): the function `e2ee_ready(user_id)`, `chats.encrypted_until` (groups only),
+  `chats.history_for_link_joins`, `participants.history_pending` with a partial index. Check constraints allow
+  `encrypted_since` only on direct chats and groups that are not channels, and no public name while a group is
+  encrypted ([e2ee-groups.md](e2ee-groups.md)). The down migration refuses while encrypted groups exist.
 
 ## Foreign keys and account deletion
 

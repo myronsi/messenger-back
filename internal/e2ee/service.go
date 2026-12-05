@@ -122,11 +122,12 @@ type Notifier interface {
 }
 
 type Service struct {
-	cfg    Config
-	repo   postgres.E2EERepository
-	reauth Reauthenticator
-	notify Notifier
-	log    *slog.Logger
+	cfg     Config
+	repo    postgres.E2EERepository
+	reauth  Reauthenticator
+	notify  Notifier
+	log     *slog.Logger
+	onReady func(ctx context.Context, userID int64)
 }
 
 func New(cfg Config, repo postgres.E2EERepository, reauth Reauthenticator, notify Notifier, log *slog.Logger) (*Service, error) {
@@ -706,6 +707,9 @@ func (s *Service) UploadSigningKeys(ctx context.Context, p Principal, req Signin
 		return err
 	}
 	s.deviceListChanged(ctx, p.UserID)
+	if current["master"] == "" {
+		s.maybeReady(ctx, p.UserID)
+	}
 	return nil
 }
 
@@ -1118,6 +1122,9 @@ func (s *Service) CreateBackup(ctx context.Context, p Principal, req BackupVersi
 	created, err := s.repo.CreateBackup(ctx, p.UserID, req.Algorithm, auth, expected)
 	if err != nil {
 		return BackupVersionCreated{}, storeError(err)
+	}
+	if expected == nil {
+		s.maybeReady(ctx, p.UserID)
 	}
 	return BackupVersionCreated{Version: strconv.FormatInt(created.Version, 10)}, nil
 }

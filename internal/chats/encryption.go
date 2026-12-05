@@ -5,17 +5,17 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/myronsi/messenger-back/internal/messages"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
 )
 
 var (
 	ErrE2EEDisabled = errors.New("end-to-end encryption is not enabled on this server")
-	ErrE2EENotReady = fmt.Errorf("%w: both members must finish end-to-end encryption setup first", ErrConflict)
+	ErrE2EENotReady = fmt.Errorf("%w: end-to-end encryption setup must be finished first", ErrConflict)
 )
 
 type E2EEReadiness interface {
 	Ready(ctx context.Context, userIDs []int64) (bool, error)
+	ReadyUsers(ctx context.Context, userIDs []int64) (map[int64]bool, error)
 }
 
 func (s *Service) Encrypt(ctx context.Context, userID, chatID int64) (View, error) {
@@ -39,6 +39,12 @@ func (s *Service) Encrypt(ctx context.Context, userID, chatID int64) (View, erro
 	if !member {
 		return View{}, ErrNotFound
 	}
+	if chat.Type == postgres.ChatGroup {
+		if err := s.encryptGroup(ctx, userID, chat); err != nil {
+			return View{}, err
+		}
+		return s.Get(ctx, userID, chatID)
+	}
 	if chat.Type != postgres.ChatDirect {
 		return View{}, fmt.Errorf("%w: only direct chats can be end-to-end encrypted", ErrConflict)
 	}
@@ -51,17 +57,14 @@ func (s *Service) Encrypt(ctx context.Context, userID, chatID int64) (View, erro
 			return View{}, ErrE2EENotReady
 		}
 	}
-	_, switched, err := s.d.Store.Chats().Encrypt(ctx, chatID)
+	chat, switched, err := s.d.Store.Chats().Encrypt(ctx, chatID)
 	if errors.Is(err, postgres.ErrConflict) {
 		return View{}, fmt.Errorf("%w: only direct chats can be end-to-end encrypted", ErrConflict)
 	} else if err != nil {
 		return View{}, notFoundOr(err)
 	}
 	if switched {
-		s.logGroup(ctx, chatID, userID, messages.SystemEvent{Kind: messages.SystemEncryptionEnabled})
-		if s.d.Notifier != nil {
-			s.d.Notifier.ChatUpdated(ctx, chatID, s.viewsFor(ctx, chatID, members))
-		}
+		s.encryptionEnabled(ctx, chat, userID, members, nil)
 	}
 	return s.Get(ctx, userID, chatID)
 }

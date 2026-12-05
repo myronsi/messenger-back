@@ -11,7 +11,10 @@ import (
 	"github.com/myronsi/messenger-back/internal/store/postgres/sqlcdb"
 )
 
-const MaxGroupMembers = 10000
+const (
+	MaxGroupMembers          = 10000
+	MaxEncryptedGroupMembers = 1000
+)
 
 func requireRoom(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) error {
 	if _, err := q.GetParticipant(ctx, sqlcdb.GetParticipantParams{ChatID: chatID, UserID: userID}); err == nil {
@@ -19,12 +22,26 @@ func requireRoom(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) e
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	c, err := q.GetChat(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	chat := chatFrom(c)
 	n, err := q.CountChatMembers(ctx, chatID)
 	if err != nil {
 		return err
 	}
-	if n >= MaxGroupMembers {
+	if int(n) >= chat.MemberCap() {
 		return ErrGroupFull
+	}
+	if chat.Encrypted() {
+		ready, err := q.IsE2EEReady(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return ErrE2EENotReady
+		}
 	}
 	return nil
 }

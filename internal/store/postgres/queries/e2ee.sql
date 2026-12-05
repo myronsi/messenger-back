@@ -292,3 +292,6 @@ FROM e2ee_backup_keys
 WHERE user_id = @user_id AND version = @version AND (room_id, megolm_session_id) > (@after_room::TEXT, @after_session::TEXT)
 ORDER BY room_id, megolm_session_id
 LIMIT @max_keys;
+
+-- name: ListE2EEReadyUsers :many
+SELECT u::bigint AS user_id FROM unnest(@user_ids::bigint[]) AS u WHERE e2ee_ready(u);
