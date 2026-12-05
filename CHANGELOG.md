@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.0](https://github.com/myronsi/messenger-back/compare/v1.46.1...v1.47.0) (2026-12-05)
+
+
+### Features
+
+* **auth:** re-auth grant, recovery keys made on the device, optional session cap (alpha.68) ([#300](https://github.com/myronsi/messenger-back/issues/300)) ([fd9d9e3](https://github.com/myronsi/messenger-back/commit/fd9d9e3b94f67f117cd197b2bd070754c66545f2))
+
 ## [1.46.1](https://github.com/myronsi/messenger-back/compare/v1.46.0...v1.46.1) (2026-12-05)
 
 
