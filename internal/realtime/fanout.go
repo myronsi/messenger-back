@@ -87,9 +87,10 @@ type statsKey struct {
 }
 
 type statsQueue struct {
-	mu    sync.Mutex
-	dirty map[statsKey]map[int64]bool
-	polls map[int64]map[int64]bool
+	mu     sync.Mutex
+	dirty  map[statsKey]map[int64]bool
+	polls  map[int64]map[int64]bool
+	sealed map[int64]map[int64]bool
 }
 
 var _ messages.Notifier = (*Fanout)(nil)
@@ -497,14 +498,17 @@ func (f *Fanout) RunPostStats(ctx context.Context, every time.Duration) {
 
 func (f *Fanout) FlushPostStats(ctx context.Context) {
 	f.stats.mu.Lock()
-	dirty, polls := f.stats.dirty, f.stats.polls
-	f.stats.dirty, f.stats.polls = nil, nil
+	dirty, polls, sealed := f.stats.dirty, f.stats.polls, f.stats.sealed
+	f.stats.dirty, f.stats.polls, f.stats.sealed = nil, nil, nil
 	f.stats.mu.Unlock()
 	for key, set := range dirty {
 		f.publishStats(ctx, key, sortedIDs(set))
 	}
 	for chatID, set := range polls {
 		f.publishPollCounts(ctx, chatID, sortedIDs(set))
+	}
+	for chatID, set := range sealed {
+		f.publishSealedPolls(ctx, chatID, sortedIDs(set))
 	}
 }
 

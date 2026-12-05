@@ -25,6 +25,7 @@ type Notifier interface {
 	MessageRemoved(ctx context.Context, m scylla.Message, recipients []int64)
 	ReactionChanged(ctx context.Context, chatID, messageID int64, r scylla.Reaction, added bool, recipients []int64)
 	ReactionEnvelopeChanged(ctx context.Context, chatID, messageID int64, r scylla.EnvelopeReaction, added bool, recipients []int64)
+	PollChangedLater(ctx context.Context, chatID, messageID int64)
 	Read(ctx context.Context, chatID, userID, messageID int64, at time.Time, recipients []int64)
 	Typing(ctx context.Context, chatID, userID int64, typing bool, action string, recipients []int64)
 	PinChanged(ctx context.Context, c PinChange, recipients []int64)
@@ -67,6 +68,8 @@ func (NopNotifier) MessageEdited(context.Context, scylla.Message, []int64)      
 func (NopNotifier) MessageDeleted(context.Context, int64, int64, string, []int64)                 {}
 func (NopNotifier) MessageRemoved(context.Context, scylla.Message, []int64)                       {}
 func (NopNotifier) ReactionChanged(context.Context, int64, int64, scylla.Reaction, bool, []int64) {}
+func (NopNotifier) PollChangedLater(context.Context, int64, int64)                                {}
+
 func (NopNotifier) ReactionEnvelopeChanged(context.Context, int64, int64, scylla.EnvelopeReaction, bool, []int64) {
 }
 func (NopNotifier) Read(context.Context, int64, int64, int64, time.Time, []int64)    {}

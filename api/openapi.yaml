@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.75
+  version: 2.1.0-alpha.76
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2849,8 +2849,9 @@ paths:
       description: |
         Replaces the caller's vote with `options` (indexes into `Poll.options`). An empty list takes the vote back.
         More than one option needs `multiple_answers` (`422`). A quiz takes one option, and its first answer is
-        final (`409` `quiz_answered`). A closed poll answers `409` `poll_closed`. Members only; in a direct chat
-        with a block `403`. Every change sends `poll_updated` to the members of the chat.
+        final (`409` `quiz_answered`). A closed poll answers `409` `poll_closed`, a sealed poll of an encrypted chat
+        `409` `chat_encrypted`. Members only; in a direct chat with a block `403`. Every change sends `poll_updated`
+        to the members of the chat.
       requestBody:
         required: true
         content:
@@ -2894,6 +2895,72 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /chats/{chat_id}/messages/{message_id}/poll/sealed-vote:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+      - $ref: "#/components/parameters/MessageId"
+    put:
+      tags: [messages]
+      operationId: voteSealedPoll
+      summary: Vote in a sealed poll of an encrypted chat, change the vote or take it back
+      description: |
+        Stores the caller's vote ciphertext (encrypted by the app with the poll key; the server cannot read it).
+        One ciphertext per member: a new one replaces the old, `null` takes the vote back. A quiz takes one vote,
+        and it is final (`409` `quiz_answered`). A closed poll answers `409` `poll_closed`; a poll of a chat that is
+        not encrypted answers `409` `chat_not_encrypted`. Members only; in a direct chat with a block `403`. Every
+        change sends `poll_updated` (for anonymous polls in groups at most every 10 s per poll).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SealedVoteRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "200":
+          description: The sealed poll as the caller sees it after the vote
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SealedPoll" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /chats/{chat_id}/messages/{message_id}/poll/sealed-votes:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      tags: [messages]
+      operationId: listSealedVotes
+      summary: The vote ciphertexts of a sealed poll
+      description: |
+        Votes changed after version `after` (all with `0`), ordered by `slot`. Only for a member who voted, the
+        creator, or anyone once the poll is closed; others get `visible: false` and no votes. Anonymous polls give
+        only `slot`, public polls `voter_id`. A taken-back vote comes as `ciphertext: null`.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "200":
+          description: The changed votes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SealedVotesPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /chats/{chat_id}/messages/{message_id}/poll/voters:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -2906,7 +2973,8 @@ paths:
       summary: Who voted for an option of a public poll
       description: |
         Only for polls with `anonymous: false`, and only when the caller sees the results (`PollOption.voter_count` is
-        not `null`); `403` otherwise. Newest vote first. Users appear as the caller may see them.
+        not `null`); `403` otherwise. Newest vote first. Users appear as the caller may see them. A sealed poll of an
+        encrypted chat answers `409` `chat_encrypted`: its voters come from `GET .../poll/sealed-votes`.
       parameters:
         - name: option
           in: query
@@ -2925,6 +2993,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /chats/{chat_id}/messages/{message_id}/reactions:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -9408,6 +9477,96 @@ components:
           type: array
           items: { $ref: "#/components/schemas/EncryptedReaction" }
         next_cursor: { $ref: "#/components/schemas/Cursor" }
+    SealedPollCreate:
+      type: object
+      description: |
+        The cleartext the server needs for a poll in an encrypted chat; question, options, answer mode and the quiz
+        answer stay inside the envelope. `close_at` must be 5 minutes to 30 days ahead. `reveal_key` goes with a quiz,
+        and a quiz needs it: the server gives it out under the results rule so the app can open the sealed answer.
+      additionalProperties: false
+      properties:
+        anonymous: { type: boolean, default: true }
+        quiz: { type: boolean, default: false }
+        close_at: { $ref: "#/components/schemas/Timestamp" }
+        reveal_key:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          description: 32 random bytes as unpadded base64url.
+    SealedPoll:
+      type: object
+      description: |
+        A poll of an encrypted chat as the requesting user sees it. `total_voters` and `reveal_key` are `null` until
+        that user voted, unless they created the poll or it is closed (`votes_visible`). The counts come from the
+        votes (`GET .../poll/sealed-votes`), which the app decrypts and counts.
+      required: [anonymous, quiz, close_at, closed_at, can_close, version, total_voters, my_vote, reveal_key, votes_visible]
+      properties:
+        anonymous: { type: boolean }
+        quiz: { type: boolean }
+        close_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        closed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        can_close: { type: boolean }
+        version:
+          type: integer
+          minimum: 0
+          description: Grows with every vote change and when the poll closes; fetch votes with `after` set to the version you have.
+        total_voters:
+          type: [integer, "null"]
+          minimum: 0
+          description: Members with a vote stored; a hint only, since apps drop votes they cannot count.
+        my_vote:
+          type: [string, "null"]
+          description: The caller's own vote ciphertext; `null` when they have not voted.
+        reveal_key:
+          type: [string, "null"]
+          description: The quiz reveal key once the caller may see the results; `null` otherwise and for other polls.
+        votes_visible: { type: boolean }
+    SealedVoteRequest:
+      type: object
+      required: [ciphertext]
+      additionalProperties: false
+      properties:
+        ciphertext:
+          type: [string, "null"]
+          minLength: 107
+          maxLength: 108
+          description: |
+            80 bytes (16-byte IV, 32-byte AES-CTR ciphertext, 32-byte HMAC) as standard base64, padded or not; other
+            lengths answer `422`. `null` takes the vote back.
+    SealedVote:
+      type: object
+      required: [ciphertext, version]
+      properties:
+        slot:
+          type: string
+          description: Anonymous polls only. Stable for one voter in one poll and different across polls (16 bytes, unpadded base64url).
+        voter_id:
+          description: Public polls only.
+          $ref: "#/components/schemas/Id"
+        ciphertext:
+          type: [string, "null"]
+          description: The vote, unpadded base64; `null` when it was taken back.
+        version:
+          type: integer
+          minimum: 1
+    SealedVotesPage:
+      type: object
+      required: [visible, version, total_voters, reveal_key, votes]
+      properties:
+        visible:
+          type: boolean
+          description: "`false` until the caller voted, unless they created the poll or it is closed; then `votes` is empty."
+        version: { type: integer, minimum: 0 }
+        total_voters: { type: [integer, "null"], minimum: 0 }
+        reveal_key: { type: [string, "null"] }
+        votes:
+          type: array
+          items: { $ref: "#/components/schemas/SealedVote" }
     ForwardSource:
       type: object
       description: |
@@ -10310,6 +10469,9 @@ components:
         poll:
           description: The poll of a `poll` message as the requesting user sees it; absent for other types, when deleted and in chat-list previews.
           $ref: "#/components/schemas/Poll"
+        sealed_poll:
+          description: The sealed poll of a `poll` message in an encrypted chat (since 2.1.0-alpha.76), instead of `poll`.
+          $ref: "#/components/schemas/SealedPoll"
         contact:
           description: The shared user of a `contact` message; absent for other types, when deleted and in chat-list previews.
           $ref: "#/components/schemas/ContactCard"
@@ -10670,6 +10832,11 @@ components:
             drawings; the server writes a plain-text summary into `content` for older clients. Send them with this
             operation; the WebSocket `message` event does not take them.
           $ref: "#/components/schemas/PollCreate"
+        sealed_poll:
+          description: |
+            With `type: poll` and `encrypted` only: a poll in an encrypted chat. The poll itself is inside the
+            envelope; this is the cleartext the server needs.
+          $ref: "#/components/schemas/SealedPollCreate"
         contact:
           description: The shared user of a `contact` message.
           $ref: "#/components/schemas/ContactCreate"

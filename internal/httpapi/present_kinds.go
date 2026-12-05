@@ -77,7 +77,11 @@ func presentKind(out *Message, m scylla.Message, p MessageParts) {
 	}
 	switch m.Type {
 	case scylla.TypePoll:
-		if p.Poll != nil {
+		switch {
+		case p.Poll != nil && p.Poll.Poll.Encrypted:
+			sealed := PresentSealedPoll(*p.Poll)
+			out.SealedPoll = &sealed
+		case p.Poll != nil:
 			poll := PresentPoll(*p.Poll)
 			out.Poll = &poll
 		}

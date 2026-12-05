@@ -11,7 +11,7 @@ import (
 )
 
 const bumpPollVersion = `-- name: BumpPollVersion :one
-UPDATE polls SET version = version + 1 WHERE message_id = $1 RETURNING message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at
+UPDATE polls SET version = version + 1 WHERE message_id = $1 RETURNING message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at, encrypted, reveal_key
 `
 
 func (q *Queries) BumpPollVersion(ctx context.Context, messageID int64) (Poll, error) {
@@ -32,6 +32,8 @@ func (q *Queries) BumpPollVersion(ctx context.Context, messageID int64) (Poll, e
 		&i.ClosedBy,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Encrypted,
+		&i.RevealKey,
 	)
 	return i, err
 }
@@ -45,7 +47,7 @@ WHERE message_id IN (
     LIMIT $2
     FOR UPDATE SKIP LOCKED
 )
-RETURNING message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at
+RETURNING message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at, encrypted, reveal_key
 `
 
 type CloseDuePollsParams struct {
@@ -77,6 +79,8 @@ func (q *Queries) CloseDuePolls(ctx context.Context, arg CloseDuePollsParams) ([
 			&i.ClosedBy,
 			&i.Version,
 			&i.CreatedAt,
+			&i.Encrypted,
+			&i.RevealKey,
 		); err != nil {
 			return nil, err
 		}
@@ -91,7 +95,7 @@ func (q *Queries) CloseDuePolls(ctx context.Context, arg CloseDuePollsParams) ([
 const closePoll = `-- name: ClosePoll :one
 UPDATE polls SET closed_at = $1, closed_by = $2, version = version + 1
 WHERE message_id = $3 AND closed_at IS NULL
-RETURNING message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at
+RETURNING message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at, encrypted, reveal_key
 `
 
 type ClosePollParams struct {
@@ -118,6 +122,8 @@ func (q *Queries) ClosePoll(ctx context.Context, arg ClosePollParams) (Poll, err
 		&i.ClosedBy,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Encrypted,
+		&i.RevealKey,
 	)
 	return i, err
 }
@@ -168,7 +174,7 @@ func (q *Queries) DeleteUserPollVotes(ctx context.Context, arg DeleteUserPollVot
 }
 
 const getPolls = `-- name: GetPolls :many
-SELECT message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at FROM polls WHERE message_id = ANY($1::bigint[])
+SELECT message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at, encrypted, reveal_key FROM polls WHERE message_id = ANY($1::bigint[])
 `
 
 func (q *Queries) GetPolls(ctx context.Context, messageIds []int64) ([]Poll, error) {
@@ -195,6 +201,8 @@ func (q *Queries) GetPolls(ctx context.Context, messageIds []int64) ([]Poll, err
 			&i.ClosedBy,
 			&i.Version,
 			&i.CreatedAt,
+			&i.Encrypted,
+			&i.RevealKey,
 		); err != nil {
 			return nil, err
 		}
@@ -204,6 +212,29 @@ func (q *Queries) GetPolls(ctx context.Context, messageIds []int64) ([]Poll, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const getSealedVote = `-- name: GetSealedVote :one
+SELECT message_id, voter_id, slot, ciphertext, version, updated_at FROM poll_sealed_votes WHERE message_id = $1 AND voter_id = $2
+`
+
+type GetSealedVoteParams struct {
+	MessageID int64
+	VoterID   int64
+}
+
+func (q *Queries) GetSealedVote(ctx context.Context, arg GetSealedVoteParams) (PollSealedVote, error) {
+	row := q.db.QueryRow(ctx, getSealedVote, arg.MessageID, arg.VoterID)
+	var i PollSealedVote
+	err := row.Scan(
+		&i.MessageID,
+		&i.VoterID,
+		&i.Slot,
+		&i.Ciphertext,
+		&i.Version,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const insertPoll = `-- name: InsertPoll :exec
@@ -216,7 +247,7 @@ type InsertPollParams struct {
 	MessageID       int64
 	ChatID          int64
 	CreatorID       int64
-	Question        string
+	Question        *string
 	Options         []string
 	MultipleAnswers bool
 	Anonymous       bool
@@ -263,8 +294,35 @@ func (q *Queries) InsertPollVotes(ctx context.Context, arg InsertPollVotesParams
 	return err
 }
 
+const insertSealedPoll = `-- name: InsertSealedPoll :exec
+INSERT INTO polls (message_id, chat_id, creator_id, anonymous, close_at, encrypted, reveal_key)
+VALUES ($1, $2, $3, $4, $5, true, $6)
+ON CONFLICT (message_id) DO NOTHING
+`
+
+type InsertSealedPollParams struct {
+	MessageID int64
+	ChatID    int64
+	CreatorID int64
+	Anonymous bool
+	CloseAt   *time.Time
+	RevealKey *string
+}
+
+func (q *Queries) InsertSealedPoll(ctx context.Context, arg InsertSealedPollParams) error {
+	_, err := q.db.Exec(ctx, insertSealedPoll,
+		arg.MessageID,
+		arg.ChatID,
+		arg.CreatorID,
+		arg.Anonymous,
+		arg.CloseAt,
+		arg.RevealKey,
+	)
+	return err
+}
+
 const lockPoll = `-- name: LockPoll :one
-SELECT message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at FROM polls WHERE message_id = $1 FOR UPDATE
+SELECT message_id, chat_id, creator_id, question, options, multiple_answers, anonymous, correct_option, explanation, close_at, closed_at, closed_by, version, created_at, encrypted, reveal_key FROM polls WHERE message_id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockPoll(ctx context.Context, messageID int64) (Poll, error) {
@@ -285,6 +343,8 @@ func (q *Queries) LockPoll(ctx context.Context, messageID int64) (Poll, error) {
 		&i.ClosedBy,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Encrypted,
+		&i.RevealKey,
 	)
 	return i, err
 }
@@ -470,6 +530,143 @@ func (q *Queries) PollVotesAmong(ctx context.Context, arg PollVotesAmongParams) 
 	return items, nil
 }
 
+const sealedVoterCounts = `-- name: SealedVoterCounts :many
+SELECT message_id, count(*)::bigint AS voters
+FROM poll_sealed_votes WHERE message_id = ANY($1::bigint[]) AND ciphertext IS NOT NULL
+GROUP BY message_id
+`
+
+type SealedVoterCountsRow struct {
+	MessageID int64
+	Voters    int64
+}
+
+func (q *Queries) SealedVoterCounts(ctx context.Context, messageIds []int64) ([]SealedVoterCountsRow, error) {
+	rows, err := q.db.Query(ctx, sealedVoterCounts, messageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SealedVoterCountsRow{}
+	for rows.Next() {
+		var i SealedVoterCountsRow
+		if err := rows.Scan(&i.MessageID, &i.Voters); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sealedVotesAfter = `-- name: SealedVotesAfter :many
+SELECT voter_id, slot, ciphertext, version FROM poll_sealed_votes
+WHERE message_id = $1 AND version > $2
+ORDER BY slot
+`
+
+type SealedVotesAfterParams struct {
+	MessageID    int64
+	AfterVersion int32
+}
+
+type SealedVotesAfterRow struct {
+	VoterID    int64
+	Slot       []byte
+	Ciphertext *string
+	Version    int32
+}
+
+func (q *Queries) SealedVotesAfter(ctx context.Context, arg SealedVotesAfterParams) ([]SealedVotesAfterRow, error) {
+	rows, err := q.db.Query(ctx, sealedVotesAfter, arg.MessageID, arg.AfterVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SealedVotesAfterRow{}
+	for rows.Next() {
+		var i SealedVotesAfterRow
+		if err := rows.Scan(
+			&i.VoterID,
+			&i.Slot,
+			&i.Ciphertext,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sealedVotesAmong = `-- name: SealedVotesAmong :many
+SELECT voter_id, ciphertext::text AS ciphertext FROM poll_sealed_votes
+WHERE message_id = $1 AND voter_id = ANY($2::bigint[]) AND ciphertext IS NOT NULL
+`
+
+type SealedVotesAmongParams struct {
+	MessageID int64
+	VoterIds  []int64
+}
+
+type SealedVotesAmongRow struct {
+	VoterID    int64
+	Ciphertext string
+}
+
+func (q *Queries) SealedVotesAmong(ctx context.Context, arg SealedVotesAmongParams) ([]SealedVotesAmongRow, error) {
+	rows, err := q.db.Query(ctx, sealedVotesAmong, arg.MessageID, arg.VoterIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SealedVotesAmongRow{}
+	for rows.Next() {
+		var i SealedVotesAmongRow
+		if err := rows.Scan(&i.VoterID, &i.Ciphertext); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertSealedVote = `-- name: UpsertSealedVote :exec
+INSERT INTO poll_sealed_votes (message_id, voter_id, slot, ciphertext, version, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (message_id, voter_id) DO UPDATE
+SET ciphertext = EXCLUDED.ciphertext, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at
+`
+
+type UpsertSealedVoteParams struct {
+	MessageID  int64
+	VoterID    int64
+	Slot       []byte
+	Ciphertext *string
+	Version    int32
+	UpdatedAt  time.Time
+}
+
+func (q *Queries) UpsertSealedVote(ctx context.Context, arg UpsertSealedVoteParams) error {
+	_, err := q.db.Exec(ctx, upsertSealedVote,
+		arg.MessageID,
+		arg.VoterID,
+		arg.Slot,
+		arg.Ciphertext,
+		arg.Version,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
 const userPollVotes = `-- name: UserPollVotes :many
 SELECT message_id, option FROM poll_votes
 WHERE message_id = ANY($1::bigint[]) AND user_id = $2
@@ -496,6 +693,41 @@ func (q *Queries) UserPollVotes(ctx context.Context, arg UserPollVotesParams) ([
 	for rows.Next() {
 		var i UserPollVotesRow
 		if err := rows.Scan(&i.MessageID, &i.Option); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const userSealedVotes = `-- name: UserSealedVotes :many
+SELECT message_id, ciphertext::text AS ciphertext FROM poll_sealed_votes
+WHERE message_id = ANY($1::bigint[]) AND voter_id = $2 AND ciphertext IS NOT NULL
+`
+
+type UserSealedVotesParams struct {
+	MessageIds []int64
+	VoterID    int64
+}
+
+type UserSealedVotesRow struct {
+	MessageID  int64
+	Ciphertext string
+}
+
+func (q *Queries) UserSealedVotes(ctx context.Context, arg UserSealedVotesParams) ([]UserSealedVotesRow, error) {
+	rows, err := q.db.Query(ctx, userSealedVotes, arg.MessageIds, arg.VoterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UserSealedVotesRow{}
+	for rows.Next() {
+		var i UserSealedVotesRow
+		if err := rows.Scan(&i.MessageID, &i.Ciphertext); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

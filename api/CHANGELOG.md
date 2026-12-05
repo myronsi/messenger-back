@@ -2,6 +2,16 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.76
+
+- Sealed polls in encrypted chats (E2EE milestone 5, `docs/message-types.md`): `SendMessageRequest.sealed_poll`
+  (`SealedPollCreate`) with `type: poll` and `encrypted`; `Message.sealed_poll` (`SealedPoll`) instead of `poll`.
+  New `PUT /chats/{chat_id}/messages/{message_id}/poll/sealed-vote` (`SealedVoteRequest`) and
+  `GET /chats/{chat_id}/messages/{message_id}/poll/sealed-votes?after=` (`SealedVotesPage`).
+- `PUT .../poll/votes` and `GET .../poll/voters` answer `409` `chat_encrypted` for sealed polls.
+- WebSocket `poll_updated` carries `sealed_poll` instead of `poll` for sealed polls; for anonymous sealed polls in
+  groups it is sent at most every 10 s per poll.
+
 ## 2.1.0-alpha.75
 
 - Encrypted reactions (E2EE milestone 5, `docs/e2ee-chats.md`): WebSocket `reaction_add` takes `encrypted` (and

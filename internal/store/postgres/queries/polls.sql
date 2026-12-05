@@ -71,3 +71,35 @@ ORDER BY user_id, option;
 
 -- name: ParticipantRolesAmong :many
 SELECT user_id, role FROM participants WHERE chat_id = @chat_id AND user_id = ANY(@user_ids::bigint[]);
+
+-- name: InsertSealedPoll :exec
+INSERT INTO polls (message_id, chat_id, creator_id, anonymous, close_at, encrypted, reveal_key)
+VALUES (@message_id, @chat_id, @creator_id, @anonymous, sqlc.narg('close_at'), true, sqlc.narg('reveal_key'))
+ON CONFLICT (message_id) DO NOTHING;
+
+-- name: SealedVoterCounts :many
+SELECT message_id, count(*)::bigint AS voters
+FROM poll_sealed_votes WHERE message_id = ANY(@message_ids::bigint[]) AND ciphertext IS NOT NULL
+GROUP BY message_id;
+
+-- name: UserSealedVotes :many
+SELECT message_id, ciphertext::text AS ciphertext FROM poll_sealed_votes
+WHERE message_id = ANY(@message_ids::bigint[]) AND voter_id = @voter_id AND ciphertext IS NOT NULL;
+
+-- name: SealedVotesAmong :many
+SELECT voter_id, ciphertext::text AS ciphertext FROM poll_sealed_votes
+WHERE message_id = @message_id AND voter_id = ANY(@voter_ids::bigint[]) AND ciphertext IS NOT NULL;
+
+-- name: GetSealedVote :one
+SELECT * FROM poll_sealed_votes WHERE message_id = @message_id AND voter_id = @voter_id;
+
+-- name: UpsertSealedVote :exec
+INSERT INTO poll_sealed_votes (message_id, voter_id, slot, ciphertext, version, updated_at)
+VALUES (@message_id, @voter_id, @slot, sqlc.narg('ciphertext'), @version, @updated_at)
+ON CONFLICT (message_id, voter_id) DO UPDATE
+SET ciphertext = EXCLUDED.ciphertext, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at;
+
+-- name: SealedVotesAfter :many
+SELECT voter_id, slot, ciphertext, version FROM poll_sealed_votes
+WHERE message_id = @message_id AND version > @after_version
+ORDER BY slot;

@@ -21,7 +21,13 @@ func (f *Fanout) pollViews(ctx context.Context, chatID, messageID int64, recipie
 	if !ok {
 		return nil
 	}
-	votes, err := f.store.Polls().VotesAmong(ctx, messageID, recipients)
+	var votes map[int64][]int
+	var sealed map[int64]string
+	if p.Encrypted {
+		sealed, err = f.store.Polls().SealedVotesAmong(ctx, messageID, recipients)
+	} else {
+		votes, err = f.store.Polls().VotesAmong(ctx, messageID, recipients)
+	}
 	if err != nil {
 		f.log.WarnContext(ctx, "render poll votes", "error", err)
 		return nil
@@ -38,6 +44,14 @@ func (f *Fanout) pollViews(ctx context.Context, chatID, messageID int64, recipie
 	now := time.Now()
 	out := make(map[int64]messages.PollView, len(recipients))
 	for _, uid := range recipients {
+		if p.Encrypted {
+			var mine *string
+			if v, ok := sealed[uid]; ok {
+				mine = &v
+			}
+			out[uid] = messages.SealedPollViewFor(p, uid, mine, roles[uid], group, now)
+			continue
+		}
 		out[uid] = messages.PollViewFor(p, uid, votes[uid], roles[uid], group, now)
 	}
 	return out
@@ -79,7 +93,13 @@ func (f *Fanout) PollChanged(ctx context.Context, chatID, messageID int64, recip
 	f.metrics.FanoutRendered("poll_updated", time.Since(start))
 	frames := make(map[int64]frame, len(views))
 	for uid, v := range views {
-		raw, err := f.encode("poll_updated", chatID, map[string]any{"message_id": idString(messageID), "poll": httpapi.PresentPoll(v)}, "")
+		data := map[string]any{"message_id": idString(messageID)}
+		if v.Poll.Encrypted {
+			data["sealed_poll"] = httpapi.PresentSealedPoll(v)
+		} else {
+			data["poll"] = httpapi.PresentPoll(v)
+		}
+		raw, err := f.encode("poll_updated", chatID, data, "")
 		if err != nil {
 			f.log.ErrorContext(ctx, "encode event", "error", err, "type", "poll_updated")
 			return
@@ -87,6 +107,34 @@ func (f *Fanout) PollChanged(ctx context.Context, chatID, messageID int64, recip
 		frames[uid] = frame{Kind: kindEvent, ChatID: chatID, Event: raw}
 	}
 	f.publish(ctx, frames)
+}
+
+func (f *Fanout) PollChangedLater(_ context.Context, chatID, messageID int64) {
+	f.stats.mu.Lock()
+	defer f.stats.mu.Unlock()
+	if f.stats.sealed == nil {
+		f.stats.sealed = map[int64]map[int64]bool{}
+	}
+	ids := f.stats.sealed[chatID]
+	if ids == nil {
+		ids = map[int64]bool{}
+		f.stats.sealed[chatID] = ids
+	}
+	ids[messageID] = true
+}
+
+func (f *Fanout) publishSealedPolls(ctx context.Context, chatID int64, ids []int64) {
+	if f.members == nil {
+		return
+	}
+	members, err := f.members(ctx, chatID)
+	if err != nil {
+		f.log.WarnContext(ctx, "sealed poll members", "error", err, "chat_id", chatID)
+		return
+	}
+	for _, id := range ids {
+		f.PollChanged(ctx, chatID, id, members)
+	}
 }
 
 type pollCounts struct {

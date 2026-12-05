@@ -118,16 +118,17 @@ type Deps struct {
 	QueueNotification func(context.Context, int64, int64, []int64) error
 	NotificationReady func(context.Context, int64) error
 	// Accepted is called for every new message (the messages-per-second metric). Optional.
-	Accepted   func()
-	Emoji      EmojiFilter
-	Moderation Moderation
-	Counter    Counter
-	Directory  Directory
-	Maps       MapSigner
-	Imports    ImportStore
-	Audience   audience.Gate
-	Franking   *franking.Keys
-	Log        *slog.Logger
+	Accepted    func()
+	Emoji       EmojiFilter
+	Moderation  Moderation
+	Counter     Counter
+	Directory   Directory
+	Maps        MapSigner
+	Imports     ImportStore
+	Audience    audience.Gate
+	Franking    *franking.Keys
+	PollSlotKey []byte
+	Log         *slog.Logger
 }
 
 type ChangeLog interface {
@@ -195,6 +196,9 @@ func New(d Deps) *Service {
 	}
 	if d.Accepted == nil {
 		d.Accepted = func() {}
+	}
+	if len(d.PollSlotKey) == 0 {
+		d.PollSlotKey = randomSlotKey()
 	}
 	return &Service{d: d, now: time.Now}
 }
@@ -383,6 +387,7 @@ type SendRequest struct {
 	// FrankingCommitment goes with Encrypted only (unpadded base64).
 	FrankingCommitment string
 	ForwardedFrom      *ForwardRef
+	SealedPoll         *SealedPollInput
 }
 
 type ForwardRef struct {
@@ -407,8 +412,8 @@ func (s *Service) validateSend(r SendRequest) error {
 	if r.Encrypted != nil {
 		return validateEncryptedSend(r)
 	}
-	if len(r.Mentions) > 0 || r.MentionsAll || r.FrankingCommitment != "" || r.Parts != nil || r.ForwardedFrom != nil {
-		return invalid("mentions, mentions_all, franking_commitment, attachment_parts and forwarded_from go only with encrypted")
+	if len(r.Mentions) > 0 || r.MentionsAll || r.FrankingCommitment != "" || r.Parts != nil || r.ForwardedFrom != nil || r.SealedPoll != nil {
+		return invalid("mentions, mentions_all, franking_commitment, attachment_parts, forwarded_from and sealed_poll go only with encrypted")
 	}
 	if r.Content != nil && !validText(*r.Content, MaxContent) {
 		return invalid("content must be at most %d characters", MaxContent)
@@ -460,6 +465,9 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 		return Sent{}, err
 	}
 	if err := s.checkPollTime(r.Poll); err != nil {
+		return Sent{}, err
+	}
+	if err := s.checkSealedPollTime(r.SealedPoll); err != nil {
 		return Sent{}, err
 	}
 	if err := s.requireMember(ctx, r.ChatID, r.SenderID); err != nil {
@@ -594,6 +602,12 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	}
 	if extra.poll != nil {
 		if err := s.createPoll(ctx, m, *extra.poll); err != nil {
+			s.abandon(ctx, r, id, resumed)
+			return Sent{}, err
+		}
+	}
+	if r.SealedPoll != nil {
+		if err := s.createSealedPoll(ctx, m, *r.SealedPoll); err != nil {
 			s.abandon(ctx, r, id, resumed)
 			return Sent{}, err
 		}
