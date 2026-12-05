@@ -159,3 +159,11 @@ func sameSignedContent(a, b map[string]any) bool {
 	y, err := signedBytes(b)
 	return err == nil && bytes.Equal(x, y)
 }
+
+func Canonical(raw json.RawMessage) ([]byte, error) {
+	obj, err := decodeObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	return canonical(obj)
+}

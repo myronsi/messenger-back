@@ -94,13 +94,38 @@
         {
           "type": "object",
           "title": "EncryptedMessageData",
-          "description": "A text message to a chat with end-to-end encryption (see SendMessageRequest.encrypted).",
+          "description": "A message to a chat with end-to-end encryption: text, or encrypted uploads (see SendMessageRequest.encrypted).",
           "properties": {
             "type": {
-              "const": "text"
+              "enum": [
+                "text",
+                "file",
+                "voice"
+              ]
             },
             "encrypted": {
               "$ref": "../../openapi.yaml#/components/schemas/E2EEEnvelope"
+            },
+            "attachment_id": {
+              "$ref": "../../openapi.yaml#/components/schemas/AttachmentRef"
+            },
+            "attachment_ids": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "../../openapi.yaml#/components/schemas/AttachmentRef"
+              }
+            },
+            "attachment_parts": {
+              "description": "See SendMessageRequest.attachment_parts.",
+              "type": "array",
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "../../openapi.yaml#/components/schemas/AttachmentRef"
+              }
             },
             "mentions": {
               "type": "array",

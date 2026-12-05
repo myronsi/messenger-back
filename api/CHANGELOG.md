@@ -2,6 +2,18 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.72
+
+- Encrypted media (E2EE milestone 3, `docs/e2ee-media.md`): `UploadAttachmentRequest` and
+  `CreateUploadSessionRequest` take `encrypted` and `part` (`AttachmentPart`: `thumbnail`, `display`); `kind` is
+  required with `encrypted` and the server stores ciphertext only, with no processing. `Attachment.encrypted` and
+  `Attachment.part`.
+- `SendMessageRequest.encrypted` and the WebSocket `message` event now also take `type: file` and `voice` with
+  `attachment_id` or `attachment_ids` and the new `attachment_parts` (at most 20).
+- `franking_commitment` of a `file` or `voice` message covers the canonical JSON of the decrypted content.
+  `FrankedMessage` takes `content` instead of `text` for those; the reported message's files are kept for moderation
+  while the report is open.
+
 ## 2.1.0-alpha.71
 
 - Franking of encrypted messages (`docs/e2ee-chats.md`): `SendMessageRequest`, `EditMessageRequest` and the WebSocket

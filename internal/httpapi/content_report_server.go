@@ -3,9 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 
 	"github.com/myronsi/messenger-back/internal/contentreports"
+	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/franking"
 )
 
@@ -74,7 +76,24 @@ func frankedFrom(w http.ResponseWriter, list *[]FrankedMessage) ([]contentreport
 			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "franking_key must be 32 bytes of unpadded base64"})
 			return nil, false
 		}
-		out[i] = contentreports.Franked{MessageID: id, Text: f.Text, Key: key}
+		item := contentreports.Franked{MessageID: id, Key: key}
+		switch {
+		case f.Text != nil && f.Content == nil:
+			item.Text = *f.Text
+		case f.Content != nil && f.Text == nil:
+			raw, err := json.Marshal(*f.Content)
+			if err == nil {
+				item.Content, err = e2ee.Canonical(raw)
+			}
+			if err != nil || len(item.Content) > contentreports.MaxFrankedContent {
+				WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "content must be a JSON object of at most 24576 bytes"})
+				return nil, false
+			}
+		default:
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "send either text or content"})
+			return nil, false
+		}
+		out[i] = item
 	}
 	return out, true
 }

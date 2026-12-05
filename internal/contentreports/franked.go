@@ -12,13 +12,15 @@ import (
 )
 
 const (
-	MaxFranked     = 2*messages.ReportContextSide + 1
-	MaxFrankedText = 4096
+	MaxFranked        = 2*messages.ReportContextSide + 1
+	MaxFrankedText    = 4096
+	MaxFrankedContent = 24576
 )
 
 type Franked struct {
 	MessageID int64
 	Text      string
+	Content   []byte
 	Key       []byte
 }
 
