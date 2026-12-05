@@ -111,14 +111,17 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 // with code two_factor_required, which clients must tell apart from a lost session by its code.
 func (a *AuthServer) fail(w http.ResponseWriter, r *http.Request, err error, withSession bool) {
 	var (
-		limited *auth.RateLimitError
-		invalid *auth.ValidationError
+		limited  *auth.RateLimitError
+		invalid  *auth.ValidationError
+		sessions *auth.SessionLimitError
 	)
 	credStatus := http.StatusUnauthorized
 	if withSession {
 		credStatus = http.StatusForbidden
 	}
 	switch {
+	case errors.As(err, &sessions):
+		writeSessionLimit(w, sessions)
 	case errors.Is(err, auth.ErrPasskeysUnavailable), errors.Is(err, auth.ErrRecoveryEmailUnavailable):
 		WriteProblem(w, http.StatusServiceUnavailable, ErrorCodeInternalError)
 	case errors.Is(err, auth.ErrTwoFactorRequired):
@@ -201,11 +204,18 @@ func expiresIn(ts *auth.TokenSet) int {
 	return secs
 }
 
+func shownRecoveryKey(key string) *string {
+	if key == "" {
+		return nil
+	}
+	return &key
+}
+
 func (a *AuthServer) writeTokens(w http.ResponseWriter, status int, ts *auth.TokenSet) {
 	a.setRefreshCookie(w, ts)
 	noStore(w)
 	if status == http.StatusCreated {
-		writeJSONStatus(w, status, RegisterResponse{RecoveryKey: &ts.RecoveryKey, AccessToken: ts.AccessToken, ExpiresIn: expiresIn(ts), TokenType: RegisterResponseTokenTypeBearer})
+		writeJSONStatus(w, status, RegisterResponse{RecoveryKey: shownRecoveryKey(ts.RecoveryKey), AccessToken: ts.AccessToken, ExpiresIn: expiresIn(ts), TokenType: RegisterResponseTokenTypeBearer})
 		return
 	}
 	writeJSONStatus(w, status, TokenResponse{AccessToken: ts.AccessToken, ExpiresIn: expiresIn(ts), TokenType: TokenResponseTokenTypeBearer})
@@ -223,12 +233,13 @@ func (a *AuthServer) principal(w http.ResponseWriter, r *http.Request) (auth.Pri
 // ---------------------------------------------------------------- sign in and out
 
 type registerBody struct {
-	Username     string  `json:"username"`
-	DisplayName  string  `json:"display_name"`
-	Password     string  `json:"password"`
-	Bio          *string `json:"bio"`
-	TermsVersion *string `json:"terms_version"`
-	AgeConfirmed *bool   `json:"age_confirmed"`
+	Username         string  `json:"username"`
+	DisplayName      string  `json:"display_name"`
+	Password         string  `json:"password"`
+	Bio              *string `json:"bio"`
+	TermsVersion     *string `json:"terms_version"`
+	AgeConfirmed     *bool   `json:"age_confirmed"`
+	RecoveryVerifier string  `json:"recovery_verifier"`
 }
 
 // Register implements POST /auth/register.
@@ -237,7 +248,7 @@ func (a *AuthServer) Register(w http.ResponseWriter, r *http.Request, _ Register
 	if !decode(w, r, &body) {
 		return
 	}
-	ts, err := a.svc.Register(r.Context(), a.clientOf(r), body.Username, body.DisplayName, body.Password, body.Bio, auth.Consent{TermsVersion: body.TermsVersion, AgeConfirmed: body.AgeConfirmed})
+	ts, err := a.svc.Register(r.Context(), a.clientOf(r), body.Username, body.DisplayName, body.Password, body.Bio, auth.Consent{TermsVersion: body.TermsVersion, AgeConfirmed: body.AgeConfirmed}, body.RecoveryVerifier)
 	if err != nil {
 		a.fail(w, r, err, false)
 		return

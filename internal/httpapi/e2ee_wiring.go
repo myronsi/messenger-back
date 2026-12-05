@@ -129,3 +129,11 @@ func (s *Server) SendE2EEToDevice(w http.ResponseWriter, r *http.Request, eventT
 	}
 	s.e2ee.SendE2EEToDevice(w, r, eventType, txnId, params)
 }
+
+func (s *Server) ReauthenticateE2EE(w http.ResponseWriter, r *http.Request, params ReauthenticateE2EEParams) {
+	if s.e2ee == nil {
+		notImplemented(w, r)
+		return
+	}
+	s.e2ee.ReauthenticateE2EE(w, r, params)
+}

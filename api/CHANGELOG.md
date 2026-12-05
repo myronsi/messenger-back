@@ -2,6 +2,22 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.68
+
+- E2EE re-auth grant: `POST /e2ee/reauth` takes `password` or `recovery_verifier` plus `code` and opens a 5-minute
+  grant (`expires_in`) for the calling session; protected `e2ee` writes then work without `auth`. A successful
+  `POST /me/recovery-key` opens the same grant. `auth` objects also
+  accept `recovery_verifier`. During the 24-hour recovery delay re-auth answers `409 conflict`.
+- Recovery keys made on the device: optional `recovery_verifier` (`RecoveryVerifier`, 43 base64url characters) on
+  register, `POST /me/recovery-key`, device recovery completion and email reset; `new_recovery_verifier` and
+  `recovery_verifier` (as proof) on `POST /auth/recover/key`, whose `recovery_key` is now optional. With a verifier
+  the response has no `recovery_key`; `RecoveryKeyResult.recovery_key` is no longer required. `RecoveryKeyStatus.kind`
+  (`server`, `device` or `null`).
+- Session limit (off unless the server sets `AUTH_MAX_SESSIONS`): login, two-factor login, passkey login and the
+  approved QR poll can answer `409 session_limit_reached` (`SessionLimitProblem`: `pending_login`, `expires_in`,
+  `sessions`). New `POST /auth/session-limit/resolve` signs one session out and finishes the sign-in, or answers
+  `409` again with a new `pending_login` while the user is still over the limit.
+
 ## 2.1.0-alpha.67
 
 - E2EE key server, review changes to alpha.66: `GET /e2ee/sync` reports `to_device.more` (required) when more events

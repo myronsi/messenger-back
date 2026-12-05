@@ -120,6 +120,7 @@ func run() error {
 		RecoveryApprovalMinSessionAge: cfg.Auth.RecoveryApprovalMinSessionAge,
 		RequireTermsAcceptance:        cfg.Auth.RequireTermsAcceptance,
 		RequireDeviceKey:              cfg.Auth.RequireDeviceKey,
+		MaxSessions:                   cfg.Auth.MaxSessions,
 		GeoIP:                         geo,
 		OnRecoveryRequest: func(ctx context.Context, uid int64, notice auth.RecoveryRequestNotice) {
 			if rt != nil && rt.fanout != nil {

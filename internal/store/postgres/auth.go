@@ -35,7 +35,9 @@ var _ SessionRepository = sessionRepo{}
 
 func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) {
 	var out Session
+	var limited bool
 	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		limited = false
 		user, err := q.LockUser(ctx, n.UserID)
 		if err != nil {
 			return err
@@ -43,6 +45,14 @@ func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) 
 		sum := sha256.Sum256([]byte(user.PasswordHash))
 		if n.PasswordFingerprint != "" && hex.EncodeToString(sum[:]) != n.PasswordFingerprint {
 			return ErrConflict
+		}
+		replaced, err := admitSession(ctx, q, n.UserID, n)
+		if err != nil {
+			limited = replaced && errors.Is(err, ErrSessionLimit)
+			if limited {
+				return nil
+			}
+			return err
 		}
 		if n.RecoveryCodeHash != "" {
 			used, err := q.UseRecoveryCode(ctx, sqlcdb.UseRecoveryCodeParams{UserID: n.UserID, CodeHash: n.RecoveryCodeHash})
@@ -64,9 +74,35 @@ func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) 
 		}
 		row, err := q.CreateSession(ctx, sqlcdb.CreateSessionParams{UserID: n.UserID, RefreshTokenHash: n.RefreshTokenHash, UserAgent: n.UserAgent, IpAddress: n.IP, Location: encodeLocation(n.Location), ExpiresAt: n.ExpiresAt, DeviceKeyThumbprint: optionalText(n.DeviceKeyThumbprint)})
 		out = sessionFrom(row)
+		out.Replaced = replaced
 		return err
 	})
+	if err == nil && limited {
+		return Session{}, &SessionLimitError{Replaced: true}
+	}
 	return out, err
+}
+
+func admitSession(ctx context.Context, q *sqlcdb.Queries, uid int64, n NewSession) (bool, error) {
+	replaced := false
+	if n.Replace != nil {
+		rows, err := q.RevokeActiveSession(ctx, sqlcdb.RevokeActiveSessionParams{ID: *n.Replace, UserID: uid})
+		if err != nil {
+			return false, err
+		}
+		replaced = rows > 0
+	}
+	if n.MaxActive <= 0 {
+		return replaced, nil
+	}
+	active, err := q.CountActiveSessions(ctx, uid)
+	if err != nil {
+		return replaced, err
+	}
+	if active >= int64(n.MaxActive) {
+		return replaced, &SessionLimitError{Replaced: replaced}
+	}
+	return replaced, nil
 }
 
 func (r sessionRepo) Rotate(ctx context.Context, req RotateRequest) (RotateResult, error) {

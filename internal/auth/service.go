@@ -69,6 +69,7 @@ type Config struct {
 	GeoIP                         *geoip.Locator
 	RequireTermsAcceptance        bool
 	RequireDeviceKey              bool
+	MaxSessions                   int
 }
 
 type Consent struct {
@@ -247,6 +248,7 @@ type Service struct {
 	geo                           *geoip.Locator
 	requireTerms                  bool
 	requireDeviceKey              bool
+	maxSessions                   int
 	proofs                        Redis
 	ns                            string
 }
@@ -310,6 +312,7 @@ func NewService(store Store, rdb Redis, cfg Config, log *slog.Logger) (*Service,
 		requireTerms:                  cfg.RequireTermsAcceptance,
 		requireDeviceKey:              cfg.RequireDeviceKey,
 		proofs:                        rdb,
+		maxSessions:                   max(cfg.MaxSessions, 0),
 		ns:                            cfg.Namespace,
 	}
 	s.dummy = sync.OnceValues(func() (string, error) { return s.hasher.dummyHash(context.Background()) })
@@ -490,56 +493,13 @@ func (s *Service) accessToken(sessionID uuid.UUID, userID int64) (string, time.T
 
 // startSession creates a session and the first token pair.
 func (s *Service) startSession(ctx context.Context, u postgres.User, c Client, fingerprint ...string) (*TokenSet, error) {
-	proof := ""
-	if len(fingerprint) > 0 {
-		proof = fingerprint[0]
-	}
-	return s.startSessionWithRecoveryCode(ctx, u, c, proof, "")
-}
-
-func (s *Service) startSessionWithRecoveryCode(ctx context.Context, u postgres.User, c Client, proof, recoveryCodeHash string, passkeyProof ...*postgres.PasskeyLoginProof) (*TokenSet, error) {
-	settings, err := s.store.SecuritySettings().Get(ctx, u.ID)
-	if err != nil {
-		return nil, err
-	}
-	refresh, hash, err := newRefreshToken()
-	if err != nil {
-		return nil, err
-	}
-	var passkey *postgres.PasskeyLoginProof
-	if len(passkeyProof) > 0 {
-		passkey = passkeyProof[0]
-	}
-	sess, err := s.store.Sessions().Create(ctx, postgres.NewSession{
-		Passkey:             passkey,
-		PasswordFingerprint: proof, RecoveryCodeHash: recoveryCodeHash, UserID: u.ID, RefreshTokenHash: hash, UserAgent: c.agentPtr(), IP: c.ipPtr(), Location: s.geo.Lookup(c.IP),
-		DeviceKeyThumbprint: c.deviceKeyThumbprint(),
-		ExpiresAt:           s.now().Add(time.Duration(settings.SessionDurationDays) * 24 * time.Hour),
-	})
-	if errors.Is(err, postgres.ErrConflict) {
-		return nil, ErrInvalidCredentials
-	}
-	if errors.Is(err, postgres.ErrNotFound) && recoveryCodeHash != "" {
-		return nil, ErrInvalidTwoFactorCode
-	}
-	if err != nil {
-		return nil, err
-	}
-	access, accessExp, err := s.accessToken(sess.ID, u.ID)
-	if err != nil {
-		return nil, err
-	}
-	return &TokenSet{
-		AccessToken: access, AccessExpiresAt: accessExp,
-		RefreshToken: refresh, RefreshExpiresAt: sess.ExpiresAt,
-		SessionID: sess.ID, User: u,
-	}, nil
+	return s.openSession(ctx, c, u, sessionStart{UserID: u.ID, Proof: optional(fingerprint), uncapped: true}, nil)
 }
 
 // ---------------------------------------------------------------- register and login
 
 // Register creates an account and signs it in.
-func (s *Service) Register(ctx context.Context, c Client, username, displayName, password string, bio *string, consent Consent) (*TokenSet, error) {
+func (s *Service) Register(ctx context.Context, c Client, username, displayName, password string, bio *string, consent Consent, recoveryVerifier ...string) (*TokenSet, error) {
 	username = strings.TrimSpace(username)
 	if err := validateUsername(username); err != nil {
 		return nil, err
@@ -568,6 +528,10 @@ func (s *Service) Register(ctx context.Context, c Client, username, displayName,
 	if err != nil {
 		return nil, err
 	}
+	recoveryKey, recoveryHash, err := s.issueRecoveryKey(optional(recoveryVerifier))
+	if err != nil {
+		return nil, err
+	}
 	if err := s.take(ctx, RuleRegisterIP, c.ipString()); err != nil {
 		return nil, err
 	}
@@ -575,7 +539,6 @@ func (s *Service) Register(ctx context.Context, c Client, username, displayName,
 	if err != nil {
 		return nil, err
 	}
-	recoveryKey, recoveryHash := s.newRecoveryKey()
 	u, err := s.store.RecoveryKeys().Register(ctx, strings.ToLower(username), displayName, hash, recoveryHash, terms)
 	if errors.Is(err, postgres.ErrUsernameTaken) {
 		return nil, ErrUsernameTaken
@@ -693,11 +656,10 @@ func (s *Service) Login(ctx context.Context, c Client, username, password string
 	if err != nil {
 		return nil, err
 	}
-	ts, err := s.startSession(ctx, u, c, digest(stored))
+	ts, err := s.openSession(ctx, c, u, sessionStart{UserID: u.ID, Proof: digest(stored), Events: []sessionEvent{{Type: "login"}}}, nil)
 	if err != nil {
 		return nil, err
 	}
-	s.event(ctx, u.ID, "login", c, nil)
 	return &LoginResult{Tokens: ts}, nil
 }
 
@@ -833,15 +795,11 @@ func (s *Service) LoginTwoFactor(ctx context.Context, c Client, challenge, code 
 	if err != nil {
 		return nil, err
 	}
-	ts, err := s.startSessionWithRecoveryCode(ctx, u, c, fingerprint, recoveryCodeHash)
-	if err != nil {
-		return nil, err
-	}
-	s.event(ctx, uid, "login_2fa", c, nil)
+	events := []sessionEvent{{Type: "login_2fa"}}
 	if recovery {
-		s.event(ctx, uid, "recovery_code_used", c, nil)
+		events = append(events, sessionEvent{Type: "recovery_code_used"})
 	}
-	return ts, nil
+	return s.openSession(ctx, c, u, sessionStart{UserID: uid, Proof: fingerprint, RecoveryCodeHash: recoveryCodeHash, Events: events}, nil)
 }
 
 // ---------------------------------------------------------------- refresh and logout

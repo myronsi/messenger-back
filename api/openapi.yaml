@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.67
+  version: 2.1.0-alpha.68
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -149,6 +149,7 @@ paths:
               schema: { $ref: "#/components/schemas/LoginResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /auth/login/2fa:
     parameters:
@@ -176,6 +177,44 @@ paths:
               schema: { $ref: "#/components/schemas/TokenResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /auth/session-limit/resolve:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/DeviceProof"
+    post:
+      tags: [auth]
+      operationId: resolveSessionLimit
+      summary: Sign one session out and finish a sign-in that hit the session limit
+      description: |
+        Takes the `pending_login` of a `409` `session_limit_reached` answer (single use) and the id of one of the listed
+        sessions. Signs that session out and finishes the sign-in with the same tokens, cookie and security events as
+        the original request would have given; the answer is always a `TokenResponse`, also for a QR sign-in (no
+        `status` field). Send it from the same client, with the same device key, as the sign-in.
+        If the limit is still reached afterwards (the user was more than one session over the limit, or the chosen
+        session was already gone), the chosen session stays signed out and the answer is `409` `session_limit_reached`
+        again with a new `pending_login`, the original deadline and the remaining sessions: pick another one.
+        An unknown, used or expired `pending_login` answers `401` `unauthenticated`: sign in again.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionLimitResolveRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Signed in
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/RefreshCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /auth/refresh:
     parameters:
@@ -273,6 +312,9 @@ paths:
       tags: [auth]
       operationId: replaceRecoveryKey
       summary: Create or regenerate a recovery key after password and second-factor confirmation
+      description: |
+        Success also opens the calling session's E2EE re-auth grant for 300 seconds, exactly like `POST /e2ee/reauth`,
+        so a setup flow can write protected `e2ee` keys next without sending the same two-factor code again.
       requestBody:
         required: true
         content:
@@ -5576,7 +5618,9 @@ paths:
         client address). While the request is open the answer is `pending` or `scanned`. The first poll after
         approval signs the device in exactly like a successful `POST /auth/login`: it sets the refresh cookie and
         returns `status: approved` with the token fields. Later polls, unknown requests, a wrong `poll_token` and
-        expired requests all answer `expired`.
+        expired requests all answer `expired`. Like a login, the approved poll can answer `409`
+        `session_limit_reached`; stop polling then and resolve it. It does so once per request; later polls answer
+        `expired`. Its `expires_in` never runs past the QR request's own expiry.
       security: []
       requestBody:
         required: true
@@ -5584,6 +5628,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/QrLoginPollRequest" }
       responses:
+        "409": { $ref: "#/components/responses/SessionLimitReached" }
         "200":
           description: The current status, plus the session when it was just approved
           headers:
@@ -6135,11 +6180,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
-          description: Conflict
+          description: Conflict, or the session limit (`session_limit_reached`, see `SessionLimitReached`)
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/Problem"
+                anyOf:
+                  - $ref: "#/components/schemas/SessionLimitProblem"
+                  - $ref: "#/components/schemas/Problem"
         "422":
           description: Invalid input
           content:
@@ -6918,6 +6965,38 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/CallsUnavailable" }
 
+  /e2ee/reauth:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    post:
+      tags: [e2ee]
+      operationId: reauthenticateE2EE
+      summary: Confirm the account once for the protected writes of one setup or reset
+      description: |
+        Checks the password, or the verifier of a recovery key made on the device, plus the two-factor code (or a backup
+        code) when two-factor is on. On success this session may send the protected E2EE writes (replacing cross-signing
+        keys, changing secret storage, creating, replacing or deleting a backup version, changing its `auth_data`) without
+        `auth` for `expires_in` seconds. The grant belongs to this session only and ends with it; it is not extended by
+        use. A successful `auth` in one of those writes opens the same grant. Not allowed for 24 hours after an account
+        recovery (`409` `conflict`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEReauth" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Grant opened
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEReauthGrant" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /e2ee/keys/upload:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -7536,6 +7615,14 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    SessionLimitReached:
+      description: |
+        Every factor passed, but the user already has as many active sessions as the server allows
+        (`AUTH_MAX_SESSIONS`). No session was created. Show `sessions` and let the user sign one out with
+        `POST /auth/session-limit/resolve` before `expires_in` runs out.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/SessionLimitProblem" }
     PayloadTooLarge:
       description: Upload exceeds the size limit
       content:
@@ -7583,11 +7670,19 @@ components:
       additionalProperties: false
     E2EEReauth:
       type: object
-      description: Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
-      required: [password]
+      description: |
+        Confirms a protected change with the account password or with the verifier of a recovery key made on the device
+        (one of the two), plus the two-factor code (or a backup code) when two-factor is on. Without `auth`, a write
+        succeeds only while this session holds a grant from `POST /e2ee/reauth`.
       properties:
         password: { type: string, maxLength: 1024 }
+        recovery_verifier: { $ref: "#/components/schemas/RecoveryVerifier" }
         code: { type: string, maxLength: 128 }
+    E2EEReauthGrant:
+      type: object
+      required: [expires_in]
+      properties:
+        expires_in: { type: integer, minimum: 1, description: Seconds the grant lasts }
     E2EEKeysUploadRequest:
       type: object
       properties:
@@ -7965,6 +8060,7 @@ components:
         - stale_epoch
         - limit_reached
         - reauth_required
+        - session_limit_reached
         - account_restricted
         - poll_closed
         - quiz_answered
@@ -8102,6 +8198,9 @@ components:
           description: |
             The user confirmed being at least 13 years old, and that a parent or guardian agrees when under 16.
             `false` is refused with `422` and the field `age_confirmed`.
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
     LoginRequest:
       type: object
       required: [username, password]
@@ -8127,30 +8226,59 @@ components:
           type: integer
           minimum: 1
           description: Seconds until the access token expires
+    RecoveryVerifier:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]{43}$"
+      description: |
+        Login verifier of a recovery key made on the device: 32 bytes in unpadded base64url. The client derives it from
+        the key with HKDF-SHA-256 (`docs/e2ee-keys.md`); the key itself never reaches the server. The server keeps only
+        a keyed hash.
+    RecoveryKeyKind:
+      type: string
+      enum: [server, device]
+      x-enum-varnames: [RecoveryKeyKindServer, RecoveryKeyKindDevice]
+      description: "`server` for a key the server made and showed once, `device` for a key made on the device."
     RecoverWithKeyRequest:
       type: object
-      required: [username, recovery_key, new_password]
+      description: |
+        Proves the current recovery key with `recovery_key` (a server-made key as shown) or `recovery_verifier` (derived
+        from a key made on the device). Exactly one of the two.
+      required: [username, new_password]
       properties:
         username: { type: string, maxLength: 64 }
         recovery_key: { type: string, maxLength: 128 }
+        recovery_verifier: { $ref: "#/components/schemas/RecoveryVerifier" }
         new_password: { type: string, minLength: 8, maxLength: 128 }
         code: { type: string, maxLength: 128 }
+        new_recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: The replacement key, made on the device; the response then has no `recovery_key`.
     ReplaceRecoveryKeyRequest:
       type: object
       required: [password]
       properties:
         password: { type: string, maxLength: 128 }
         code: { type: string, maxLength: 128 }
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
     RecoveryKeyResult:
       type: object
-      required: [recovery_key]
+      description: "`recovery_key` is missing when the request set a key made on the device."
       properties:
         recovery_key: { type: string }
     RecoveryKeyStatus:
       type: object
-      required: [exists, created_at, locked_until]
+      required: [exists, kind, created_at, locked_until]
       properties:
         exists: { type: boolean }
+        kind:
+          description: "`null` without a key."
+          oneOf:
+            - $ref: "#/components/schemas/RecoveryKeyKind"
+            - type: "null"
         created_at: { type: [string, 'null'], format: date-time }
         locked_until: { type: [string, 'null'], format: date-time }
     SecurityEventPage:
@@ -8255,6 +8383,26 @@ components:
       required: [session_duration_days]
       properties:
         session_duration_days: { type: integer, minimum: 1, maximum: 365 }
+    SessionLimitProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          required: [pending_login, expires_in, sessions]
+          properties:
+            pending_login:
+              type: string
+              description: Single use; bound to this sign-in attempt and its device key. Only good for the resolve call.
+            expires_in: { type: integer, minimum: 1, description: Seconds until `pending_login` expires }
+            sessions:
+              type: array
+              description: The user's active sessions, most recently used first. `is_current` is always false.
+              items: { $ref: "#/components/schemas/Session" }
+    SessionLimitResolveRequest:
+      type: object
+      required: [pending_login, revoke_session_id]
+      properties:
+        pending_login: { type: string, maxLength: 128 }
+        revoke_session_id: { type: string, format: uuid }
     Session:
       type: object
       required: [id, created_at, last_used_at, is_current, location]
@@ -11102,6 +11250,9 @@ components:
           minLength: 8
           maxLength: 128
           writeOnly: true
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
 
     QrLoginStatus:
       type: string
@@ -11345,6 +11496,9 @@ components:
         token: *a3
         new_password: *a1
         code: *a2
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
     EmailResetAccepted:
       type: object
       required:

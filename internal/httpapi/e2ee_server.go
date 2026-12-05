@@ -24,6 +24,7 @@ var (
 	RateE2EEAccountData = redis.Rate{Name: "e2ee_account_data", Rate: 30, Period: time.Minute, Burst: 30}
 	RateE2EEBackup      = redis.Rate{Name: "e2ee_backup", Rate: 60, Period: time.Minute, Burst: 60}
 	RateE2EEBackupRead  = redis.Rate{Name: "e2ee_backup_read", Rate: 120, Period: time.Hour, Burst: 120}
+	RateE2EEReauth      = redis.Rate{Name: "e2ee_reauth", Rate: 10, Period: 15 * time.Minute, Burst: 10}
 )
 
 type E2EEOptions struct {
@@ -101,6 +102,23 @@ func (e *E2EEServer) fail(w http.ResponseWriter, r *http.Request, what string, e
 func (e *E2EEServer) ok(w http.ResponseWriter, v any) {
 	noStore(w)
 	writeJSONStatus(w, http.StatusOK, v)
+}
+
+func (e *E2EEServer) ReauthenticateE2EE(w http.ResponseWriter, r *http.Request, _ ReauthenticateE2EEParams) {
+	p, ok := e.beginFor(w, r, RateE2EEReauth, true)
+	if !ok {
+		return
+	}
+	var body e2ee.Reauth
+	if !decode(w, r, &body) {
+		return
+	}
+	out, err := e.o.Service.Reauthenticate(r.Context(), p, body)
+	if err != nil {
+		e.fail(w, r, "e2ee reauthenticate", err)
+		return
+	}
+	e.ok(w, out)
 }
 
 func (e *E2EEServer) UploadE2EEKeys(w http.ResponseWriter, r *http.Request, _ UploadE2EEKeysParams) {

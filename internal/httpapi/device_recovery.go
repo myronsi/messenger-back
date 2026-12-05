@@ -101,12 +101,13 @@ func (a *AuthServer) CancelDeviceRecovery(w http.ResponseWriter, r *http.Request
 
 func (a *AuthServer) CompleteDeviceRecovery(w http.ResponseWriter, r *http.Request, requestId string, _ CompleteDeviceRecoveryParams) {
 	var body struct {
-		Password string `json:"new_password"`
+		Password         string `json:"new_password"`
+		RecoveryVerifier string `json:"recovery_verifier"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	tokens, err := a.svc.CompleteDeviceRecovery(r.Context(), a.clientOf(r), requestId, body.Password)
+	tokens, err := a.svc.CompleteDeviceRecovery(r.Context(), a.clientOf(r), requestId, body.Password, body.RecoveryVerifier)
 	if err != nil {
 		a.fail(w, r, err, false)
 		return
@@ -117,5 +118,16 @@ func (a *AuthServer) CompleteDeviceRecovery(w http.ResponseWriter, r *http.Reque
 func (a *AuthServer) writeRecoveryTokens(w http.ResponseWriter, tokens *auth.TokenSet) {
 	a.setRefreshCookie(w, tokens)
 	noStore(w)
-	writeJSONStatus(w, http.StatusOK, map[string]any{"access_token": tokens.AccessToken, "token_type": "Bearer", "expires_in": expiresIn(tokens), "recovery_key": tokens.RecoveryKey, "username": tokens.User.Username})
+	writeJSONStatus(w, http.StatusOK, recoveryTokens(tokens, true))
+}
+
+func recoveryTokens(tokens *auth.TokenSet, withUsername bool) map[string]any {
+	out := map[string]any{"access_token": tokens.AccessToken, "token_type": "Bearer", "expires_in": expiresIn(tokens)}
+	if tokens.RecoveryKey != "" {
+		out["recovery_key"] = tokens.RecoveryKey
+	}
+	if withUsername {
+		out["username"] = tokens.User.Username
+	}
+	return out
 }

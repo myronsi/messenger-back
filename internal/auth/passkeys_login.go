@@ -111,9 +111,5 @@ func (s *Service) finishPasskeyLogin(ctx context.Context, c Client, id string, r
 		return nil, err
 	}
 	proof := &postgres.PasskeyLoginProof{ID: stored.ID, ExpectedCredential: stored.Credential, Credential: sealed}
-	tokens, err := s.startSessionWithRecoveryCode(ctx, selected.user, c, digest(credentials.PasswordHash), "", proof)
-	if err == nil {
-		s.event(ctx, stored.UserID, "passkey_login", c, nil)
-	}
-	return tokens, err
+	return s.openSession(ctx, c, selected.user, sessionStart{UserID: selected.user.ID, Proof: digest(credentials.PasswordHash), Passkey: proof, Events: []sessionEvent{{Type: "passkey_login"}}}, nil)
 }

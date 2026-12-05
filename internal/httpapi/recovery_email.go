@@ -97,14 +97,15 @@ func (a *AuthServer) RequestEmailReset(w http.ResponseWriter, r *http.Request, _
 }
 func (a *AuthServer) ConfirmEmailReset(w http.ResponseWriter, r *http.Request, _ ConfirmEmailResetParams) {
 	var body struct {
-		Token    string `json:"token"`
-		Password string `json:"new_password"`
-		Code     string `json:"code"`
+		Token            string `json:"token"`
+		Password         string `json:"new_password"`
+		Code             string `json:"code"`
+		RecoveryVerifier string `json:"recovery_verifier"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	tokens, err := a.svc.ResetWithEmail(r.Context(), a.clientOf(r), body.Token, body.Password, body.Code)
+	tokens, err := a.svc.ResetWithEmail(r.Context(), a.clientOf(r), body.Token, body.Password, body.Code, body.RecoveryVerifier)
 	if err != nil {
 		a.fail(w, r, err, false)
 		return

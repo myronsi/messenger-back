@@ -29,8 +29,15 @@ var (
 	// ErrOwnerMustTransfer: the owner cannot be removed or demoted; transfer ownership first.
 	ErrOwnerMustTransfer = errors.New("transfer ownership first")
 	ErrLimit             = errors.New("limit reached")
+	ErrSessionLimit      = fmt.Errorf("%w: too many active sessions", ErrLimit)
 	ErrGroupFull         = fmt.Errorf("%w: the group is full", ErrLimit)
 )
+
+type SessionLimitError struct{ Replaced bool }
+
+func (e *SessionLimitError) Error() string { return ErrSessionLimit.Error() }
+
+func (e *SessionLimitError) Unwrap() error { return ErrSessionLimit }
 
 // PostgreSQL error classes that carry a meaning for callers.
 const (

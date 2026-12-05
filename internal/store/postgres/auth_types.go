@@ -26,6 +26,7 @@ type Session struct {
 	RevokedAt           *time.Time
 	DeviceKeyThumbprint *string
 	DeviceKeyBoundAt    *time.Time
+	Replaced            bool
 }
 
 // Active reports whether the session can still be used at the given time.
@@ -45,6 +46,8 @@ type NewSession struct {
 	Location            *geoip.Location
 	ExpiresAt           time.Time
 	DeviceKeyThumbprint string
+	MaxActive           int
+	Replace             *uuid.UUID
 }
 
 // RotateOutcome is the result of presenting a refresh token.

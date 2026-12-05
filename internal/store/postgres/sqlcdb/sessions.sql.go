@@ -13,6 +13,18 @@ import (
 	"github.com/google/uuid"
 )
 
+const countActiveSessions = `-- name: CountActiveSessions :one
+SELECT count(*) FROM user_sessions
+WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+`
+
+func (q *Queries) CountActiveSessions(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveSessions, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createSession = `-- name: CreateSession :one
 INSERT INTO user_sessions (user_id, refresh_token_hash, user_agent, ip_address, location, expires_at, device_key_thumbprint, device_key_bound_at)
 VALUES ($1, $2, $3, $4, $5, $6,
@@ -265,6 +277,24 @@ type RecordRotatedTokenParams struct {
 func (q *Queries) RecordRotatedToken(ctx context.Context, arg RecordRotatedTokenParams) error {
 	_, err := q.db.Exec(ctx, recordRotatedToken, arg.TokenHash, arg.SessionID)
 	return err
+}
+
+const revokeActiveSession = `-- name: RevokeActiveSession :execrows
+UPDATE user_sessions SET revoked_at = now()
+WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()
+`
+
+type RevokeActiveSessionParams struct {
+	ID     uuid.UUID
+	UserID int64
+}
+
+func (q *Queries) RevokeActiveSession(ctx context.Context, arg RevokeActiveSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeActiveSession, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeAllSessions = `-- name: RevokeAllSessions :many

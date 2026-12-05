@@ -203,9 +203,27 @@ func (c *SessionCache) Revoke(ctx context.Context, ids ...uuid.UUID) error {
 	pipe := c.rdb.Pipeline()
 	for _, id := range ids {
 		pipe.Set(ctx, c.key(id), revokedMarker, c.ttl)
+		pipe.Del(ctx, c.grantKey(id))
 	}
 	_, err := pipe.Exec(ctx)
 	return err
+}
+
+func (c *SessionCache) grantKey(id uuid.UUID) string { return c.ns + ":reauth:" + id.String() }
+
+func (c *SessionCache) Grant(ctx context.Context, id uuid.UUID, userID int64, ttl time.Duration) error {
+	return c.rdb.Set(ctx, c.grantKey(id), strconv.FormatInt(userID, 10), ttl).Err()
+}
+
+func (c *SessionCache) Granted(ctx context.Context, id uuid.UUID, userID int64) (bool, error) {
+	v, err := c.rdb.Get(ctx, c.grantKey(id)).Result()
+	if errors.Is(err, goredis.Nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return v == strconv.FormatInt(userID, 10), nil
 }
 
 // ShouldTouch reports true at most once per touchEvery for a session.
