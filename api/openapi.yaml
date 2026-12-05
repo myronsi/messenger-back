@@ -9970,9 +9970,12 @@ components:
           $ref: "#/components/schemas/Sticker"
         attachments:
           type: array
-          description: Ordered images and videos of an album. The first item is also returned as attachment for older clients.
+          description: |
+            Ordered images and videos of an album. The first item is also returned as attachment for older clients.
+            For an encrypted message (`encrypted`) with more than one upload: its files in order, then their
+            thumbnails and display copies (`Attachment.part`), at most 30.
           minItems: 2
-          maxItems: 10
+          maxItems: 30
           items: { $ref: "#/components/schemas/Attachment" }
         reactions:
           type: array

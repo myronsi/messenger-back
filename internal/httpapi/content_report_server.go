@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/myronsi/messenger-back/internal/contentreports"
-	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/franking"
 )
 
@@ -82,10 +81,8 @@ func frankedFrom(w http.ResponseWriter, list *[]FrankedMessage) ([]contentreport
 			item.Text = *f.Text
 		case f.Content != nil && f.Text == nil:
 			raw, err := json.Marshal(*f.Content)
-			if err == nil {
-				item.Content, err = e2ee.Canonical(raw)
-			}
-			if err != nil || len(item.Content) > contentreports.MaxFrankedContent {
+			item.Content = raw
+			if err != nil || len(raw) > contentreports.MaxFrankedContent {
 				WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "content must be a JSON object of at most 24576 bytes"})
 				return nil, false
 			}

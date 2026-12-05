@@ -45,6 +45,8 @@ var RateUpload = redis.Rate{Name: "upload", Rate: 60, Period: time.Minute, Burst
 
 var RateImportUpload = redis.Rate{Name: "import_upload", Rate: 1200, Period: time.Minute, Burst: 100}
 
+var RateUploadPart = redis.Rate{Name: "upload_part", Rate: 120, Period: time.Minute, Burst: 40}
+
 type RunningImports interface {
 	RunningOfUser(ctx context.Context, userID int64) ([]postgres.ChatImport, error)
 }
@@ -138,6 +140,8 @@ type uploadForm struct {
 	filename   string
 	purpose    string
 	kind       string
+	encrypted  bool
+	part       string
 	durationMS *int
 	waveform   []int
 	startMS    *int
@@ -163,7 +167,10 @@ func (f *uploadForm) close() {
 	}
 }
 
-var errFormInvalid = errors.New("invalid upload form")
+var (
+	errFormInvalid   = errors.New("invalid upload form")
+	errUploadLimited = errors.New("upload rate limited")
+)
 
 // formError keeps a body over the size limit recognisable (413); any other failure to read the form is the
 // client's (malformed multipart, a truncated body, an abort or a read timeout).
@@ -175,7 +182,7 @@ func formError(err error) error {
 	return fmt.Errorf("%w: %w", errFormInvalid, err)
 }
 
-func readUploadForm(r *http.Request, limit int64) (*uploadForm, error) {
+func readUploadForm(r *http.Request, limit int64, beforeFile func(*uploadForm) error) (*uploadForm, error) {
 	mr, err := r.MultipartReader()
 	if err != nil {
 		return nil, errFormInvalid
@@ -195,6 +202,9 @@ func readUploadForm(r *http.Request, limit int64) (*uploadForm, error) {
 			if f.file != nil {
 				f.close()
 				return nil, errFormInvalid
+			}
+			if err := beforeFile(f); err != nil {
+				return nil, err
 			}
 			tmp, err := os.CreateTemp("", "messenger-upload-*")
 			if err != nil {
@@ -227,6 +237,15 @@ func readUploadForm(r *http.Request, limit int64) (*uploadForm, error) {
 			f.purpose = v
 		case "kind":
 			f.kind = v
+		case "encrypted":
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				f.close()
+				return nil, errFormInvalid
+			}
+			f.encrypted = b
+		case "part":
+			f.part = v
 		case "duration_ms":
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 {
@@ -310,14 +329,24 @@ func (m *MediaServer) UploadAttachment(w http.ResponseWriter, r *http.Request, p
 		importID = &id
 	}
 	forImport := m.ownRunningImport(r, p.UserID, importID)
-	rate := RateUpload
-	if forImport {
-		rate = RateImportUpload
-	}
-	if !allow(w, r, m.o.Limiter, rate, strconv.FormatInt(p.UserID, 10), m.o.Log) {
+	limited := false
+	form, err := readUploadForm(r, m.o.Service.Limits().Max(), func(f *uploadForm) error {
+		rate := RateUpload
+		switch {
+		case forImport:
+			rate = RateImportUpload
+		case f.encrypted && f.part != "":
+			rate = RateUploadPart
+		}
+		if !allow(w, r, m.o.Limiter, rate, strconv.FormatInt(p.UserID, 10), m.o.Log) {
+			limited = true
+			return errUploadLimited
+		}
+		return nil
+	})
+	if limited {
 		return
 	}
-	form, err := readUploadForm(r, m.o.Service.Limits().Max())
 	if err != nil {
 		m.uploadFailed(w, r, err)
 		return
@@ -331,7 +360,7 @@ func (m *MediaServer) UploadAttachment(w http.ResponseWriter, r *http.Request, p
 	a, tags, err := m.o.Service.UploadWithTags(r.Context(), media.Upload{
 		UploaderID: p.UserID, Purpose: form.purpose, Kind: form.kind, Filename: form.filename,
 		Body: form.file, DurationMS: form.durationMS, Waveform: form.waveform, StartMS: form.startMS, EndMS: form.endMS, Crop: crop,
-		ForImport: forImport,
+		ForImport: forImport, Encrypted: form.encrypted, Part: form.part,
 	})
 	if err != nil {
 		m.uploadFailed(w, r, err)

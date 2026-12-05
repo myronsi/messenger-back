@@ -102,6 +102,15 @@ func PresentAttachment(a postgres.Attachment, messageType, basePath string) Atta
 		Id: a.ID, Kind: AttachmentKindOf(a.MimeType, messageType), ContentType: a.MimeType,
 		Filename: a.Filename, Size: int(a.Size), Url: &url,
 	}
+	if a.Encrypted {
+		encrypted := true
+		out.Kind, out.Encrypted = AttachmentKind(a.Kind), &encrypted
+		if a.Part != nil {
+			part := AttachmentPart(*a.Part)
+			out.Part = &part
+		}
+		return out
+	}
 	if a.Kind == KindVoiceString {
 		out.Kind = AttachmentKindVoice
 	}

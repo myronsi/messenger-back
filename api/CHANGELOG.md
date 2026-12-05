@@ -9,7 +9,8 @@ Contract changes only. The backend changelog is `CHANGELOG.md` in the repository
   required with `encrypted` and the server stores ciphertext only, with no processing. `Attachment.encrypted` and
   `Attachment.part`.
 - `SendMessageRequest.encrypted` and the WebSocket `message` event now also take `type: file` and `voice` with
-  `attachment_id` or `attachment_ids` and the new `attachment_parts` (at most 20).
+  `attachment_id` or `attachment_ids` and the new `attachment_parts` (at most 20). `Message.attachments` of such a
+  message lists its files and then its parts (at most 30).
 - `franking_commitment` of a `file` or `voice` message covers the canonical JSON of the decrypted content.
   `FrankedMessage` takes `content` instead of `text` for those; the reported message's files are kept for moderation
   while the report is open.

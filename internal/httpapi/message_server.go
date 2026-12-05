@@ -338,6 +338,9 @@ func (m *MessageServer) SendMessage(w http.ResponseWriter, r *http.Request, chat
 	if body.AttachmentIds != nil {
 		req.AlbumIDs = *body.AttachmentIds
 	}
+	if body.AttachmentParts != nil {
+		req.Parts = *body.AttachmentParts
+	}
 	if body.Drawings != nil {
 		req.Drawings = make(map[uuid.UUID][]byte, len(*body.Drawings))
 		for _, d := range *body.Drawings {

@@ -247,6 +247,9 @@ func (s *Service) RunJob(ctx context.Context, job postgres.MediaJob) (postgres.A
 	if err != nil {
 		return postgres.Attachment{}, err
 	}
+	if a.Encrypted {
+		return a, nil
+	}
 	running := ProcessingRunning
 	if err := s.o.Attachments.SetProcessing(ctx, a.ID, &running); err != nil {
 		return a, err

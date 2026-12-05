@@ -186,6 +186,8 @@ type Upload struct {
 	EndMS      *int
 	Crop       *StickerCrop
 	ForImport  bool
+	Encrypted  bool
+	Part       string
 }
 
 // cleanName keeps a display name for the file: the base name, printable, at most 255 bytes.
@@ -225,6 +227,12 @@ func (s *Service) UploadWithTags(ctx context.Context, u Upload) (postgres.Attach
 }
 
 func (s *Service) upload(ctx context.Context, u Upload, tags *Tags) (postgres.Attachment, error) {
+	if u.Encrypted {
+		return s.uploadEncrypted(ctx, u)
+	}
+	if u.Part != "" {
+		return postgres.Attachment{}, fmt.Errorf("%w: part is for encrypted uploads", ErrInvalid)
+	}
 	switch u.Purpose {
 	case PurposeMessage, PurposeAvatar:
 	case PurposeSticker:
@@ -788,6 +796,9 @@ func pending(a postgres.Attachment) bool {
 }
 
 func (s *Service) variantContent(ctx context.Context, a postgres.Attachment, v Variant) (Download, error) {
+	if a.Encrypted {
+		return s.download(ctx, a.StorageKey, EncryptedContentType, "encrypted.bin", nil)
+	}
 	key, ctype, name := a.StorageKey, a.MimeType, a.Filename
 	if vname, ok := variantNames[v]; ok {
 		if sv, ok := a.Variants.Get(vname); ok {

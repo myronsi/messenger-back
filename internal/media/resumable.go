@@ -34,6 +34,8 @@ type NewSession struct {
 	Kind       string
 	Filename   string
 	Size       int64
+	Encrypted  bool
+	Part       string
 }
 
 func chunkKey(id uuid.UUID, index int) string {
@@ -60,8 +62,20 @@ func (s *Service) CreateSession(ctx context.Context, n NewSession) (postgres.Upl
 	if n.Size <= 0 {
 		return postgres.UploadSession{}, fmt.Errorf("%w: size", ErrInvalid)
 	}
-	if n.Size > s.o.Limits.Max() {
+	limit := s.o.Limits.Max()
+	if n.Encrypted {
+		if limit, err = s.encryptedLimit(n.Purpose, n.Kind, n.Part); err != nil {
+			return postgres.UploadSession{}, err
+		}
+	} else if n.Part != "" || n.Kind == KindVoice {
+		return postgres.UploadSession{}, fmt.Errorf("%w: part and kind voice are for encrypted uploads", ErrInvalid)
+	}
+	if n.Size > limit {
 		return postgres.UploadSession{}, ErrTooLarge
+	}
+	var part *string
+	if n.Part != "" {
+		part = &n.Part
 	}
 	open, err := repo.Count(ctx, n.UploaderID)
 	if err != nil {
@@ -81,6 +95,7 @@ func (s *Service) CreateSession(ctx context.Context, n NewSession) (postgres.Upl
 	}
 	return repo.Create(ctx, postgres.NewUploadSession{
 		UploaderID: n.UploaderID, Purpose: n.Purpose, Kind: n.Kind, Filename: cleanName(n.Filename, ""), Size: n.Size, ChunkSize: ChunkSize,
+		Encrypted: n.Encrypted, Part: part,
 	})
 }
 
@@ -170,7 +185,14 @@ func (s *Service) CompleteSession(ctx context.Context, id uuid.UUID, uploaderID 
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return postgres.Attachment{}, Tags{}, err
 	}
-	a, tags, err := s.UploadWithTags(ctx, Upload{UploaderID: uploaderID, Purpose: sess.Purpose, Kind: sess.Kind, Filename: sess.Filename, Body: tmp})
+	part := ""
+	if sess.Part != nil {
+		part = *sess.Part
+	}
+	a, tags, err := s.UploadWithTags(ctx, Upload{
+		UploaderID: uploaderID, Purpose: sess.Purpose, Kind: sess.Kind, Filename: sess.Filename, Body: tmp,
+		Encrypted: sess.Encrypted, Part: part,
+	})
 	if err != nil {
 		return postgres.Attachment{}, Tags{}, err
 	}

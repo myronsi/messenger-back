@@ -1,6 +1,6 @@
 -- name: CreateUploadSession :one
-INSERT INTO upload_sessions (uploader_id, purpose, kind, filename, size, chunk_size)
-VALUES (@uploader_id, @purpose, @kind, @filename, @size, @chunk_size)
+INSERT INTO upload_sessions (uploader_id, purpose, kind, filename, size, chunk_size, encrypted, part)
+VALUES (@uploader_id, @purpose, @kind, @filename, @size, @chunk_size, @encrypted, sqlc.narg(part))
 RETURNING *;
 
 -- name: GetUploadSession :one

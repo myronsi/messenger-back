@@ -38,6 +38,8 @@ func attachmentFrom(a sqlcdb.Attachment) Attachment {
 		AudioTitle:      a.AudioTitle,
 		AudioArtist:     a.AudioArtist,
 		AudioAlbum:      a.AudioAlbum,
+		Encrypted:       a.Encrypted,
+		Part:            a.Part,
 	}
 }
 
@@ -58,7 +60,7 @@ func (r attachmentRepo) Create(ctx context.Context, a NewAttachment) (Attachment
 	if a.Kind == "" {
 		a.Kind = "file"
 	}
-	if a.Filename == "" {
+	if a.Filename == "" && !a.Encrypted {
 		a.Filename = "file"
 	}
 	var out Attachment
@@ -75,6 +77,7 @@ func (r attachmentRepo) Create(ctx context.Context, a NewAttachment) (Attachment
 			Waveform: a.Waveform, Purpose: a.Purpose, Kind: a.Kind, Filename: a.Filename,
 			Variants: a.Variants.encode(), Placeholder: a.Placeholder, ProcessingState: a.ProcessingState,
 			AudioTitle: a.AudioTitle, AudioArtist: a.AudioArtist, AudioAlbum: a.AudioAlbum,
+			Encrypted: a.Encrypted, Part: a.Part,
 		})
 		out = attachmentFrom(row)
 		return err
@@ -202,6 +205,7 @@ func (r attachmentRepo) ListLinked(ctx context.Context, chatID int64, kinds []st
 				CreatedAt: row.CreatedAt, Purpose: row.Purpose, Kind: row.Kind, Filename: row.Filename, ThumbnailKey: row.ThumbnailKey,
 				Variants: row.Variants, Placeholder: row.Placeholder, ProcessingState: row.ProcessingState,
 				AudioTitle: row.AudioTitle, AudioArtist: row.AudioArtist, AudioAlbum: row.AudioAlbum,
+				Encrypted: row.Encrypted, Part: row.Part,
 			}),
 			MessageID: row.MessageID,
 			LinkedAt:  row.LinkedAt,

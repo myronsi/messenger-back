@@ -1,8 +1,9 @@
 -- name: CreateAttachment :one
 INSERT INTO attachments (uploader_id, chat_id, storage_key, thumbnail_key, mime_type, size, width, height, duration, waveform, purpose, kind, filename,
-                         variants, placeholder, processing_state, audio_title, audio_artist, audio_album)
+                         variants, placeholder, processing_state, audio_title, audio_artist, audio_album, encrypted, part)
 VALUES (@uploader_id, @chat_id, @storage_key, @thumbnail_key, @mime_type, @size, @width, @height, @duration, @waveform, @purpose, @kind, @filename,
-        @variants, sqlc.narg(placeholder), sqlc.narg(processing_state), sqlc.narg(audio_title), sqlc.narg(audio_artist), sqlc.narg(audio_album))
+        @variants, sqlc.narg(placeholder), sqlc.narg(processing_state), sqlc.narg(audio_title), sqlc.narg(audio_artist), sqlc.narg(audio_album),
+        @encrypted, sqlc.narg(part))
 RETURNING *;
 
 -- name: GetAttachment :one
@@ -60,7 +61,7 @@ LIMIT 50;
 SELECT a.*, l.message_id, l.created_at AS linked_at
 FROM attachment_links l
 JOIN attachments a ON a.id = l.attachment_id
-WHERE l.chat_id = @chat_id AND a.kind = ANY(@kinds::text[])
+WHERE l.chat_id = @chat_id AND a.kind = ANY(@kinds::text[]) AND a.part IS NULL
   AND (sqlc.narg(before)::bigint IS NULL OR l.message_id < sqlc.narg(before)::bigint)
 ORDER BY l.message_id DESC
 LIMIT @max_rows;
@@ -81,6 +82,7 @@ WHERE a.created_at < @older_than
   AND NOT EXISTS (SELECT 1 FROM custom_emoji e WHERE e.attachment_id = a.id)
   AND NOT EXISTS (SELECT 1 FROM chat_wallpapers w WHERE w.attachment_id = a.id)
   AND NOT EXISTS (SELECT 1 FROM unsent_messages m WHERE m.attachment_ids @> ARRAY[a.id])
+  AND NOT EXISTS (SELECT 1 FROM content_report_files f WHERE f.attachment_id = a.id)
   AND NOT EXISTS (SELECT 1 FROM media_jobs j WHERE j.attachment_id = a.id AND j.state = 'running')
 ORDER BY a.created_at
 LIMIT @max_rows;
@@ -105,6 +107,7 @@ WHERE a.id = @id
   AND NOT EXISTS (SELECT 1 FROM custom_emoji e WHERE e.attachment_id = a.id)
   AND NOT EXISTS (SELECT 1 FROM chat_wallpapers w WHERE w.attachment_id = a.id)
   AND NOT EXISTS (SELECT 1 FROM unsent_messages m WHERE m.attachment_ids @> ARRAY[a.id])
+  AND NOT EXISTS (SELECT 1 FROM content_report_files f WHERE f.attachment_id = a.id)
 RETURNING a.storage_key, a.thumbnail_key, a.variants;
 
 -- name: SetUserAvatar :execrows
@@ -186,6 +189,7 @@ UPDATE attachments SET processing_state = sqlc.narg(processing_state) WHERE id =
 SELECT * FROM attachments
 WHERE kind = ANY(@kinds::text[])
   AND purpose = ANY(@purposes::text[])
+  AND NOT encrypted
   AND NOT (variants ? @missing_variant::text)
   AND id > @after
 ORDER BY id

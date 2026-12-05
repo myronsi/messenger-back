@@ -171,6 +171,8 @@ func run() error {
 		return nil
 	}
 	wg.Go(func() { resendChatDeletions(bg, log, pg.Chats(), evlog, deletionSweepEvery, deletionLostAfter) })
+	reports := contentreports.New(contentreports.Deps{Store: pg, Storage: storage, Log: log})
+	wg.Go(func() { checkReportFiles(bg, log, reports, reportFileCheckEvery) })
 	if err := start(redis.ConsumerOptions{Stream: redis.StreamUsers, Group: moderation.Group, Handler: modSvc.Handle}); err != nil {
 		return err
 	}

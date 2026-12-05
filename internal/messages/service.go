@@ -368,6 +368,7 @@ type SendRequest struct {
 	Content      *string
 	AttachmentID *uuid.UUID
 	AlbumIDs     []uuid.UUID
+	Parts        []uuid.UUID
 	ReplyTo      *int64
 	ThreadRootID *int64
 	Drawings     map[uuid.UUID][]byte
@@ -400,8 +401,8 @@ func (s *Service) validateSend(r SendRequest) error {
 	if r.Encrypted != nil {
 		return validateEncryptedSend(r)
 	}
-	if len(r.Mentions) > 0 || r.MentionsAll || r.FrankingCommitment != "" {
-		return invalid("mentions, mentions_all and franking_commitment go only with encrypted")
+	if len(r.Mentions) > 0 || r.MentionsAll || r.FrankingCommitment != "" || r.Parts != nil {
+		return invalid("mentions, mentions_all, franking_commitment and attachment_parts go only with encrypted")
 	}
 	if r.Content != nil && !validText(*r.Content, MaxContent) {
 		return invalid("content must be at most %d characters", MaxContent)
@@ -508,7 +509,14 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 			return Sent{}, err
 		}
 	}
-	attachments, drawings, err := s.checkAttachments(ctx, r)
+	var attachments, stored []gocql.UUID
+	var drawings map[gocql.UUID][]byte
+	if r.Encrypted != nil {
+		attachments, stored, err = s.checkEncryptedAttachments(ctx, r)
+	} else {
+		attachments, drawings, err = s.checkAttachments(ctx, r)
+		stored = attachments
+	}
 	if err != nil {
 		return Sent{}, err
 	}
@@ -553,11 +561,11 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 		root := thread.root.ID
 		m.ThreadRootID, m.ParentID = &root, thread.parent
 	}
-	if len(attachments) > 0 {
-		m.AttachmentID = &attachments[0]
+	if len(stored) > 0 {
+		m.AttachmentID = &stored[0]
 	}
-	if len(attachments) > 1 {
-		m.AlbumIDs = attachments
+	if len(stored) > 1 {
+		m.AlbumIDs = stored
 	}
 	if sticker != nil {
 		image, emoji := gocql.UUID(sticker.Image.ID), sticker.Emoji
@@ -781,6 +789,9 @@ func (s *Service) checkAttachments(ctx context.Context, r SendRequest) ([]gocql.
 		}
 		if !ok {
 			return nil, nil, invalid("attachment is not one of your uploads")
+		}
+		if a.Encrypted {
+			return nil, nil, fmt.Errorf("%w: an encrypted upload needs an encrypted message", ErrChatNotEncrypted)
 		}
 		if r.Type == scylla.TypeVoice && !strings.HasPrefix(a.MimeType, "audio/") {
 			return nil, nil, invalid("a voice message needs an audio attachment")

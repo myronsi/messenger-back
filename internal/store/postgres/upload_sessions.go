@@ -23,6 +23,8 @@ type UploadSession struct {
 	Chunks     int
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	Encrypted  bool
+	Part       *string
 }
 
 type NewUploadSession struct {
@@ -32,6 +34,8 @@ type NewUploadSession struct {
 	Filename   string
 	Size       int64
 	ChunkSize  int
+	Encrypted  bool
+	Part       *string
 }
 
 var ErrUploadOffset = errors.New("postgres: upload offset does not match")
@@ -56,6 +60,7 @@ func uploadSessionFrom(u sqlcdb.UploadSession) UploadSession {
 	return UploadSession{
 		ID: u.ID, UploaderID: u.UploaderID, Purpose: u.Purpose, Kind: u.Kind, Filename: u.Filename, Size: u.Size,
 		ChunkSize: int(u.ChunkSize), Received: u.Received, Chunks: int(u.Chunks), CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
+		Encrypted: u.Encrypted, Part: u.Part,
 	}
 }
 
@@ -64,6 +69,7 @@ func (r uploadSessionRepo) Create(ctx context.Context, n NewUploadSession) (Uplo
 	defer cancel()
 	row, err := r.s.q.CreateUploadSession(ctx, sqlcdb.CreateUploadSessionParams{
 		UploaderID: n.UploaderID, Purpose: n.Purpose, Kind: n.Kind, Filename: n.Filename, Size: n.Size, ChunkSize: int32(n.ChunkSize), //nolint:gosec
+		Encrypted: n.Encrypted, Part: n.Part,
 	})
 	if err != nil {
 		return UploadSession{}, mapError(err)

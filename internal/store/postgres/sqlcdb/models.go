@@ -56,6 +56,8 @@ type Attachment struct {
 	AudioTitle      *string
 	AudioArtist     *string
 	AudioAlbum      *string
+	Encrypted       bool
+	Part            *string
 }
 
 type AttachmentLink struct {
@@ -324,6 +326,21 @@ type ContentReport struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	WithdrawnAt *time.Time
+}
+
+type ContentReportFile struct {
+	ReportID     int64
+	N            int16
+	AttachmentID uuid.UUID
+	Kind         string
+	Filename     string
+	ContentType  string
+	KeyID        string
+	WrappedKey   []byte
+	Sha256       []byte
+	State        string
+	CheckedAt    *time.Time
+	CreatedAt    time.Time
 }
 
 type CustomEmoji struct {
@@ -783,6 +800,8 @@ type UploadSession struct {
 	Chunks     int32
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	Encrypted  bool
+	Part       *string
 }
 
 type User struct {

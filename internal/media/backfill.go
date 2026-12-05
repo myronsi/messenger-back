@@ -40,6 +40,9 @@ func (s *Service) EnqueueJob(ctx context.Context, a postgres.Attachment, kind st
 	if s.o.Jobs == nil {
 		return false, ErrUnsupported
 	}
+	if a.Encrypted {
+		return false, nil
+	}
 	queued, err := s.o.Jobs.Enqueue(ctx, a.ID, kind)
 	if err != nil || !queued {
 		return queued, err
@@ -49,6 +52,9 @@ func (s *Service) EnqueueJob(ctx context.Context, a postgres.Attachment, kind st
 }
 
 func (s *Service) Refresh(ctx context.Context, a postgres.Attachment) (bool, error) {
+	if a.Encrypted {
+		return false, nil
+	}
 	if a.Kind == KindAudio {
 		return s.refreshAudio(ctx, a)
 	}

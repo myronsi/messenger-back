@@ -471,6 +471,8 @@ type Attachment struct {
 	AudioTitle      *string
 	AudioArtist     *string
 	AudioAlbum      *string
+	Encrypted       bool
+	Part            *string
 }
 
 // NewAttachment describes a file that was stored under StorageKey.
@@ -494,6 +496,8 @@ type NewAttachment struct {
 	AudioTitle      *string
 	AudioArtist     *string
 	AudioAlbum      *string
+	Encrypted       bool
+	Part            *string
 }
 
 // AttachmentLink is a message that uses an attachment.

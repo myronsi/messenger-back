@@ -193,6 +193,9 @@ func run() error {
 		return err
 	}
 	prober := media.NewProber(cfg.Media.FFprobe, cfg.Media.FFmpeg)
+	reports := contentreports.New(contentreports.Deps{
+		Store: pg, Messages: rt.messages, Metrics: p.Metrics, Franking: rt.franking, Storage: storage, Log: log,
+	})
 	mediaSvc := media.NewService(media.Options{
 		Storage: storage, Attachments: pg.Attachments(), Visibility: rt.messages, Membership: rt.messages, Profiles: rt.directory,
 		Prober: prober, SignedURLs: cfg.Media.SignedURLs, ImageWorkers: cfg.Media.ImageWorkers, Log: log,
@@ -256,7 +259,7 @@ func run() error {
 			PeersChanged: chatSvc.PeerPrivacyChanged, Personal: personal,
 		})).WithModeration(httpapi.NewModerationServer(httpapi.ModerationOptions{
 			Service: modSvc, Log: log,
-			Content: contentreports.New(contentreports.Deps{Store: pg, Messages: rt.messages, Metrics: p.Metrics, Franking: rt.franking, Log: log}),
+			Content: reports,
 		})).WithPublic(httpapi.NewPublicServer(httpapi.PublicOptions{
 			Store: pg, Groups: chatSvc, Hidden: modSvc, Media: mediaServer, Limiter: rt.limiter, TrustedProxies: trustedProxies,
 			BasePath: cfg.HTTP.BasePath, WebOrigin: cfg.HTTP.PublicWebOrigin, Log: log,
@@ -305,10 +308,11 @@ func run() error {
 
 	internalSrv := startInternal(log, cfg, internalapi.Options{
 		Moderation: modSvc, Accounts: authSvc, AfterDeletion: rt.accountDeleted(storage, callsSvc, log), Events: rt.events, PackImages: mediaSvc,
-		Usage:    pg,
-		Messages: rt.messages,
-		Tags:     pg.ChannelTopics(),
-		Channels: chatSvc,
+		Usage:       pg,
+		Messages:    rt.messages,
+		Tags:        pg.ChannelTopics(),
+		Channels:    chatSvc,
+		ReportFiles: reports,
 	})
 
 	stopPprof := app.StartPprof(log, cfg.PprofAddr)
