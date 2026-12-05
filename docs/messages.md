@@ -41,6 +41,7 @@ keep the clock from stepping back across a restart.
 | `chat_buckets` | `(chat_id, bucket DESC)` | which buckets of a chat have messages, to page across empty periods |
 | `message_locations` | `message_id` | chat and bucket of a message, to find it by id alone (v1 ids carry no time) |
 | `message_reactions` | `((chat_id, message_id), reaction, user_id)` | one row per user and reaction, so concurrent reactions never overwrite each other |
+| `message_reaction_envelopes` | `((chat_id, message_id), user_id, reaction_id)` | encrypted reactions: one stamped envelope per reaction, removed with the message ([e2ee-chats.md](e2ee-chats.md#reactions)) |
 | `hidden_messages` | `((user_id, chat_id), message_id DESC)` | `deleted_for_me` or `not_delivered`; replaces the JSON arrays of v1 |
 | `hidden_message_users` | `(chat_id, user_id)` | who hid messages in a chat, so deleting the chat finds their `hidden_messages` partitions |
 

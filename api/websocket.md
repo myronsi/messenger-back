@@ -116,7 +116,7 @@ The sender also receives the broadcast `message` event with the stored message (
 
 | `read` | Mark messages as read up to `message_id` |
 
-| `reaction_add`, `reaction_remove` | Add or remove a reaction |
+| `reaction_add`, `reaction_remove` | Add or remove a reaction (in an encrypted chat: `encrypted` to add, `reaction_id` to remove) |
 | `thread_open`, `thread_close` | You opened or closed the comments of a channel post (`message_id`); comment events reach you only while it is open. Re-send `thread_open` at least every 2 minutes |
 
 | `typing` | Typing, recording a voice message, choosing a sticker or sending a photo, video or file (`action`, not acknowledged). Repeat `is_typing: true` every 3 s while it lasts, send `false` when it ends |

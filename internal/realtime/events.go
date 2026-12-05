@@ -71,6 +71,7 @@ type messageData struct {
 	Mentions     []int64
 	MentionsAll  bool
 	Commitment   string
+	Forwarded    *messages.ForwardRef
 }
 
 type targetData struct{ MessageID int64 }
@@ -90,8 +91,11 @@ type deleteData struct {
 }
 
 type reactionData struct {
-	MessageID int64
-	Emoji     string
+	MessageID  int64
+	Emoji      string
+	Encrypted  *messages.Envelope
+	Commitment string
+	ReactionID int64
 }
 
 type typingData struct {
@@ -224,12 +228,16 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 			Mentions     *[]string          `json:"mentions"`
 			MentionsAll  *bool              `json:"mentions_all"`
 			Commitment   *string            `json:"franking_commitment"`
+			Forwarded    *struct {
+				ChatID    *string `json:"chat_id"`
+				MessageID *string `json:"message_id"`
+			} `json:"forwarded_from"`
 		}
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the message event")
 		}
-		if d.Encrypted == nil && (d.Mentions != nil || d.MentionsAll != nil || d.Commitment != nil || d.AlbumIDs != nil || d.Parts != nil) {
-			return clientEvent{}, fail("mentions, mentions_all, franking_commitment, attachment_ids and attachment_parts go only with encrypted")
+		if d.Encrypted == nil && (d.Mentions != nil || d.MentionsAll != nil || d.Commitment != nil || d.AlbumIDs != nil || d.Parts != nil || d.Forwarded != nil) {
+			return clientEvent{}, fail("mentions, mentions_all, franking_commitment, attachment_ids, attachment_parts and forwarded_from go only with encrypted")
 		}
 		m := &messageData{Type: d.Type, Content: d.Content, Encrypted: d.Encrypted, MentionsAll: d.MentionsAll != nil && *d.MentionsAll}
 		if d.Commitment != nil {
@@ -243,6 +251,17 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 		}
 		if m.ThreadRootID, err = optionalID(d.ThreadRootID, "thread_root_id"); err != nil {
 			return clientEvent{}, fail("%s", err)
+		}
+		if f := d.Forwarded; f != nil {
+			fromChat, err := parseID(f.ChatID, "forwarded_from.chat_id")
+			if err != nil {
+				return clientEvent{}, fail("%s", err)
+			}
+			fromMsg, err := parseID(f.MessageID, "forwarded_from.message_id")
+			if err != nil {
+				return clientEvent{}, fail("%s", err)
+			}
+			m.Forwarded = &messages.ForwardRef{ChatID: fromChat, MessageID: fromMsg}
 		}
 		switch d.Type {
 		case "text":
@@ -347,8 +366,11 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 		ev.Delete = &deleteData{MessageID: id, Scope: d.Scope}
 	case "reaction_add", "reaction_remove":
 		var d struct {
-			MessageID *string `json:"message_id"`
-			Emoji     *string `json:"emoji"`
+			MessageID  *string            `json:"message_id"`
+			Emoji      *string            `json:"emoji"`
+			Encrypted  *messages.Envelope `json:"encrypted"`
+			Commitment *string            `json:"franking_commitment"`
+			ReactionID *string            `json:"reaction_id"`
 		}
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the %s event", env.Type)
@@ -357,10 +379,33 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 		if err != nil {
 			return clientEvent{}, fail("%s", err)
 		}
-		if d.Emoji == nil || *d.Emoji == "" || utf8.RuneCountInString(*d.Emoji) > 32 {
-			return clientEvent{}, fail("emoji must be 1 to 32 characters")
+		rx := &reactionData{MessageID: id}
+		switch {
+		case env.Type == "reaction_add" && d.Encrypted != nil:
+			if d.Emoji != nil || d.ReactionID != nil {
+				return clientEvent{}, fail("send emoji or encrypted, not both")
+			}
+			rx.Encrypted = d.Encrypted
+			if d.Commitment != nil {
+				rx.Commitment = *d.Commitment
+			}
+		case env.Type == "reaction_remove" && d.ReactionID != nil:
+			if d.Emoji != nil {
+				return clientEvent{}, fail("send emoji or reaction_id, not both")
+			}
+			if rx.ReactionID, err = parseID(d.ReactionID, "reaction_id"); err != nil {
+				return clientEvent{}, fail("%s", err)
+			}
+		default:
+			if d.Commitment != nil || d.ReactionID != nil || d.Encrypted != nil {
+				return clientEvent{}, fail("data does not match the %s event", env.Type)
+			}
+			if d.Emoji == nil || *d.Emoji == "" || utf8.RuneCountInString(*d.Emoji) > 32 {
+				return clientEvent{}, fail("emoji must be 1 to 32 characters")
+			}
+			rx.Emoji = *d.Emoji
 		}
-		ev.Reaction = &reactionData{MessageID: id, Emoji: *d.Emoji}
+		ev.Reaction = rx
 	case "typing":
 		var d struct {
 			IsTyping *bool   `json:"is_typing"`

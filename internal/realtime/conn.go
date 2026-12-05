@@ -271,7 +271,7 @@ func (c *conn) sendRequest(ev clientEvent) messages.SendRequest {
 		Content: ev.Message.Content, AttachmentID: ev.Message.AttachmentID, AlbumIDs: ev.Message.AlbumIDs, Parts: ev.Message.Parts,
 		ReplyTo: ev.Message.ReplyTo, ThreadRootID: ev.Message.ThreadRootID,
 		Encrypted: ev.Message.Encrypted, SessionID: c.sessionID, Mentions: ev.Message.Mentions, MentionsAll: ev.Message.MentionsAll,
-		FrankingCommitment: ev.Message.Commitment,
+		FrankingCommitment: ev.Message.Commitment, ForwardedFrom: ev.Message.Forwarded,
 	}
 }
 
@@ -342,7 +342,21 @@ func (c *conn) handle(ev clientEvent) {
 	case "thread_open", "thread_close":
 		err = svc.WatchThread(ctx, c.userID, ev.ChatID, ev.Target.MessageID, ev.Type == "thread_open")
 	case "reaction_add", "reaction_remove":
-		err = svc.React(ctx, c.userID, ev.ChatID, ev.Reaction.MessageID, ev.Reaction.Emoji, ev.Type == "reaction_add")
+		rx := ev.Reaction
+		switch {
+		case rx.Encrypted != nil:
+			var id int64
+			id, err = svc.ReactEncrypted(ctx, c.userID, ev.ChatID, rx.MessageID, messages.EncryptedReaction{
+				Envelope: *rx.Encrypted, SessionID: c.sessionID, FrankingCommitment: rx.Commitment,
+			})
+			if err == nil {
+				data = map[string]any{"reaction_id": idString(id)}
+			}
+		case rx.ReactionID != 0:
+			err = svc.RemoveEncryptedReaction(ctx, c.userID, ev.ChatID, rx.MessageID, rx.ReactionID)
+		default:
+			err = svc.React(ctx, c.userID, ev.ChatID, rx.MessageID, rx.Emoji, ev.Type == "reaction_add")
+		}
 	case "typing":
 		outcome = "handled"
 		_ = svc.Typing(ctx, c.userID, ev.ChatID, ev.Typing.IsTyping, ev.Typing.Action)
@@ -389,6 +403,8 @@ func errorCode(err error) (code, msg string) {
 		return "chat_encrypted", "the chat is end-to-end encrypted"
 	case errors.Is(err, messages.ErrChatNotEncrypted):
 		return "chat_not_encrypted", "the chat is not end-to-end encrypted"
+	case errors.Is(err, messages.ErrLimit):
+		return "limit_reached", err.Error()
 	case errors.Is(err, messages.ErrConflict):
 		return "conflict", err.Error()
 	}

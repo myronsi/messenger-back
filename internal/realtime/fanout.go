@@ -651,6 +651,14 @@ func (f *Fanout) ReactionChanged(ctx context.Context, chatID, messageID int64, r
 	f.same(ctx, typ, chatID, map[string]any{"message_id": idString(messageID), "reaction": httpapi.PresentReaction(r)}, recipients)
 }
 
+func (f *Fanout) ReactionEnvelopeChanged(ctx context.Context, chatID, messageID int64, r scylla.EnvelopeReaction, added bool, recipients []int64) {
+	if added {
+		f.same(ctx, "reaction_add", chatID, map[string]any{"message_id": idString(messageID), "encrypted_reaction": httpapi.PresentEncryptedReaction(r)}, recipients)
+		return
+	}
+	f.same(ctx, "reaction_remove", chatID, map[string]any{"message_id": idString(messageID), "reaction_id": idString(r.ReactionID), "user_id": idString(r.UserID)}, recipients)
+}
+
 // Read implements messages.Notifier.
 func (f *Fanout) Read(ctx context.Context, chatID, userID, messageID int64, at time.Time, recipients []int64) {
 	f.same(ctx, "read", chatID, map[string]any{"message_id": idString(messageID), "user_id": idString(userID), "read_at": at.UTC()}, recipients)

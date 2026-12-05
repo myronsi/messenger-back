@@ -3487,6 +3487,38 @@ type EmojiPackTitleRequest struct {
 // EmojiShortcode defines model for EmojiShortcode.
 type EmojiShortcode = string
 
+// EncryptedReaction A reaction in a chat with end-to-end encryption: the emoji is inside the envelope (a Megolm `m.reaction`
+// event); only the reacted message id stays readable for the server.
+type EncryptedReaction struct {
+	CreatedAt Timestamp `json:"created_at"`
+
+	// Encrypted In a chat with end-to-end encryption (`Chat.encrypted_since` set) a text message is sent as this envelope
+	// instead of `content`: a Megolm event of the Matrix room `!<chat id>:<E2EE_SERVER_NAME>`. The server stores
+	// and delivers it without reading it.
+	Encrypted E2EEEnvelope `json:"encrypted"`
+
+	// Franking The server's stamp when the reaction was sent with `franking_commitment`; absent otherwise.
+	Franking *E2EEFranking `json:"franking,omitempty"`
+
+	// ReactionId Decimal ID as a string (Snowflake IDs exceed 2^53).
+	//
+	// Examples: 7217400317439950848
+	ReactionId Id `json:"reaction_id"`
+
+	// UserId Decimal ID as a string (Snowflake IDs exceed 2^53).
+	//
+	// Examples: 7217400317439950848
+	UserId Id `json:"user_id"`
+}
+
+// EncryptedReactionPage defines model for EncryptedReactionPage.
+type EncryptedReactionPage struct {
+	Items []EncryptedReaction `json:"items"`
+
+	// NextCursor Opaque cursor; `null` when there are no more results.
+	NextCursor *Cursor `json:"next_cursor"`
+}
+
 // EncryptionPreview defines model for EncryptionPreview.
 type EncryptionPreview struct {
 	Allowed     bool `json:"allowed"`
@@ -3520,6 +3552,20 @@ type ForwardMessageRequest struct {
 type ForwardMessagesRequest struct {
 	ChatIds    []Id `json:"chat_ids"`
 	MessageIds []Id `json:"message_ids"`
+}
+
+// ForwardSource The message an app forwards into an encrypted chat by sending it again with `encrypted`. The caller must see
+// it; the copy shows "Forwarded from" (`Message.forwarded_from`) like a forward by the server.
+type ForwardSource struct {
+	// ChatId Decimal ID as a string (Snowflake IDs exceed 2^53).
+	//
+	// Examples: 7217400317439950848
+	ChatId Id `json:"chat_id"`
+
+	// MessageId Decimal ID as a string (Snowflake IDs exceed 2^53).
+	//
+	// Examples: 7217400317439950848
+	MessageId Id `json:"message_id"`
 }
 
 // ForwardedFrom defines model for ForwardedFrom.
@@ -4033,8 +4079,17 @@ type Message struct {
 
 	// Encrypted The envelope of an encrypted message (a `text` message in a chat with `encrypted_since`); absent for
 	// other messages and when deleted. Chat-list previews and events carry it too: the client decrypts.
-	Encrypted     *E2EEEnvelope  `json:"encrypted,omitempty"`
-	ForwardedFrom *ForwardedFrom `json:"forwarded_from"`
+	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
+
+	// EncryptedReactions Chats that were ever end-to-end encrypted only: the first 50 encrypted reactions, ordered by user and then
+	// reaction. `GET /chats/{chat_id}/messages/{message_id}/reactions` pages through the rest. Absent elsewhere
+	// and when deleted.
+	EncryptedReactions *[]EncryptedReaction `json:"encrypted_reactions,omitempty"`
+
+	// EncryptedTruncated Chat-list previews (`Chat.last_message`) only: `true` when the envelope is over 3 KiB and therefore left
+	// out (`encrypted` absent); the app loads the message. Absent otherwise.
+	EncryptedTruncated *bool          `json:"encrypted_truncated,omitempty"`
+	ForwardedFrom      *ForwardedFrom `json:"forwarded_from"`
 
 	// Franking The server's stamp of an encrypted message sent with `franking_commitment`; absent otherwise.
 	Franking *E2EEFranking `json:"franking,omitempty"`
@@ -4071,6 +4126,9 @@ type Message struct {
 	// ReactionCounts Channels only (`null` elsewhere): how many subscribers reacted with each emoji, most first. Nobody sees
 	// who reacted. `post_stats` events update it.
 	ReactionCounts *[]ReactionCount `json:"reaction_counts,omitempty"`
+
+	// ReactionTotal With `encrypted_reactions` only - how many encrypted reactions the message has.
+	ReactionTotal *int `json:"reaction_total,omitempty"`
 
 	// Reactions One item per user and emoji. In a channel only the caller's own reactions; `reaction_counts` has the
 	// totals.
@@ -4983,7 +5041,9 @@ type ReplyPreview struct {
 	// Content The first 100 characters of the text or caption; `null` when deleted or empty.
 	Content *string `json:"content"`
 
-	// Encrypted The envelope of an encrypted message, which the client decrypts for the quote; absent otherwise.
+	// Encrypted Deprecated since 2.1.0-alpha.75 and still set: the quoted message's envelope (up to 24 KiB). It will be
+	// removed in a later version (L15); apps should find the quoted message by `id` and decrypt it.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
 
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
@@ -5124,12 +5184,19 @@ type SendMessageRequest struct {
 
 	// Encrypted The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. With
 	// `type: text`, or with `type: file` or `voice` and the message's encrypted uploads (`attachment_id` or
-	// `attachment_ids`, plus `attachment_parts`); never with `content`, sticker, drawings, poll, contact or
-	// location. `reply_to` works as usual. In an encrypted chat a request without it answers
+	// `attachment_ids`, plus `attachment_parts`), or with `type: sticker` and the cleartext `sticker_id` (the
+	// pack checks apply; `content` stays empty); never with `content`, drawings, poll, contact or location.
+	// `reply_to` works as usual, and `forwarded_from` marks an app forward. In an encrypted chat a request without it answers
 	// `409 chat_encrypted`, and so does an envelope with a plain upload; an encrypted upload in another chat
 	// answers `409 chat_not_encrypted`. An album holds only declared `image` and `video` files, a voice
 	// message one declared `voice` or `audio` file.
 	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
+
+	// ForwardedFrom With `encrypted` only: the message this send forwards. The caller must see it (`404` otherwise). Its
+	// attachments may then be listed in `attachment_ids` and `attachment_parts` besides the caller's own
+	// uploads. Each copy is one send. `POST /messages/{message_id}/forward` still refuses encrypted messages
+	// and chats (`409 chat_encrypted`).
+	ForwardedFrom *ForwardSource `json:"forwarded_from,omitempty"`
 
 	// FrankingCommitment With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
 	// 32-byte franking key for this message and put it inside the ciphertext. For `file` and `voice` messages
@@ -7048,6 +7115,21 @@ type ListPollVotersParams struct {
 
 // VotePollParams defines parameters for VotePoll.
 type VotePollParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// ListEncryptedReactionsParams defines parameters for ListEncryptedReactions.
+type ListEncryptedReactionsParams struct {
+	// Limit Page size
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// After Opaque `next_cursor` of the previous page
+	After *After `form:"after,omitempty" json:"after,omitempty"`
+
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -10210,6 +10292,9 @@ type ServerInterface interface {
 	// VotePoll Vote in a poll, change the vote or take it back
 	// (PUT /chats/{chat_id}/messages/{message_id}/poll/votes)
 	VotePoll(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params VotePollParams)
+	// ListEncryptedReactions The encrypted reactions of a message
+	// (GET /chats/{chat_id}/messages/{message_id}/reactions)
+	ListEncryptedReactions(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ListEncryptedReactionsParams)
 	// UnreportMessage Withdraw a message report
 	// (DELETE /chats/{chat_id}/messages/{message_id}/report)
 	UnreportMessage(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params UnreportMessageParams)
@@ -16194,6 +16279,110 @@ func (siw *ServerInterfaceWrapper) VotePoll(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.VotePoll(w, r, chatId, messageId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListEncryptedReactions operation middleware
+func (siw *ServerInterfaceWrapper) ListEncryptedReactions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "message_id" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "message_id", r.PathValue("message_id"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "message_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEncryptedReactionsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEncryptedReactions(w, r, chatId, messageId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -30089,6 +30278,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/votes", wrapper.VotePoll)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/close", wrapper.ClosePoll)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/poll/voters", wrapper.ListPollVoters)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages/{message_id}/reactions", wrapper.ListEncryptedReactions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/imports", wrapper.ListChatImports)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/imports", wrapper.StartChatImport)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/imports/{import_id}", wrapper.RemoveChatImport)
@@ -38884,6 +39074,110 @@ func (response VotePoll429ApplicationProblemPlusJSONResponse) VisitVotePollRespo
 		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
 	}
 	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEncryptedReactionsRequestObject struct {
+	ChatId    ChatId    `json:"chat_id"`
+	MessageId MessageId `json:"message_id"`
+	Params    ListEncryptedReactionsParams
+}
+
+type ListEncryptedReactionsResponseObject interface {
+	VisitListEncryptedReactionsResponse(w http.ResponseWriter) error
+}
+
+type ListEncryptedReactions200JSONResponse EncryptedReactionPage
+
+func (response ListEncryptedReactions200JSONResponse) VisitListEncryptedReactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEncryptedReactions400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListEncryptedReactions400ApplicationProblemPlusJSONResponse) VisitListEncryptedReactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEncryptedReactions401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListEncryptedReactions401ApplicationProblemPlusJSONResponse) VisitListEncryptedReactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEncryptedReactions403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListEncryptedReactions403ApplicationProblemPlusJSONResponse) VisitListEncryptedReactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEncryptedReactions404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListEncryptedReactions404ApplicationProblemPlusJSONResponse) VisitListEncryptedReactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEncryptedReactions426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListEncryptedReactions426ApplicationProblemPlusJSONResponse) VisitListEncryptedReactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -58900,6 +59194,9 @@ type StrictServerInterface interface {
 	// VotePoll Vote in a poll, change the vote or take it back
 	// (PUT /chats/{chat_id}/messages/{message_id}/poll/votes)
 	VotePoll(ctx context.Context, request VotePollRequestObject) (VotePollResponseObject, error)
+	// ListEncryptedReactions The encrypted reactions of a message
+	// (GET /chats/{chat_id}/messages/{message_id}/reactions)
+	ListEncryptedReactions(ctx context.Context, request ListEncryptedReactionsRequestObject) (ListEncryptedReactionsResponseObject, error)
 	// UnreportMessage Withdraw a message report
 	// (DELETE /chats/{chat_id}/messages/{message_id}/report)
 	UnreportMessage(ctx context.Context, request UnreportMessageRequestObject) (UnreportMessageResponseObject, error)
@@ -61737,6 +62034,34 @@ func (sh *strictHandler) VotePoll(w http.ResponseWriter, r *http.Request, chatId
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(VotePollResponseObject); ok {
 		if err := validResponse.VisitVotePollResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListEncryptedReactions operation middleware
+func (sh *strictHandler) ListEncryptedReactions(w http.ResponseWriter, r *http.Request, chatId ChatId, messageId MessageId, params ListEncryptedReactionsParams) {
+	var request ListEncryptedReactionsRequestObject
+
+	request.ChatId = chatId
+	request.MessageId = messageId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListEncryptedReactions(ctx, request.(ListEncryptedReactionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEncryptedReactions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEncryptedReactionsResponseObject); ok {
+		if err := validResponse.VisitListEncryptedReactionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

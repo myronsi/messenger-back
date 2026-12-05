@@ -2,6 +2,19 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.75
+
+- Encrypted reactions (E2EE milestone 5, `docs/e2ee-chats.md`): WebSocket `reaction_add` takes `encrypted` (and
+  `franking_commitment`) instead of `emoji` in encrypted chats and is acknowledged with `reaction_id`;
+  `reaction_remove` takes `reaction_id`. A plain emoji in an encrypted chat answers `chat_encrypted`, an envelope in
+  another chat `chat_not_encrypted`; at most 20 per user and message (`limit_reached`). Server events carry
+  `encrypted_reaction` or `reaction_id` and `user_id`. `Message.encrypted_reactions` (first 50) and `reaction_total`;
+  new `GET /chats/{chat_id}/messages/{message_id}/reactions` (`EncryptedReactionPage`).
+- `SendMessageRequest.encrypted` also with `type: sticker` and `sticker_id`; new `forwarded_from` (`ForwardSource`)
+  for app forwards, also on the WebSocket `message` event.
+- `ReplyPreview.encrypted` is deprecated (still set; to be removed later): apps should find the quoted message by
+  `id`. `Message.encrypted_truncated` marks a chat-list preview whose envelope is over 3 KiB.
+
 ## 2.1.0-alpha.74
 
 - Key bundles for encrypted groups (E2EE milestone 4, `docs/e2ee-keys.md`): `UploadPurpose` `key_bundle`, with

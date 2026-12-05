@@ -11,6 +11,7 @@ import (
 
 	"github.com/myronsi/messenger-back/internal/franking"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
+	"github.com/myronsi/messenger-back/internal/store/scylla"
 )
 
 const (
@@ -130,11 +131,23 @@ func validateMentionIDs(ids []int64) error {
 }
 
 func validateEncryptedSend(r SendRequest) error {
-	if err := validateEncryptedUploads(r); err != nil {
-		return err
+	if r.Type == scylla.TypeSticker {
+		if r.StickerID == nil {
+			return invalid("a sticker message needs sticker_id")
+		}
+		if r.AttachmentID != nil || r.AlbumIDs != nil || r.Parts != nil {
+			return invalid("a sticker message has no attachment")
+		}
+	} else {
+		if err := validateEncryptedUploads(r); err != nil {
+			return err
+		}
+		if r.StickerID != nil {
+			return invalid("only a sticker message has sticker_id")
+		}
 	}
-	if r.Content != nil || len(r.Drawings) > 0 || r.StickerID != nil || r.Poll != nil || r.Contact != nil || r.Location != nil {
-		return invalid("an encrypted message has no content, sticker, drawings, poll, contact or location")
+	if r.Content != nil || len(r.Drawings) > 0 || r.Poll != nil || r.Contact != nil || r.Location != nil {
+		return invalid("an encrypted message has no content, drawings, poll, contact or location")
 	}
 	if r.ThreadRootID != nil {
 		return invalid("an encrypted message cannot be a comment")

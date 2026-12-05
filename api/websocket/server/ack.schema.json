@@ -21,7 +21,7 @@
       ]
     },
     "data": {
-      "description": "Result of the client event. A `message` is answered with the stored `message_id` and `created_at`; every other event with an empty object.",
+      "description": "Result of the client event. A message is answered with the stored message_id and created_at, an encrypted reaction_add with its reaction_id; every other event with an empty object.",
       "oneOf": [
         {
           "type": "object",
@@ -32,11 +32,32 @@
             },
             "created_at": {
               "$ref": "../../openapi.yaml#/components/schemas/Timestamp"
+            },
+            "reaction_id": {
+              "not": {}
             }
           },
           "required": [
             "message_id",
             "created_at"
+          ]
+        },
+        {
+          "type": "object",
+          "title": "ReactionAckData",
+          "properties": {
+            "reaction_id": {
+              "$ref": "../../openapi.yaml#/components/schemas/Id"
+            },
+            "message_id": {
+              "not": {}
+            },
+            "created_at": {
+              "not": {}
+            }
+          },
+          "required": [
+            "reaction_id"
           ]
         },
         {
@@ -47,6 +68,9 @@
               "not": {}
             },
             "created_at": {
+              "not": {}
+            },
+            "reaction_id": {
               "not": {}
             }
           }

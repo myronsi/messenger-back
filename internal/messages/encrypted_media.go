@@ -45,6 +45,18 @@ func (s *Service) encryptedUpload(ctx context.Context, r SendRequest, id uuid.UU
 	if err != nil {
 		return postgres.Attachment{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	if f := r.ForwardedFrom; f != nil && a.Purpose == postgres.PurposeMessage && a.ChatID == nil {
+		ok, err := s.VisibleAttachment(ctx, r.SenderID, f.ChatID, f.MessageID, id)
+		if err != nil {
+			return postgres.Attachment{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		if ok {
+			if !a.Encrypted {
+				return postgres.Attachment{}, fmt.Errorf("%w: an encrypted message takes only encrypted uploads", ErrChatEncrypted)
+			}
+			return a, nil
+		}
+	}
 	if a.UploaderID == nil || *a.UploaderID != r.SenderID || a.Purpose != postgres.PurposeMessage || a.ChatID != nil {
 		return postgres.Attachment{}, invalid("attachment is not one of your uploads")
 	}

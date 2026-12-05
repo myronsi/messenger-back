@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.74
+  version: 2.1.0-alpha.75
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2922,6 +2922,34 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UserPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /chats/{chat_id}/messages/{message_id}/reactions:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      tags: [messages]
+      operationId: listEncryptedReactions
+      summary: The encrypted reactions of a message
+      description: |
+        Members only. Messages carry their first 50 encrypted reactions (`Message.encrypted_reactions`) and
+        `reaction_total`; this pages through all of them, ordered by user and then reaction. `404` when the caller
+        cannot see the message.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/After"
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "200":
+          description: Encrypted reactions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EncryptedReactionPage" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -9358,6 +9386,38 @@ components:
           type: [string, "null"]
           maxLength: 100
           description: Shown artist, filled in the same way.
+    EncryptedReaction:
+      type: object
+      description: |
+        A reaction in a chat with end-to-end encryption: the emoji is inside the envelope (a Megolm `m.reaction`
+        event); only the reacted message id stays readable for the server.
+      required: [reaction_id, user_id, encrypted, created_at]
+      properties:
+        reaction_id: { $ref: "#/components/schemas/Id" }
+        user_id: { $ref: "#/components/schemas/Id" }
+        encrypted: { $ref: "#/components/schemas/E2EEEnvelope" }
+        franking:
+          description: The server's stamp when the reaction was sent with `franking_commitment`; absent otherwise.
+          $ref: "#/components/schemas/E2EEFranking"
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+    EncryptedReactionPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/EncryptedReaction" }
+        next_cursor: { $ref: "#/components/schemas/Cursor" }
+    ForwardSource:
+      type: object
+      description: |
+        The message an app forwards into an encrypted chat by sending it again with `encrypted`. The caller must see
+        it; the copy shows "Forwarded from" (`Message.forwarded_from`) like a forward by the server.
+      required: [chat_id, message_id]
+      additionalProperties: false
+      properties:
+        chat_id: { $ref: "#/components/schemas/Id" }
+        message_id: { $ref: "#/components/schemas/Id" }
     UserPage:
       type: object
       required: [items, next_cursor]
@@ -10029,7 +10089,10 @@ components:
             - type: "null"
         is_deleted: { type: boolean }
         encrypted:
-          description: The envelope of an encrypted message, which the client decrypts for the quote; absent otherwise.
+          deprecated: true
+          description: |
+            Deprecated since 2.1.0-alpha.75 and still set: the quoted message's envelope (up to 24 KiB). It will be
+            removed in a later version (L15); apps should find the quoted message by `id` and decrypt it.
           $ref: "#/components/schemas/E2EEEnvelope"
         removed_by_moderation:
           type: boolean
@@ -10156,6 +10219,23 @@ components:
             One item per user and emoji. In a channel only the caller's own reactions; `reaction_counts` has the
             totals.
           items: { $ref: "#/components/schemas/Reaction" }
+        encrypted_reactions:
+          type: array
+          description: |
+            Chats that were ever end-to-end encrypted only: the first 50 encrypted reactions, ordered by user and then
+            reaction. `GET /chats/{chat_id}/messages/{message_id}/reactions` pages through the rest. Absent elsewhere
+            and when deleted.
+          maxItems: 50
+          items: { $ref: "#/components/schemas/EncryptedReaction" }
+        reaction_total:
+          type: integer
+          minimum: 0
+          description: With `encrypted_reactions` only - how many encrypted reactions the message has.
+        encrypted_truncated:
+          type: boolean
+          description: |
+            Chat-list previews (`Chat.last_message`) only: `true` when the envelope is over 3 KiB and therefore left
+            out (`encrypted` absent); the app loads the message. Absent otherwise.
         reaction_counts:
           description: |
             Channels only (`null` elsewhere): how many subscribers reacted with each emoji, most first. Nobody sees
@@ -10544,8 +10624,9 @@ components:
           description: |
             The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. With
             `type: text`, or with `type: file` or `voice` and the message's encrypted uploads (`attachment_id` or
-            `attachment_ids`, plus `attachment_parts`); never with `content`, sticker, drawings, poll, contact or
-            location. `reply_to` works as usual. In an encrypted chat a request without it answers
+            `attachment_ids`, plus `attachment_parts`), or with `type: sticker` and the cleartext `sticker_id` (the
+            pack checks apply; `content` stays empty); never with `content`, drawings, poll, contact or location.
+            `reply_to` works as usual, and `forwarded_from` marks an app forward. In an encrypted chat a request without it answers
             `409 chat_encrypted`, and so does an envelope with a plain upload; an encrypted upload in another chat
             answers `409 chat_not_encrypted`. An album holds only declared `image` and `video` files, a voice
             message one declared `voice` or `audio` file.
@@ -10570,6 +10651,13 @@ components:
         mentions_all:
           type: boolean
           description: With `encrypted` only, in groups only, and only for owners and admins, as `@all` in text.
+        forwarded_from:
+          description: |
+            With `encrypted` only: the message this send forwards. The caller must see it (`404` otherwise). Its
+            attachments may then be listed in `attachment_ids` and `attachment_parts` besides the caller's own
+            uploads. Each copy is one send. `POST /messages/{message_id}/forward` still refuses encrypted messages
+            and chats (`409 chat_encrypted`).
+          $ref: "#/components/schemas/ForwardSource"
         type:
           type: string
           enum: [text, file, voice, sticker, poll, contact, location]

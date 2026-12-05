@@ -127,6 +127,10 @@ func (m *MessageServer) renderWith(ctx context.Context, viewer, chatID int64, ms
 	out := make([]Message, len(msgs))
 	for i, msg := range msgs {
 		parts := MessageParts{Reactions: deco.Reactions[msg.ID], BasePath: m.o.BasePath, Drawings: drawings[msg.ID], Viewer: viewer}
+		if deco.EnvelopeTotals != nil {
+			total := deco.EnvelopeTotals[msg.ID]
+			parts.Envelopes, parts.Total = deco.Envelopes[msg.ID], &total
+		}
 		if st, ok := deco.Stats[msg.ID]; ok {
 			parts.Stats = &st
 		}
@@ -378,6 +382,17 @@ func (m *MessageServer) SendMessage(w http.ResponseWriter, r *http.Request, chat
 	}
 	if req.Mentions, ok = mentionIDs(w, body.Mentions); !ok {
 		return
+	}
+	if f := body.ForwardedFrom; f != nil {
+		fromChat, ok := parseID(w, "forwarded_from.chat_id", f.ChatId)
+		if !ok {
+			return
+		}
+		fromMsg, ok := parseID(w, "forwarded_from.message_id", f.MessageId)
+		if !ok {
+			return
+		}
+		req.ForwardedFrom = &messages.ForwardRef{ChatID: fromChat, MessageID: fromMsg}
 	}
 	req.MentionsAll = body.MentionsAll != nil && *body.MentionsAll
 	if body.FrankingCommitment != nil {

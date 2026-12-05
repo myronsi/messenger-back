@@ -195,6 +195,12 @@ type MessageRepository interface {
 	RemoveReaction(ctx context.Context, chatID, messageID, userID int64, emoji string) error
 	// Reactions returns the reactions of the messages, keyed by message id, in one query.
 	Reactions(ctx context.Context, chatID int64, messageIDs []int64) (map[int64][]Reaction, error)
+	AddReactionEnvelope(ctx context.Context, chatID, messageID int64, e EnvelopeReaction) error
+	RemoveReactionEnvelope(ctx context.Context, chatID, messageID, userID, reactionID int64) (bool, error)
+	CountReactionEnvelopes(ctx context.Context, chatID, messageID, userID int64) (int, error)
+	FirstReactionIDs(ctx context.Context, chatID, messageID, userID int64, n int) ([]int64, error)
+	ReactionEnvelopes(ctx context.Context, chatID int64, messageIDs []int64, perMessage int) (map[int64][]EnvelopeReaction, map[int64]int, error)
+	ReactionEnvelopePage(ctx context.Context, chatID, messageID int64, after *ReactionCursor, limit int) ([]EnvelopeReaction, error)
 	// CountAfter counts the messages newer than afterID that viewer can see and did not send, up to limit.
 	// It rebuilds unread counters.
 	CountAfter(ctx context.Context, chatID, viewer, afterID int64, limit int) (int, error)
@@ -524,6 +530,9 @@ func (r *Messages) Delete(ctx context.Context, chatID, messageID int64) error {
 	if err != nil {
 		return fmt.Errorf("delete message: %w", err)
 	}
+	if err := deleteReactionEnvelopes(ctx, sess, chatID, messageID); err != nil {
+		return fmt.Errorf("delete reaction envelopes: %w", err)
+	}
 	return nil
 }
 
@@ -542,6 +551,9 @@ func (r *Messages) Remove(ctx context.Context, chatID, messageID int64, reason M
 		append([]any{reason.Code, reason.Text}, key...)...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
 	if err != nil {
 		return fmt.Errorf("remove message: %w", err)
+	}
+	if err := deleteReactionEnvelopes(ctx, sess, chatID, messageID); err != nil {
+		return fmt.Errorf("delete reaction envelopes: %w", err)
 	}
 	return nil
 }
@@ -905,6 +917,9 @@ func (r *Messages) deleteChunkOf(ctx context.Context, sess *gocql.Session, chatI
 		if err := sess.Query(`DELETE FROM message_reactions WHERE chat_id = ? AND message_id = ?`, chatID, id).WithContext(ctx).Idempotent(true).Exec(); err != nil {
 			return err
 		}
+		if err := deleteReactionEnvelopes(ctx, sess, chatID, id); err != nil {
+			return err
+		}
 		return sess.Query(`DELETE FROM message_locations WHERE message_id = ?`, id).WithContext(ctx).Idempotent(true).Exec()
 	})
 	if err != nil {
@@ -1000,6 +1015,9 @@ func (r *Messages) deleteChunkUpTo(ctx context.Context, sess *gocql.Session, cha
 	}
 	err := each(ctx, ids, func(ctx context.Context, id int64) error {
 		if err := sess.Query(`DELETE FROM message_reactions WHERE chat_id = ? AND message_id = ?`, chatID, id).WithContext(ctx).Idempotent(true).Exec(); err != nil {
+			return err
+		}
+		if err := deleteReactionEnvelopes(ctx, sess, chatID, id); err != nil {
 			return err
 		}
 		return sess.Query(`DELETE FROM message_locations WHERE message_id = ?`, id).WithContext(ctx).Idempotent(true).Exec()
