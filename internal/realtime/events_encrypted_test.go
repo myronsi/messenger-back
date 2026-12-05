@@ -53,3 +53,41 @@ func TestDecodeEncryptedAlbumWithParts(t *testing.T) {
 		t.Fatalf("decoded %+v", m)
 	}
 }
+
+func TestDecodeEncryptedReactionsAndForwards(t *testing.T) {
+	ev, err := decodeClientEvent([]byte(`{"type":"reaction_add","client_temp_id":"a","chat_id":"1","data":{"message_id":"2","encrypted":` + testEnvelope + `,"franking_commitment":"Y29tbWl0"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ev.Reaction; r.Encrypted == nil || r.Commitment != "Y29tbWl0" || r.Emoji != "" || r.MessageID != 2 {
+		t.Fatalf("decoded %+v", r)
+	}
+	ev, err = decodeClientEvent([]byte(`{"type":"reaction_remove","client_temp_id":"a","chat_id":"1","data":{"message_id":"2","reaction_id":"9"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ev.Reaction; r.ReactionID != 9 || r.Encrypted != nil || r.Emoji != "" {
+		t.Fatalf("decoded %+v", r)
+	}
+	ev, err = decodeClientEvent([]byte(`{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"text","encrypted":` + testEnvelope + `,"forwarded_from":{"chat_id":"5","message_id":"6"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := ev.Message.Forwarded; f == nil || f.ChatID != 5 || f.MessageID != 6 {
+		t.Fatalf("decoded %+v", ev.Message)
+	}
+	cases := map[string]string{
+		"emoji and envelope":          `{"type":"reaction_add","client_temp_id":"a","chat_id":"1","data":{"message_id":"2","emoji":"👍","encrypted":` + testEnvelope + `}}`,
+		"envelope on remove":          `{"type":"reaction_remove","client_temp_id":"a","chat_id":"1","data":{"message_id":"2","encrypted":` + testEnvelope + `}}`,
+		"reaction_id on add":          `{"type":"reaction_add","client_temp_id":"a","chat_id":"1","data":{"message_id":"2","reaction_id":"9"}}`,
+		"emoji and reaction_id":       `{"type":"reaction_remove","client_temp_id":"a","chat_id":"1","data":{"message_id":"2","emoji":"👍","reaction_id":"9"}}`,
+		"commitment without envelope": `{"type":"reaction_add","client_temp_id":"a","chat_id":"1","data":{"message_id":"2","emoji":"👍","franking_commitment":"Y29tbWl0"}}`,
+		"forward without envelope":    `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"text","content":"x","forwarded_from":{"chat_id":"5","message_id":"6"}}}`,
+		"forward not an id":           `{"type":"message","client_temp_id":"a","chat_id":"1","data":{"type":"text","encrypted":` + testEnvelope + `,"forwarded_from":{"chat_id":"x","message_id":"6"}}}`,
+	}
+	for name, raw := range cases {
+		if _, err := decodeClientEvent([]byte(raw)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

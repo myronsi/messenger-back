@@ -152,6 +152,9 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9+/]{43}$",
               "description": "See SendMessageRequest.franking_commitment."
+            },
+            "forwarded_from": {
+              "$ref": "../../openapi.yaml#/components/schemas/ForwardSource"
             }
           },
           "required": [

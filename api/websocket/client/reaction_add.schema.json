@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ClientReactionAddEvent",
-  "description": "Add a reaction.",
+  "description": "Add a reaction: emoji in other chats, encrypted (an m.reaction event as a Megolm envelope) in chats with end-to-end encryption. Exactly one of the two. The ack carries the reaction_id of an encrypted reaction.",
   "type": "object",
   "properties": {
     "type": {
@@ -24,13 +24,32 @@
           "minLength": 1,
           "maxLength": 32,
           "description": "A Unicode emoji, or c:<id> for a custom emoji the user may use (custom ones are only checked when added)."
+        },
+        "encrypted": {
+          "$ref": "../../openapi.yaml#/components/schemas/E2EEEnvelope"
+        },
+        "franking_commitment": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{43}$",
+          "description": "With encrypted only; see SendMessageRequest.franking_commitment."
         }
       },
       "required": [
-        "message_id",
-        "emoji"
+        "message_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "emoji"
+          ]
+        },
+        {
+          "required": [
+            "encrypted"
+          ]
+        }
+      ]
     }
   },
   "required": [

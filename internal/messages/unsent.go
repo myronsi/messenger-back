@@ -58,6 +58,9 @@ func (s *Service) KeepUnsent(ctx context.Context, r SendRequest, cause error) {
 	if err := s.requirePoster(ctx, r.ChatID, r.SenderID); err != nil {
 		return
 	}
+	if chat, err := s.d.Store.Chats().Get(ctx, r.ChatID); err != nil || chat.Encrypted() {
+		return
+	}
 	ids := r.AlbumIDs
 	if r.AttachmentID != nil {
 		ids = []uuid.UUID{*r.AttachmentID}

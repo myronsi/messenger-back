@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ServerReactionRemoveEvent",
-  "description": "A reaction was removed.",
+  "description": "A reaction was removed: reaction for a plain one, reaction_id and user_id for an encrypted one.",
   "type": "object",
   "properties": {
     "type": {
@@ -21,11 +21,29 @@
         },
         "reaction": {
           "$ref": "../../openapi.yaml#/components/schemas/Reaction"
+        },
+        "reaction_id": {
+          "$ref": "../../openapi.yaml#/components/schemas/Id"
+        },
+        "user_id": {
+          "$ref": "../../openapi.yaml#/components/schemas/Id"
         }
       },
       "required": [
-        "message_id",
-        "reaction"
+        "message_id"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "reaction"
+          ]
+        },
+        {
+          "required": [
+            "reaction_id",
+            "user_id"
+          ]
+        }
       ]
     }
   },

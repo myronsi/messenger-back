@@ -109,10 +109,16 @@ func PresentChat(v chats.View, basePath string) Chat {
 			parts.ReadBy = append(parts.ReadBy, ReadReceipt{UserId: FormatID(m.UserID), ReadAt: utc(*m.At)})
 		}
 		msg := PresentMessage(l.Message, parts)
+		if l.Message.Envelope != nil && len(*l.Message.Envelope) > MaxPreviewEnvelope && msg.Encrypted != nil {
+			truncated := true
+			msg.Encrypted, msg.Franking, msg.EncryptedTruncated = nil, nil, &truncated
+		}
 		out.LastMessage = &msg
 	}
 	return out
 }
+
+const MaxPreviewEnvelope = 3 << 10
 
 // PresentRequest renders an approval request for its recipient.
 func PresentRequest(r chats.RequestView) ApprovalRequest {

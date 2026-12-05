@@ -185,6 +185,8 @@ type MessageParts struct {
 	Attachment *postgres.Attachment
 	Album      []postgres.Attachment
 	Reactions  []scylla.Reaction
+	Envelopes  []scylla.EnvelopeReaction
+	Total      *int
 	ReadBy     []ReadReceipt
 	// ClientTempID is set on the sender's own copy of a new message.
 	ClientTempID  string
@@ -291,7 +293,6 @@ func PresentReplyPreview(o ReplyOrigin, basePath string) ReplyPreview {
 		excerpt := string(text[:min(len(text), replyExcerpt)])
 		out.Content = &excerpt
 	}
-	out.Encrypted = presentEnvelope(m.Envelope)
 	if o.Attachment != nil {
 		a := withDrawing(PresentAttachment(*o.Attachment, m.Type, basePath), o.Drawing)
 		out.Attachment = &a
@@ -308,6 +309,11 @@ func PresentMessage(m scylla.Message, p MessageParts) Message {
 	}
 	if !m.Deleted {
 		out.Encrypted, out.Franking = presentEnvelope(m.Envelope), presentFranking(m.Envelope)
+		if p.Total != nil {
+			list := presentEncryptedReactions(p.Envelopes)
+			total := *p.Total
+			out.EncryptedReactions, out.ReactionTotal = &list, &total
+		}
 	}
 	if p.Stats != nil && !m.Deleted {
 		views := int(p.Stats.Views)

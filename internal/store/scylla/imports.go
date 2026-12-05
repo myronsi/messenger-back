@@ -121,6 +121,9 @@ func (r *Messages) deleteRangeChunk(ctx context.Context, sess *gocql.Session, ch
 		if err := sess.Query(`DELETE FROM message_reactions WHERE chat_id = ? AND message_id = ?`, chatID, id).WithContext(ctx).Idempotent(true).Exec(); err != nil {
 			return err
 		}
+		if err := deleteReactionEnvelopes(ctx, sess, chatID, id); err != nil {
+			return err
+		}
 		return sess.Query(`DELETE FROM message_locations WHERE message_id = ?`, id).WithContext(ctx).Idempotent(true).Exec()
 	})
 	if err != nil {

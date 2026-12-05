@@ -19,6 +19,8 @@ Contract 2.1.0-alpha.47. Migrations: PostgreSQL `000058_message_types`, ScyllaDB
   [notifications.md](notifications.md)).
 - Deleting a message for everyone, clearing the history for everyone and removal by moderation delete the poll and
   its votes; `payload` is cleared with the content.
+- Encrypted chats ([e2ee-chats.md](e2ee-chats.md)) take none of the three types. A sticker there is the envelope plus
+  the cleartext `sticker_id`, with no emoji in `content`; forwards are new envelopes with `forwarded_from`.
 
 ## Polls
 

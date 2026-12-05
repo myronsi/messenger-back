@@ -30,9 +30,9 @@ After the switch the chat takes only encrypted messages: `text`, and from milest
 with encrypted uploads ([e2ee-media.md](e2ee-media.md)):
 
 - `SendMessageRequest.encrypted` (HTTP) or `data.encrypted` of the WebSocket `message` event carries an `E2EEEnvelope`: `algorithm` (`m.megolm.v1.aes-sha2`), `ciphertext` (unpadded base64, at most 24576 characters), `session_id`, `sender_key` (1 to 128 printable ASCII characters each) and `device_id`, which must be the sending session.
-- An encrypted message has no `content`, sticker, drawings, poll, contact or location, takes only encrypted uploads, and is not a comment. `reply_to` works as usual.
+- An encrypted message has no `content`, drawings, poll, contact or location, takes only encrypted uploads, and is not a comment. `reply_to` works as usual. A `sticker` message is the one exception for cleartext: see [Stickers](#stickers).
 - The server keeps the cleartext metadata it needs: type, reply-to, mentions and the `@all` flag, edit and delete markers. `mentions` (at most 50 unique ids) and `mentions_all` are sent next to the envelope because the server cannot read the text. Only members count, the sender never; `mentions_all` counts only in groups and only for owners and admins, as `@all` in text does.
-- The envelope is stored as JSON in the ScyllaDB column `envelope` of `messages` and `thread_messages`; `content` stays `null`. `Message.encrypted` and `ReplyPreview.encrypted` carry it to clients, in history, chat-list previews and events.
+- The envelope is stored as JSON in the ScyllaDB column `envelope` of `messages` and `thread_messages`; `content` stays `null`. `Message.encrypted` carries it to clients in history, chat-list previews and events. See [Previews](#previews) for the two places that leave it out.
 
 Refusals, all `409`:
 
@@ -42,6 +42,40 @@ Refusals, all `409`:
 | an envelope to a chat that did not switch, or an envelope edit of a plain message | `chat_not_encrypted` |
 
 Over WebSocket the same refusals arrive as `error` events with these codes.
+
+## Reactions
+
+A reaction in an encrypted chat is an envelope too: a Megolm event with the emoji inside, franked like a message. The target message id stays cleartext.
+
+- WebSocket `reaction_add` takes `data.encrypted` (and an optional `franking_commitment`) instead of `emoji`. The ack carries `{"reaction_id": "…"}`.
+- WebSocket `reaction_remove` takes `data.reaction_id` instead of `emoji` and removes only the caller's own row; anything else answers `not_found`.
+- A plain `emoji` add in an encrypted chat answers `chat_encrypted`; an envelope in a plain chat answers `chat_not_encrypted`. Removing an old plain reaction from before the switch still works.
+- At most 20 reactions per user per message; the 21st answers `limit_reached`. The server inserts the row, then reads the user's first 20 reaction ids on the message; when the new id is not among them it removes its own row and refuses. Ids grow with time, so the earliest 20 win and racing adds never all lose; an add whose id was drawn earlier but written later can leave a user a few rows over 20, at most one per request still in flight.
+- Storage: ScyllaDB `message_reaction_envelopes ((chat_id, message_id), user_id, reaction_id)` (migration 000010) with the stamped envelope. One row per reaction, so concurrent reactions never overwrite each other. Deleting for everyone, removal by moderation, clearing the history and deleting the chat remove the rows.
+- History pages carry up to 50 envelopes per message in `Message.encrypted_reactions` and the full count in `reaction_total`. `GET /chats/{chat_id}/messages/{message_id}/reactions?after=` pages the rest (members who can see the message only; `limit` up to 100).
+- Events: `reaction_add` carries `encrypted_reaction`; `reaction_remove` carries `reaction_id` and `user_id`. Reactions never send a push.
+
+## Stickers
+
+A `sticker` message in an encrypted chat sends the envelope plus the cleartext `sticker_id`, and no attachment. The server keeps every pack check (the sticker must be available to the sender; video stickers behave the same) and links the sticker image as usual, but it does not write the emoji into `content`. Stickers are sent over HTTP only, like plain stickers: the WebSocket `message` event takes no `sticker_id`.
+
+## Forwards by the app
+
+`POST /messages/{id}/forward` keeps answering `chat_encrypted` for encrypted sources and targets: the server cannot copy an envelope it cannot read. Instead the app decrypts the source and sends a new envelope to each target:
+
+- The send carries `forwarded_from {chat_id, message_id}` next to `encrypted` (HTTP or WebSocket). Without an envelope it is refused with `422`.
+- The server checks that the sender can see the source message (`404` otherwise; system and deleted messages answer `422`) and stores "Forwarded from" with the same rule as server forwards: the original sender, or the channel name for channel posts (`forward_link`).
+- The send may list attachments that belong to the visible source message, even when someone else uploaded them; they must be encrypted uploads. Any other attachment must still be the sender's own unused upload.
+- Each copy is one send: it counts once against the send rate limit.
+
+## Previews
+
+- `ReplyPreview.encrypted` is never set (since alpha.75). A reply shows the id of the message it answers; the client finds the envelope in its own history.
+- The chat list's `last_message.encrypted` is set only when the stored envelope is at most 3 KiB. A bigger one leaves `encrypted` and `franking` `null` and sets `encrypted_truncated: true`; the client loads the message itself.
+
+## Races with the switch
+
+A plain send checks `encrypted_since` before the write and again right after it. When the chat switched in between, the server deletes the message for everyone before any delivery, event or push, releases the `client_temp_id` and answers `chat_encrypted`; the client then sends it again as an envelope. This is a re-check after the write, not one transaction with the switch, so the deleted message leaves a tombstone in history.
 
 ## Edits and deletes
 
@@ -87,4 +121,4 @@ The server cannot read an envelope, so for encrypted messages it skips:
 - pin snippets in the `message_pinned` system line,
 - push text: the push carries `encrypted: true` and, for the web, the envelope when it fits
   ([notifications.md](notifications.md)),
-- the unsent queue: a refused or rate-limited envelope is not kept for a retry.
+- the unsent queue: a refused or rate-limited envelope is not kept for a retry, and neither is a plain send to an encrypted chat (HTTP and WebSocket), so no plaintext is stored for a chat that switched.

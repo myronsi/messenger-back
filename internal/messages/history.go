@@ -91,10 +91,12 @@ func (s *Service) History(ctx context.Context, userID int64, q scylla.PageQuery)
 
 // Decorations is what rendering a page of messages for one viewer needs beyond the messages.
 type Decorations struct {
-	Reactions map[int64][]scylla.Reaction
-	Stats     map[int64]postgres.PostStats
-	Channel   *postgres.Chat
-	Comments  map[int64]CommentInfo
+	Reactions      map[int64][]scylla.Reaction
+	Envelopes      map[int64][]scylla.EnvelopeReaction
+	EnvelopeTotals map[int64]int
+	Stats          map[int64]postgres.PostStats
+	Channel        *postgres.Chat
+	Comments       map[int64]CommentInfo
 	// Readers are the other members who share read receipts, with how far they read.
 	Readers []postgres.ReadMarker
 	Replies map[int64]scylla.Message
@@ -127,6 +129,11 @@ func (s *Service) Decorate(ctx context.Context, userID, chatID int64, msgs []scy
 			return Decorations{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		d.Reactions = r
+		if chat.EncryptedSince != nil {
+			if d.Envelopes, d.EnvelopeTotals, err = s.d.Messages.ReactionEnvelopes(ctx, chatID, idList, ReactionsPerMessage); err != nil {
+				return Decorations{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+			}
+		}
 	}
 	if len(msgs) == 0 {
 		return d, nil

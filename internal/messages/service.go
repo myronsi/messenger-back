@@ -382,6 +382,12 @@ type SendRequest struct {
 	MentionsAll  bool
 	// FrankingCommitment goes with Encrypted only (unpadded base64).
 	FrankingCommitment string
+	ForwardedFrom      *ForwardRef
+}
+
+type ForwardRef struct {
+	ChatID    int64
+	MessageID int64
 }
 
 // Sent is the result of Send. Duplicate means the client_temp_id was used before; Message then carries the id
@@ -401,8 +407,8 @@ func (s *Service) validateSend(r SendRequest) error {
 	if r.Encrypted != nil {
 		return validateEncryptedSend(r)
 	}
-	if len(r.Mentions) > 0 || r.MentionsAll || r.FrankingCommitment != "" || r.Parts != nil {
-		return invalid("mentions, mentions_all, franking_commitment and attachment_parts go only with encrypted")
+	if len(r.Mentions) > 0 || r.MentionsAll || r.FrankingCommitment != "" || r.Parts != nil || r.ForwardedFrom != nil {
+		return invalid("mentions, mentions_all, franking_commitment, attachment_parts and forwarded_from go only with encrypted")
 	}
 	if r.Content != nil && !validText(*r.Content, MaxContent) {
 		return invalid("content must be at most %d characters", MaxContent)
@@ -511,6 +517,12 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	}
 	var attachments, stored []gocql.UUID
 	var drawings map[gocql.UUID][]byte
+	var forwarded *forwardSource
+	if r.ForwardedFrom != nil {
+		if forwarded, err = s.appForwardSource(ctx, r.SenderID, *r.ForwardedFrom); err != nil {
+			return Sent{}, err
+		}
+	}
 	if r.Encrypted != nil {
 		attachments, stored, err = s.checkEncryptedAttachments(ctx, r)
 	} else {
@@ -569,7 +581,13 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	}
 	if sticker != nil {
 		image, emoji := gocql.UUID(sticker.Image.ID), sticker.Emoji
-		m.StickerID, m.AttachmentID, m.Content = &sticker.ID, &image, &emoji
+		m.StickerID, m.AttachmentID = &sticker.ID, &image
+		if r.Encrypted == nil {
+			m.Content = &emoji
+		}
+	}
+	if forwarded != nil {
+		m.Forwarded = forwarded.origin
 	}
 	if extra.content != nil {
 		m.Content, m.Payload = extra.content, extra.payload
@@ -605,6 +623,12 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	if err := s.d.Messages.Insert(ctx, m); err != nil {
 		s.abandon(ctx, r, id, true)
 		return Sent{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if r.Encrypted == nil && chat.EncryptedSince == nil && !chat.IsChannel() {
+		if err := s.switchedMeanwhile(ctx, m); err != nil {
+			s.abandon(ctx, r, id, false)
+			return Sent{}, err
+		}
 	}
 	s.notificationReady(ctx, m)
 	if thread != nil {
@@ -1243,11 +1267,17 @@ func (s *Service) React(ctx context.Context, userID, chatID, messageID int64, em
 		return err
 	}
 	at := s.now().UTC()
-	channel, err := s.isChannel(ctx, chatID)
-	if err != nil {
-		return err
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return ErrNotFound
 	}
-	if channel {
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if add && chat.Encrypted() {
+		return ErrChatEncrypted
+	}
+	if chat.IsChannel() {
 		return s.reactInChannel(ctx, userID, chatID, messageID, emoji, add, at)
 	}
 	if add {
