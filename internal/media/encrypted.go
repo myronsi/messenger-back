@@ -18,6 +18,12 @@ const (
 )
 
 func (s *Service) encryptedLimit(purpose, kind, part string) (int64, error) {
+	if purpose == PurposeKeyBundle {
+		if kind != KindFile || part != "" {
+			return 0, fmt.Errorf("%w: a key bundle is one file of kind file", ErrInvalid)
+		}
+		return MaxKeyBundle, nil
+	}
 	if purpose != PurposeMessage {
 		return 0, fmt.Errorf("%w: only message uploads can be encrypted", ErrInvalid)
 	}
@@ -45,6 +51,16 @@ func (s *Service) uploadEncrypted(ctx context.Context, u Upload) (postgres.Attac
 	if u.DurationMS != nil || len(u.Waveform) > 0 || u.StartMS != nil || u.EndMS != nil || u.Crop != nil || u.ForImport {
 		return postgres.Attachment{}, fmt.Errorf("%w: an encrypted upload carries only the file", ErrInvalid)
 	}
+	switch {
+	case u.Purpose == PurposeKeyBundle && u.Bundle == nil:
+		return postgres.Attachment{}, fmt.Errorf("%w: a key bundle needs chat_id and recipient_id", ErrInvalid)
+	case u.Purpose == PurposeKeyBundle:
+		if err := s.checkBundleTarget(ctx, u.UploaderID, *u.Bundle); err != nil {
+			return postgres.Attachment{}, err
+		}
+	case u.Bundle != nil:
+		return postgres.Attachment{}, fmt.Errorf("%w: chat_id and recipient_id are for key bundles", ErrInvalid)
+	}
 	tmp, size, cleanup, err := spool(u.Body, limit)
 	if err != nil {
 		return postgres.Attachment{}, err
@@ -60,8 +76,12 @@ func (s *Service) uploadEncrypted(ctx context.Context, u Upload) (postgres.Attac
 		return postgres.Attachment{}, err
 	}
 	rec := postgres.NewAttachment{
-		UploaderID: &u.UploaderID, Purpose: PurposeMessage, Kind: u.Kind, StorageKey: "attachments/" + uuid.New().String(),
+		UploaderID: &u.UploaderID, Purpose: u.Purpose, Kind: u.Kind, StorageKey: "attachments/" + uuid.New().String(),
 		MimeType: EncryptedContentType, Size: size, Encrypted: true,
+	}
+	if u.Bundle != nil {
+		chatID, recipientID := u.Bundle.ChatID, u.Bundle.RecipientID
+		rec.ChatID, rec.RecipientID = &chatID, &recipientID
 	}
 	if u.Part != "" {
 		part := u.Part

@@ -92,6 +92,7 @@ type Options struct {
 	Log          *slog.Logger
 	Jobs         postgres.MediaJobRepository
 	Sessions     postgres.UploadSessionRepository
+	Chats        ChatLookup
 }
 
 // Service stores uploads and serves them to the users allowed to see them.
@@ -188,6 +189,7 @@ type Upload struct {
 	ForImport  bool
 	Encrypted  bool
 	Part       string
+	Bundle     *BundleTarget
 }
 
 // cleanName keeps a display name for the file: the base name, printable, at most 255 bytes.
@@ -229,6 +231,9 @@ func (s *Service) UploadWithTags(ctx context.Context, u Upload) (postgres.Attach
 func (s *Service) upload(ctx context.Context, u Upload, tags *Tags) (postgres.Attachment, error) {
 	if u.Encrypted {
 		return s.uploadEncrypted(ctx, u)
+	}
+	if u.Bundle != nil {
+		return postgres.Attachment{}, fmt.Errorf("%w: chat_id and recipient_id are for key bundles", ErrInvalid)
 	}
 	if u.Part != "" {
 		return postgres.Attachment{}, fmt.Errorf("%w: part is for encrypted uploads", ErrInvalid)
@@ -683,6 +688,8 @@ func (s *Service) Authorize(ctx context.Context, viewerID int64, id uuid.UUID) (
 		ok, err = s.canSeeEmoji(ctx, viewerID, a)
 	case PurposeChatWallpaper:
 		ok, err = s.canSeeWallpaper(ctx, viewerID, a)
+	case PurposeKeyBundle:
+		ok, err = s.canSeeBundle(ctx, viewerID, a)
 	default:
 		ok, err = s.CanSee(ctx, viewerID, a)
 	}
@@ -955,7 +962,8 @@ func (s *Service) Collect(ctx context.Context, batch int) (int, error) {
 		}
 		n++
 	}
-	return n, nil
+	bundles, err := s.collectKeyBundles(ctx, batch)
+	return n + bundles, err
 }
 
 func (s *Service) convertHEIF(ctx context.Context, tmp *os.File, size int64, det Detected) (*os.File, int64, Detected, func()) {

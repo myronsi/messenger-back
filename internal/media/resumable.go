@@ -36,6 +36,7 @@ type NewSession struct {
 	Size       int64
 	Encrypted  bool
 	Part       string
+	Bundle     *BundleTarget
 }
 
 func chunkKey(id uuid.UUID, index int) string {
@@ -56,6 +57,19 @@ func (s *Service) CreateSession(ctx context.Context, n NewSession) (postgres.Upl
 	}
 	switch n.Purpose {
 	case PurposeMessage, PurposeAvatar, PurposeProfileMusic, PurposeProfileBackground:
+		if n.Bundle != nil {
+			return postgres.UploadSession{}, fmt.Errorf("%w: chat_id and recipient_id are for key bundles", ErrInvalid)
+		}
+	case PurposeKeyBundle:
+		if !n.Encrypted {
+			return postgres.UploadSession{}, fmt.Errorf("%w: a key bundle is encrypted", ErrInvalid)
+		}
+		if n.Bundle == nil {
+			return postgres.UploadSession{}, fmt.Errorf("%w: a key bundle needs chat_id and recipient_id", ErrInvalid)
+		}
+		if err := s.checkBundleTarget(ctx, n.UploaderID, *n.Bundle); err != nil {
+			return postgres.UploadSession{}, err
+		}
 	default:
 		return postgres.UploadSession{}, fmt.Errorf("%w: purpose", ErrInvalid)
 	}
@@ -93,10 +107,15 @@ func (s *Service) CreateSession(ctx context.Context, n NewSession) (postgres.Upl
 			return postgres.UploadSession{}, ErrTooManyUploads
 		}
 	}
-	return repo.Create(ctx, postgres.NewUploadSession{
+	rec := postgres.NewUploadSession{
 		UploaderID: n.UploaderID, Purpose: n.Purpose, Kind: n.Kind, Filename: cleanName(n.Filename, ""), Size: n.Size, ChunkSize: ChunkSize,
 		Encrypted: n.Encrypted, Part: part,
-	})
+	}
+	if n.Bundle != nil {
+		chatID, recipientID := n.Bundle.ChatID, n.Bundle.RecipientID
+		rec.ChatID, rec.RecipientID = &chatID, &recipientID
+	}
+	return repo.Create(ctx, rec)
 }
 
 func (s *Service) GetSession(ctx context.Context, id uuid.UUID, uploaderID int64) (postgres.UploadSession, error) {
@@ -189,9 +208,13 @@ func (s *Service) CompleteSession(ctx context.Context, id uuid.UUID, uploaderID 
 	if sess.Part != nil {
 		part = *sess.Part
 	}
+	var bundle *BundleTarget
+	if sess.ChatID != nil && sess.RecipientID != nil {
+		bundle = &BundleTarget{ChatID: *sess.ChatID, RecipientID: *sess.RecipientID}
+	}
 	a, tags, err := s.UploadWithTags(ctx, Upload{
 		UploaderID: uploaderID, Purpose: sess.Purpose, Kind: sess.Kind, Filename: sess.Filename, Body: tmp,
-		Encrypted: sess.Encrypted, Part: part,
+		Encrypted: sess.Encrypted, Part: part, Bundle: bundle,
 	})
 	if err != nil {
 		return postgres.Attachment{}, Tags{}, err

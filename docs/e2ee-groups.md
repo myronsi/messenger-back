@@ -104,3 +104,10 @@ For each encrypted group: `encrypted_since`, `encrypted_until`, `history_for_lin
 `history_pending` mark until a manager answers the request, the group is switched off or the member leaves. The
 `invited_by` id is part of the system line and lives as long as the message. Messages are envelopes the server
 cannot read, as in encrypted direct chats.
+
+| Data | Encrypted | Kept |
+|---|---|---|
+| Key bundle (`attachments`, `purpose = 'key_bundle'`): ciphertext object, size, uploader, recipient, group | the object, with a key the server never sees | 30 days; earlier when the uploader's or recipient's account or the group is deleted |
+| To-device inbox per device (`e2ee_to_device`) | yes | until acknowledged, at most 30 days; at most 10,000 entries / 64 MiB, 200 from one other user |
+
+Members of an encrypted group reach each other's keys and to-device inboxes (`docs/e2ee-keys.md`, "Who can see whom"), and see each other's device-list changes.

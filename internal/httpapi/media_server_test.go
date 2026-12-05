@@ -144,7 +144,7 @@ func newMediaEnv(t *testing.T) *mediaEnv {
 	rules := memberRules{store}
 	msvc := media.NewService(media.Options{Storage: disk, Attachments: store.Attachments(), Visibility: rules, Membership: rules,
 		Profiles: users.NewDirectory(store, nil, apiBase), Prober: media.NewProber("/none", "/none"), Limits: media.Limits{Image: 1 << 20, Audio: 1 << 20, Video: 1 << 20, File: 1 << 20, Avatar: 1 << 20, Sticker: 1 << 20},
-		Sessions: store.UploadSessions(), Jobs: store.MediaJobs()})
+		Sessions: store.UploadSessions(), Jobs: store.MediaJobs(), Chats: store.Chats()})
 	tokens := notifications.NewActionTokens("test-secret")
 	emitted := &mediaEvents{}
 	msgs := &notificationMessages{byID: map[int64]scylla.Message{}, hidden: map[int64]bool{}}

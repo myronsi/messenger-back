@@ -17,7 +17,7 @@ UPDATE upload_sessions
 SET received = received + $1::bigint, chunks = chunks + 1, updated_at = now()
 WHERE id = $2 AND uploader_id = $3 AND received = $4::bigint
   AND received + $1::bigint <= size
-RETURNING id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part
+RETURNING id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part, chat_id, recipient_id
 `
 
 type AdvanceUploadSessionParams struct {
@@ -49,6 +49,8 @@ func (q *Queries) AdvanceUploadSession(ctx context.Context, arg AdvanceUploadSes
 		&i.UpdatedAt,
 		&i.Encrypted,
 		&i.Part,
+		&i.ChatID,
+		&i.RecipientID,
 	)
 	return i, err
 }
@@ -65,20 +67,22 @@ func (q *Queries) CountUploadSessions(ctx context.Context, uploaderID int64) (in
 }
 
 const createUploadSession = `-- name: CreateUploadSession :one
-INSERT INTO upload_sessions (uploader_id, purpose, kind, filename, size, chunk_size, encrypted, part)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part
+INSERT INTO upload_sessions (uploader_id, purpose, kind, filename, size, chunk_size, encrypted, part, chat_id, recipient_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part, chat_id, recipient_id
 `
 
 type CreateUploadSessionParams struct {
-	UploaderID int64
-	Purpose    string
-	Kind       string
-	Filename   string
-	Size       int64
-	ChunkSize  int32
-	Encrypted  bool
-	Part       *string
+	UploaderID  int64
+	Purpose     string
+	Kind        string
+	Filename    string
+	Size        int64
+	ChunkSize   int32
+	Encrypted   bool
+	Part        *string
+	ChatID      *int64
+	RecipientID *int64
 }
 
 func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessionParams) (UploadSession, error) {
@@ -91,6 +95,8 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 		arg.ChunkSize,
 		arg.Encrypted,
 		arg.Part,
+		arg.ChatID,
+		arg.RecipientID,
 	)
 	var i UploadSession
 	err := row.Scan(
@@ -107,12 +113,14 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 		&i.UpdatedAt,
 		&i.Encrypted,
 		&i.Part,
+		&i.ChatID,
+		&i.RecipientID,
 	)
 	return i, err
 }
 
 const deleteUploadSession = `-- name: DeleteUploadSession :one
-DELETE FROM upload_sessions WHERE id = $1 RETURNING id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part
+DELETE FROM upload_sessions WHERE id = $1 RETURNING id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part, chat_id, recipient_id
 `
 
 func (q *Queries) DeleteUploadSession(ctx context.Context, id uuid.UUID) (UploadSession, error) {
@@ -132,12 +140,14 @@ func (q *Queries) DeleteUploadSession(ctx context.Context, id uuid.UUID) (Upload
 		&i.UpdatedAt,
 		&i.Encrypted,
 		&i.Part,
+		&i.ChatID,
+		&i.RecipientID,
 	)
 	return i, err
 }
 
 const getUploadSession = `-- name: GetUploadSession :one
-SELECT id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part FROM upload_sessions WHERE id = $1 AND uploader_id = $2
+SELECT id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part, chat_id, recipient_id FROM upload_sessions WHERE id = $1 AND uploader_id = $2
 `
 
 type GetUploadSessionParams struct {
@@ -162,12 +172,14 @@ func (q *Queries) GetUploadSession(ctx context.Context, arg GetUploadSessionPara
 		&i.UpdatedAt,
 		&i.Encrypted,
 		&i.Part,
+		&i.ChatID,
+		&i.RecipientID,
 	)
 	return i, err
 }
 
 const listIdleUploadSessionsOf = `-- name: ListIdleUploadSessionsOf :many
-SELECT id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part FROM upload_sessions WHERE uploader_id = $1 AND updated_at < $2 ORDER BY updated_at LIMIT $3
+SELECT id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part, chat_id, recipient_id FROM upload_sessions WHERE uploader_id = $1 AND updated_at < $2 ORDER BY updated_at LIMIT $3
 `
 
 type ListIdleUploadSessionsOfParams struct {
@@ -199,6 +211,8 @@ func (q *Queries) ListIdleUploadSessionsOf(ctx context.Context, arg ListIdleUplo
 			&i.UpdatedAt,
 			&i.Encrypted,
 			&i.Part,
+			&i.ChatID,
+			&i.RecipientID,
 		); err != nil {
 			return nil, err
 		}
@@ -211,7 +225,7 @@ func (q *Queries) ListIdleUploadSessionsOf(ctx context.Context, arg ListIdleUplo
 }
 
 const listStaleUploadSessions = `-- name: ListStaleUploadSessions :many
-SELECT id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part FROM upload_sessions WHERE updated_at < $1 ORDER BY updated_at LIMIT $2
+SELECT id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part, chat_id, recipient_id FROM upload_sessions WHERE updated_at < $1 ORDER BY updated_at LIMIT $2
 `
 
 type ListStaleUploadSessionsParams struct {
@@ -242,6 +256,8 @@ func (q *Queries) ListStaleUploadSessions(ctx context.Context, arg ListStaleUplo
 			&i.UpdatedAt,
 			&i.Encrypted,
 			&i.Part,
+			&i.ChatID,
+			&i.RecipientID,
 		); err != nil {
 			return nil, err
 		}

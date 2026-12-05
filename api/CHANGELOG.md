@@ -2,6 +2,16 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.74
+
+- Key bundles for encrypted groups (E2EE milestone 4, `docs/e2ee-keys.md`): `UploadPurpose` `key_bundle`, with
+  `chat_id` and `recipient_id` on `UploadAttachmentRequest` and `CreateUploadSessionRequest`. Only the uploader and
+  the recipient download a bundle, while both are members; deleted after 30 days.
+- `POST /e2ee/keys/query`, `POST /e2ee/keys/claim` and `PUT /e2ee/to-device/...` also reach members of a shared
+  encrypted group, and their device-list changes arrive in `GET /e2ee/sync` `device_lists.changed`.
+- To-device inbox per device: 10,000 messages and 64 MiB (was 1,000 and 8 MiB).
+- `uploadAttachment` and `createUploadSession` list `422` (crop fields or `chat_id` without `recipient_id`).
+
 ## 2.1.0-alpha.73
 
 - Encrypted groups (E2EE milestone 4, `docs/e2ee-groups.md`): `CreateGroupRequest.encrypted`, and

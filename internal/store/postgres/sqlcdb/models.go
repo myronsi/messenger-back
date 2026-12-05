@@ -58,6 +58,7 @@ type Attachment struct {
 	AudioAlbum      *string
 	Encrypted       bool
 	Part            *string
+	RecipientID     *int64
 }
 
 type AttachmentLink struct {
@@ -792,19 +793,21 @@ type UnsentMessage struct {
 }
 
 type UploadSession struct {
-	ID         uuid.UUID
-	UploaderID int64
-	Purpose    string
-	Kind       string
-	Filename   string
-	Size       int64
-	ChunkSize  int32
-	Received   int64
-	Chunks     int32
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Encrypted  bool
-	Part       *string
+	ID          uuid.UUID
+	UploaderID  int64
+	Purpose     string
+	Kind        string
+	Filename    string
+	Size        int64
+	ChunkSize   int32
+	Received    int64
+	Chunks      int32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Encrypted   bool
+	Part        *string
+	ChatID      *int64
+	RecipientID *int64
 }
 
 type User struct {

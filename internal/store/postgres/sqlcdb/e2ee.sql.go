@@ -57,7 +57,8 @@ SELECT p.user_id FROM (
     FROM participants mine
     JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
     JOIN chats ch ON ch.id = mine.chat_id
-    WHERE mine.user_id = $1 AND ch.type = 'direct'
+    WHERE mine.user_id = $1
+      AND (ch.type = 'direct' OR (ch.type = 'group' AND ch.group_mode = 'group' AND ch.encrypted_since IS NOT NULL AND ch.encrypted_until IS NULL))
       AND NOT EXISTS (
         SELECT 1 FROM user_blocks b
         WHERE (b.blocker_id = mine.user_id AND b.blocked_id = other.user_id)
@@ -548,7 +549,8 @@ SELECT DISTINCT p.user_id FROM (
     FROM participants mine
     JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
     JOIN chats ch ON ch.id = mine.chat_id
-    WHERE mine.user_id = $1 AND ch.type = 'direct'
+    WHERE mine.user_id = $1
+      AND (ch.type = 'direct' OR (ch.type = 'group' AND ch.group_mode = 'group' AND ch.encrypted_since IS NOT NULL AND ch.encrypted_until IS NULL))
       AND NOT EXISTS (
         SELECT 1 FROM user_blocks b
         WHERE (b.blocker_id = mine.user_id AND b.blocked_id = other.user_id)
@@ -916,7 +918,8 @@ SELECT DISTINCT p.user_id FROM (
     FROM participants mine
     JOIN participants other ON other.chat_id = mine.chat_id AND other.user_id <> mine.user_id
     JOIN chats ch ON ch.id = mine.chat_id
-    WHERE mine.user_id = $1 AND ch.type = 'direct'
+    WHERE mine.user_id = $1
+      AND (ch.type = 'direct' OR (ch.type = 'group' AND ch.group_mode = 'group' AND ch.encrypted_since IS NOT NULL AND ch.encrypted_until IS NULL))
       AND NOT EXISTS (
         SELECT 1 FROM user_blocks b
         WHERE (b.blocker_id = mine.user_id AND b.blocked_id = other.user_id)
