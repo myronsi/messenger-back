@@ -34,6 +34,7 @@ var generators = map[string]func() string{
 	"CALLS_API_KEY":          hexBytes(8),
 	"CALLS_API_SECRET":       hexBytes(32),
 	"GRAFANA_ADMIN_PASSWORD": hexBytes(16),
+	"E2EE_FRANKING_KEY":      func() string { return "k1:" + base64Bytes(32)() },
 }
 
 var ref = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)

@@ -103,7 +103,7 @@ func TestEncryptedChatTakesOnlyEnvelopes(t *testing.T) {
 			stored = m
 		}
 	}
-	if got, ok := messages.ParseEnvelope(stored.Envelope); !ok || got != env || stored.Content != nil {
+	if got, ok := messages.ParseEnvelope(stored.Envelope); !ok || got.Envelope != env || got.Franking != nil || stored.Content != nil {
 		t.Fatalf("history envelope %+v %v", got, ok)
 	}
 
@@ -127,12 +127,12 @@ func TestEncryptedChatTakesOnlyEnvelopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := messages.ParseEnvelope(edited.Envelope); got != newEnv || edited.EditedAt == nil {
+	if got, _ := messages.ParseEnvelope(edited.Envelope); got.Envelope != newEnv || edited.EditedAt == nil {
 		t.Fatalf("edited %+v", edited)
 	}
 	for _, m := range f.history(bob, chat.ID) {
 		if m.ID == sent.Message.ID {
-			if got, _ := messages.ParseEnvelope(m.Envelope); got != newEnv || m.EditedAt == nil {
+			if got, _ := messages.ParseEnvelope(m.Envelope); got.Envelope != newEnv || m.EditedAt == nil {
 				t.Fatalf("history after edit %+v", m)
 			}
 		}

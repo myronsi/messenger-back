@@ -377,6 +377,9 @@ func (m *MessageServer) SendMessage(w http.ResponseWriter, r *http.Request, chat
 		return
 	}
 	req.MentionsAll = body.MentionsAll != nil && *body.MentionsAll
+	if body.FrankingCommitment != nil {
+		req.FrankingCommitment = *body.FrankingCommitment
+	}
 	if !allow(w, r, m.o.Limiter, RateSend, strconv.FormatInt(p.UserID, 10), m.o.Log) {
 		m.o.Service.KeepUnsent(r.Context(), req, messages.ErrRateLimited)
 		return
@@ -427,9 +430,9 @@ func (m *MessageServer) EditMessage(w http.ResponseWriter, r *http.Request, mess
 		}
 		edited, err = m.o.Service.EditEncrypted(r.Context(), p.UserID, chat, id, messages.EncryptedEdit{
 			Envelope: envelopeFrom(*body.Encrypted), SessionID: p.SessionID,
-			Mentions: mentions, MentionsAll: body.MentionsAll != nil && *body.MentionsAll,
+			Mentions: mentions, MentionsAll: body.MentionsAll != nil && *body.MentionsAll, FrankingCommitment: deref(body.FrankingCommitment),
 		})
-	case body.Content != nil && body.Encrypted == nil && body.Mentions == nil && body.MentionsAll == nil:
+	case body.Content != nil && body.Encrypted == nil && body.Mentions == nil && body.MentionsAll == nil && body.FrankingCommitment == nil:
 		edited, err = m.o.Service.Edit(r.Context(), p.UserID, chat, id, *body.Content)
 	default:
 		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "content", Message: "either content or encrypted is required"})
@@ -490,6 +493,21 @@ func envelopeFrom(e E2EEEnvelope) messages.Envelope {
 	return messages.Envelope{
 		Algorithm: string(e.Algorithm), Ciphertext: e.Ciphertext, SessionID: e.SessionId, SenderKey: e.SenderKey, DeviceID: e.DeviceId,
 	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func presentFranking(raw *string) *E2EEFranking {
+	e, ok := messages.ParseEnvelope(raw)
+	if !ok || e.Franking == nil {
+		return nil
+	}
+	return &E2EEFranking{Commitment: e.Franking.Commitment, Tag: e.Franking.Tag, KeyId: e.Franking.KeyID}
 }
 
 func presentEnvelope(raw *string) *E2EEEnvelope {

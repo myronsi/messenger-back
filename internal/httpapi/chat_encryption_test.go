@@ -2,13 +2,18 @@ package httpapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/myronsi/messenger-back/internal/chats"
+	"github.com/myronsi/messenger-back/internal/franking"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
 )
 
@@ -118,6 +123,26 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 		t.Fatalf("someone else's device: %d %s", r.Code, r.Body)
 	}
 
+	fk := []byte(strings.Repeat("f", 32))
+	mac := hmac.New(sha256.New, fk)
+	mac.Write([]byte("hello bob"))
+	stamped := send(alice, map[string]any{"client_temp_id": "frank", "type": "text", "encrypted": env, "franking_commitment": base64.RawStdEncoding.EncodeToString(mac.Sum(nil))})
+	if fr, _ := stamped.json()["franking"].(map[string]any); stamped.Code != http.StatusCreated || fr["key_id"] != "t1" || fr["tag"] == "" {
+		t.Fatalf("franked send: %d %s", stamped.Code, stamped.Body)
+	}
+	stampedID := stamped.json()["id"].(string)
+	report := func(key []byte) reply {
+		return e.do(t, request{method: http.MethodPost, path: "/chats/" + chatID + "/messages/" + stampedID + "/report", token: bob.access, body: map[string]any{
+			"reason": "spam", "franked": []any{map[string]any{"message_id": stampedID, "text": "hello bob", "franking_key": base64.RawStdEncoding.EncodeToString(key)}},
+		}})
+	}
+	if r := report([]byte(strings.Repeat("g", 32))); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("report with a wrong franking key: %d %s", r.Code, r.Body)
+	}
+	if r := report(fk); r.Code != http.StatusNoContent {
+		t.Fatalf("franked report: %d %s", r.Code, r.Body)
+	}
+
 	edit := func(s session, body map[string]any) reply {
 		return e.do(t, request{method: http.MethodPatch, path: "/messages/" + msgID, token: s.access, body: body})
 	}
@@ -146,4 +171,13 @@ func TestEncryptChatWithoutE2EE(t *testing.T) {
 	if _, err := chats.New(chats.Deps{}).Encrypt(context.Background(), 1, 2); !errors.Is(err, chats.ErrE2EEDisabled) {
 		t.Fatalf("without e2ee: %v", err)
 	}
+}
+
+func testFranking(t *testing.T) *franking.Keys {
+	t.Helper()
+	k, err := franking.Parse("t1:"+base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
 }

@@ -2808,6 +2808,12 @@ type ContentReportReason string
 
 // ContentReportRequest defines model for ContentReportRequest.
 type ContentReportRequest struct {
+	// Franked Message reports only: the decrypted text and franking key of encrypted messages in the report, the
+	// reported one and up to 5 before and after it that the reporter can read. The server checks each against
+	// the message's stamp; only checked text reaches moderation, marked as verified. A message that does not
+	// check out, has no stamp or is not in the report answers `422` (field `franked`).
+	Franked *[]FrankedMessage `json:"franked,omitempty"`
+
 	// Note Details for moderation, never shown to the sender or the group. Required for `illegal`: why the content is
 	// illegal, for example which law it breaks.
 	Note *string `json:"note,omitempty"`
@@ -3131,6 +3137,20 @@ type E2EEEnvelope struct {
 // E2EEEnvelopeAlgorithm defines model for E2EEEnvelope.Algorithm.
 type E2EEEnvelopeAlgorithm string
 
+// E2EEFranking The server's stamp on the franking commitment of an encrypted message: `tag = HMAC-SHA-256(server key,
+// commitment || chat id || sender id || message id || time)`. Reports send the text and franking key back; the
+// server checks both against the stored stamp (`docs/e2ee-chats.md`).
+type E2EEFranking struct {
+	// Commitment The sender's commitment, unpadded base64
+	Commitment string `json:"commitment"`
+
+	// KeyId Which server key made the tag
+	KeyId string `json:"key_id"`
+
+	// Tag The server's tag, unpadded base64
+	Tag string `json:"tag"`
+}
+
 // E2EEKeyBackupData defines model for E2EEKeyBackupData.
 type E2EEKeyBackupData struct {
 	FirstMessageIndex int  `json:"first_message_index"`
@@ -3286,6 +3306,12 @@ type EditMessageRequest struct {
 	// text. Plain `content` for a message in an encrypted chat answers `409 chat_encrypted`.
 	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
 
+	// FrankingCommitment With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
+	// 32-byte franking key for this version of the message and put it inside the ciphertext. The server stamps it
+	// (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
+	// verified text.
+	FrankingCommitment *string `json:"franking_commitment,omitempty"`
+
 	// Mentions With `encrypted` only; replaces the message's mentions.
 	Mentions *[]Id `json:"mentions,omitempty"`
 
@@ -3387,6 +3413,20 @@ type ForwardedFrom struct {
 	// requesting user. Clients then show `sender_name` as plain text, not as a link to a profile.
 	SenderId   *Id    `json:"sender_id"`
 	SenderName string `json:"sender_name"`
+}
+
+// FrankedMessage defines model for FrankedMessage.
+type FrankedMessage struct {
+	// FrankingKey The 32-byte franking key from inside the ciphertext, unpadded base64.
+	FrankingKey string `json:"franking_key"`
+
+	// MessageId Decimal ID as a string (Snowflake IDs exceed 2^53).
+	//
+	// Examples: 7217400317439950848
+	MessageId Id `json:"message_id"`
+
+	// Text The decrypted text, exactly as the sender committed to it.
+	Text string `json:"text"`
 }
 
 // Group defines model for Group.
@@ -3838,6 +3878,9 @@ type Message struct {
 	// other messages and when deleted. Chat-list previews and events carry it too: the client decrypts.
 	Encrypted     *E2EEEnvelope  `json:"encrypted,omitempty"`
 	ForwardedFrom *ForwardedFrom `json:"forwarded_from"`
+
+	// Franking The server's stamp of an encrypted message sent with `franking_commitment`; absent otherwise.
+	Franking *E2EEFranking `json:"franking,omitempty"`
 
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
@@ -4918,6 +4961,12 @@ type SendMessageRequest struct {
 	// with `type: text` and without `content`, attachments, sticker, drawings, poll, contact or location;
 	// `reply_to` works as usual. In an encrypted chat a request without it answers `409 chat_encrypted`.
 	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
+
+	// FrankingCommitment With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
+	// 32-byte franking key for this message and put it inside the ciphertext. The server stamps it
+	// (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
+	// verified text.
+	FrankingCommitment *string `json:"franking_commitment,omitempty"`
 
 	// Location The place of a `location` message.
 	Location *LocationCreate `json:"location,omitempty"`

@@ -2,11 +2,15 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
+
+	"github.com/myronsi/messenger-back/internal/contentreports"
+	"github.com/myronsi/messenger-back/internal/franking"
 )
 
 type ContentReporter interface {
-	ReportMessage(ctx context.Context, reporter, chatID, messageID int64, reason string, note *string) error
+	ReportMessage(ctx context.Context, reporter, chatID, messageID int64, reason string, note *string, franked []contentreports.Franked) error
 	ReportGroup(ctx context.Context, reporter, chatID int64, reason string, note *string) error
 	Withdraw(ctx context.Context, reporter, chatID, messageID int64) error
 }
@@ -40,11 +44,39 @@ func (s *ModerationServer) ReportMessage(w http.ResponseWriter, r *http.Request,
 	if !decode(w, r, &body) {
 		return
 	}
-	if err := c.ReportMessage(r.Context(), reporter, chat, msg, string(body.Reason), body.Note); err != nil {
+	franked, ok := frankedFrom(w, body.Franked)
+	if !ok {
+		return
+	}
+	if err := c.ReportMessage(r.Context(), reporter, chat, msg, string(body.Reason), body.Note, franked); err != nil {
 		s.fail(w, r, "report message", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func frankedFrom(w http.ResponseWriter, list *[]FrankedMessage) ([]contentreports.Franked, bool) {
+	if list == nil {
+		return nil, true
+	}
+	if len(*list) > contentreports.MaxFranked {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "too many messages"})
+		return nil, false
+	}
+	out := make([]contentreports.Franked, len(*list))
+	for i, f := range *list {
+		id, ok := parseID(w, "franked", f.MessageId)
+		if !ok {
+			return nil, false
+		}
+		key, err := base64.RawStdEncoding.DecodeString(f.FrankingKey)
+		if err != nil || len(key) != franking.FrankingKeyLen {
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "franking_key must be 32 bytes of unpadded base64"})
+			return nil, false
+		}
+		out[i] = contentreports.Franked{MessageID: id, Text: f.Text, Key: key}
+	}
+	return out, true
 }
 
 func (s *ModerationServer) UnreportMessage(w http.ResponseWriter, r *http.Request, chatID ChatId, messageID MessageId, _ UnreportMessageParams) {
@@ -78,6 +110,10 @@ func (s *ModerationServer) ReportGroup(w http.ResponseWriter, r *http.Request, c
 	}
 	var body ContentReportRequest
 	if !decode(w, r, &body) {
+		return
+	}
+	if body.Franked != nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "only message reports carry franked messages"})
 		return
 	}
 	if err := c.ReportGroup(r.Context(), reporter, chat, string(body.Reason), body.Note); err != nil {

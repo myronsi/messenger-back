@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.70
+  version: 2.1.0-alpha.71
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2667,7 +2667,8 @@ paths:
         is `404`, except a post of a public channel, which anyone who can read it with
         `GET /public-groups/{public_name}/posts` can report; their own messages and system messages are `422`. Reports of users, messages and groups share the
         limit of 20 a day (`429`). Reporting a message does not block anyone and does not change the sender's
-        account status.
+        account status. For encrypted messages the server has no text: the reporter sends it with `franked`, which
+        the server verifies (`docs/e2ee-chats.md`); without it moderation sees that the message was encrypted.
       requestBody:
         required: true
         content:
@@ -8746,6 +8747,15 @@ components:
           description: |
             Details for moderation, never shown to the sender or the group. Required for `illegal`: why the content is
             illegal, for example which law it breaks.
+        franked:
+          type: array
+          maxItems: 11
+          description: |
+            Message reports only: the decrypted text and franking key of encrypted messages in the report, the
+            reported one and up to 5 before and after it that the reporter can read. The server checks each against
+            the message's stamp; only checked text reaches moderation, marked as verified. A message that does not
+            check out, has no stamp or is not in the report answers `422` (field `franked`).
+          items: { $ref: "#/components/schemas/FrankedMessage" }
       additionalProperties: false
     ModerationRemovalReason:
       type: object
@@ -9736,6 +9746,31 @@ components:
           type: string
           format: uuid
           description: The sending device, which is the sender's session. Must be the session that sends.
+    E2EEFranking:
+      type: object
+      description: |
+        The server's stamp on the franking commitment of an encrypted message: `tag = HMAC-SHA-256(server key,
+        commitment || chat id || sender id || message id || time)`. Reports send the text and franking key back; the
+        server checks both against the stored stamp (`docs/e2ee-chats.md`).
+      required: [commitment, tag, key_id]
+      properties:
+        commitment: { type: string, description: "The sender's commitment, unpadded base64" }
+        tag: { type: string, description: "The server's tag, unpadded base64" }
+        key_id: { type: string, description: Which server key made the tag }
+    FrankedMessage:
+      type: object
+      required: [message_id, text, franking_key]
+      properties:
+        message_id: { $ref: "#/components/schemas/Id" }
+        text:
+          type: string
+          maxLength: 4096
+          description: The decrypted text, exactly as the sender committed to it.
+        franking_key:
+          type: string
+          pattern: "^[A-Za-z0-9+/]{43}$"
+          description: The 32-byte franking key from inside the ciphertext, unpadded base64.
+      additionalProperties: false
     ReplyPreview:
       type: object
       description: |
@@ -9850,6 +9885,9 @@ components:
             The envelope of an encrypted message (a `text` message in a chat with `encrypted_since`); absent for
             other messages and when deleted. Chat-list previews and events carry it too: the client decrypts.
           $ref: "#/components/schemas/E2EEEnvelope"
+        franking:
+          description: The server's stamp of an encrypted message sent with `franking_commitment`; absent otherwise.
+          $ref: "#/components/schemas/E2EEFranking"
         attachment:
           oneOf:
             - $ref: "#/components/schemas/Attachment"
@@ -10265,6 +10303,14 @@ components:
             with `type: text` and without `content`, attachments, sticker, drawings, poll, contact or location;
             `reply_to` works as usual. In an encrypted chat a request without it answers `409 chat_encrypted`.
           $ref: "#/components/schemas/E2EEEnvelope"
+        franking_commitment:
+          type: string
+          pattern: "^[A-Za-z0-9+/]{43}$"
+          description: |
+            With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
+            32-byte franking key for this message and put it inside the ciphertext. The server stamps it
+            (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
+            verified text.
         mentions:
           type: array
           description: |
@@ -10419,6 +10465,14 @@ components:
             The new envelope of your own encrypted message. It replaces the stored envelope, as `content` replaces
             text. Plain `content` for a message in an encrypted chat answers `409 chat_encrypted`.
           $ref: "#/components/schemas/E2EEEnvelope"
+        franking_commitment:
+          type: string
+          pattern: "^[A-Za-z0-9+/]{43}$"
+          description: |
+            With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
+            32-byte franking key for this version of the message and put it inside the ciphertext. The server stamps it
+            (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
+            verified text.
         mentions:
           type: array
           description: With `encrypted` only; replaces the message's mentions.

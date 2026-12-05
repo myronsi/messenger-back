@@ -68,6 +68,8 @@ make docker            # distroless, non-root image from go.Dockerfile
 | Variable | Default | Meaning |
 |---|---|---|
 | `E2EE_SERVER_NAME` | empty | the name in every Matrix user ID (`@<id>:<name>`); empty turns the `/e2ee` endpoints off (`501`). Production `messenger`, staging `messenger-staging`, development `messenger-dev`. Never change it once keys exist ([e2ee-keys.md](e2ee-keys.md)) |
+| `E2EE_FRANKING_KEY` | empty | `<key id>:<base64 of at least 32 random bytes>`: the server key that stamps franking commitments of encrypted messages ([e2ee-chats.md](e2ee-chats.md)). Empty: no stamps, and reports of encrypted messages carry no verified text. genenv makes one |
+| `E2EE_FRANKING_OLD_KEYS` | empty | comma list of earlier `<key id>:<key>` values, still accepted when a report is checked; put the previous key here when rotating |
 
 ## Audio call settings
 

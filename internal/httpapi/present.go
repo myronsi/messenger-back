@@ -298,7 +298,7 @@ func PresentMessage(m scylla.Message, p MessageParts) Message {
 		IsDeleted: m.Deleted, Reactions: make([]Reaction, 0, len(p.Reactions)), ReadBy: p.ReadBy,
 	}
 	if !m.Deleted {
-		out.Encrypted = presentEnvelope(m.Envelope)
+		out.Encrypted, out.Franking = presentEnvelope(m.Envelope), presentFranking(m.Envelope)
 	}
 	if p.Stats != nil && !m.Deleted {
 		views := int(p.Stats.Views)

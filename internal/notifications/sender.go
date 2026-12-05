@@ -22,22 +22,35 @@ import (
 )
 
 type Payload struct {
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	ChatID      string `json:"chat_id"`
-	MessageID   string `json:"message_id"`
-	UserID      string `json:"user_id"`
-	Sound       bool   `json:"sound"`
-	ExpiresAt   int64  `json:"expires_at"`
-	Preview     bool   `json:"preview"`
-	SenderID    string `json:"sender_id,omitempty"`
-	AvatarToken string `json:"avatar_token,omitempty"`
-	ReadToken   string `json:"read_token,omitempty"`
-	ImageToken  string `json:"image_token,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	ContentType string `json:"content_type,omitempty"`
-	ChatType    string `json:"chat_type,omitempty"`
-	ChatTitle   string `json:"chat_title,omitempty"`
+	Title       string          `json:"title"`
+	Body        string          `json:"body"`
+	ChatID      string          `json:"chat_id"`
+	MessageID   string          `json:"message_id"`
+	UserID      string          `json:"user_id"`
+	Sound       bool            `json:"sound"`
+	ExpiresAt   int64           `json:"expires_at"`
+	Preview     bool            `json:"preview"`
+	SenderID    string          `json:"sender_id,omitempty"`
+	AvatarToken string          `json:"avatar_token,omitempty"`
+	ReadToken   string          `json:"read_token,omitempty"`
+	ImageToken  string          `json:"image_token,omitempty"`
+	Kind        string          `json:"kind,omitempty"`
+	ContentType string          `json:"content_type,omitempty"`
+	ChatType    string          `json:"chat_type,omitempty"`
+	ChatTitle   string          `json:"chat_title,omitempty"`
+	Encrypted   bool            `json:"encrypted,omitempty"`
+	Envelope    json.RawMessage `json:"envelope,omitempty"`
+}
+
+const MaxWebPayload = 3072
+
+func webPayload(p Payload) []byte {
+	raw, _ := json.Marshal(p)
+	if len(raw) > MaxWebPayload && p.Envelope != nil {
+		p.Envelope = nil
+		raw, _ = json.Marshal(p)
+	}
+	return raw
 }
 
 var ErrUnregistered = errors.New("notification destination expired")
@@ -119,7 +132,7 @@ func (s *Sender) Send(ctx context.Context, d postgres.NotificationDevice, p Payl
 	if !ValidateDevice(d) {
 		return ErrUnregistered
 	}
-	raw, _ := json.Marshal(p)
+	raw := webPayload(p)
 	if d.Platform == "web" {
 		if !s.cfg.WebEnabled() {
 			return ErrUnavailable

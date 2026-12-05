@@ -205,7 +205,7 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 	deps := messages.Deps{
 		Messages: resolver, Store: store, Members: members, Unread: unread, Dedup: redis.NewDedup(rdb, prefix, 0), IDs: gen, Moderation: modSvc,
 		SlowMode: redis.NewSlowMode(rdb, prefix), Threads: redis.NewThreadWatch(rdb, prefix),
-		Changes: store.Sync(), Imports: repo,
+		Changes: store.Sync(), Imports: repo, Franking: testFranking(t),
 	}
 	var index *search.Index
 	if withSearch {
@@ -239,7 +239,7 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 	personal := &Personal{Store: store, Media: media, Notifier: notes, BasePath: apiBase, Log: log}
 	api := NewServer(NewAuthServer(AuthOptions{Service: authSvc, Log: log, BasePath: apiBase, CookieSecure: true}), nil).
 		WithAccount(NewAccountServer(AccountOptions{Store: store, Directory: dir, Deleter: authSvc, Moderation: modSvc, BasePath: apiBase, Log: log, PeersChanged: peersChanged, Personal: personal})).
-		WithModeration(NewModerationServer(ModerationOptions{Service: modSvc, Log: log, Content: contentreports.New(contentreports.Deps{Store: store, Messages: msgs})})).
+		WithModeration(NewModerationServer(ModerationOptions{Service: modSvc, Log: log, Content: contentreports.New(contentreports.Deps{Store: store, Messages: msgs, Franking: testFranking(t)})})).
 		WithChats(NewChatServer(ChatOptions{Service: svc, Personal: personal, BasePath: apiBase, Log: log})).
 		WithMessages(NewMessageServer(MessageOptions{Service: msgs, Store: store, Directory: dir, BasePath: apiBase, Log: log, Searcher: searcher(index, msgs, store, repo),
 			Sync: store.Sync(), Sealer: testSealer(t), SyncSettle: time.Nanosecond})).
