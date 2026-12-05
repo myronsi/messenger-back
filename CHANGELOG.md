@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.50.0](https://github.com/myronsi/messenger-back/compare/v1.49.0...v1.50.0) (2026-12-05)
+
+
+### Features
+
+* **e2ee:** encrypted groups (milestone 4, B7) ([#310](https://github.com/myronsi/messenger-back/issues/310)) ([b8e5161](https://github.com/myronsi/messenger-back/commit/b8e516191b40ce6169897373f6b72971ad23824a))
+* **e2ee:** encrypted reactions, stickers and app forwards; L13-L15 (milestone 4, B9) ([#313](https://github.com/myronsi/messenger-back/issues/313)) ([08c0027](https://github.com/myronsi/messenger-back/commit/08c00274eda61993f29ce030e0651471e76e98d1))
+* **e2ee:** key server for encrypted groups and key bundles (milestone 4, B8) ([#312](https://github.com/myronsi/messenger-back/issues/312)) ([cc4fb70](https://github.com/myronsi/messenger-back/commit/cc4fb7065ea62090a3c8b708ec1cd488b2263fa4))
+
 ## [1.49.0](https://github.com/myronsi/messenger-back/compare/v1.48.0...v1.49.0) (2026-12-05)
 
 
