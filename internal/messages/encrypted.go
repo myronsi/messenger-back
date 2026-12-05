@@ -1,0 +1,160 @@
+package messages
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/myronsi/messenger-back/internal/store/postgres"
+)
+
+const (
+	MegolmAlgorithm = "m.megolm.v1.aes-sha2"
+	MaxCiphertext   = 24576
+	MaxEnvelopeID   = 128
+	MaxMentions     = 50
+)
+
+var (
+	ErrChatEncrypted    = fmt.Errorf("%w: the chat is end-to-end encrypted", ErrConflict)
+	ErrChatNotEncrypted = fmt.Errorf("%w: the chat is not end-to-end encrypted", ErrConflict)
+)
+
+type Envelope struct {
+	Algorithm  string    `json:"algorithm"`
+	Ciphertext string    `json:"ciphertext"`
+	SessionID  string    `json:"session_id"`
+	SenderKey  string    `json:"sender_key"`
+	DeviceID   uuid.UUID `json:"device_id"`
+}
+
+type EncryptedEdit struct {
+	Envelope    Envelope
+	SessionID   uuid.UUID
+	Mentions    []int64
+	MentionsAll bool
+}
+
+func ParseEnvelope(raw *string) (Envelope, bool) {
+	if raw == nil {
+		return Envelope{}, false
+	}
+	var e Envelope
+	if err := json.Unmarshal([]byte(*raw), &e); err != nil {
+		return Envelope{}, false
+	}
+	return e, true
+}
+
+func (e Envelope) encode() string {
+	b, _ := json.Marshal(e)
+	return string(b)
+}
+
+func (e Envelope) validate(session uuid.UUID) error {
+	if e.Algorithm != MegolmAlgorithm {
+		return invalid("encrypted.algorithm must be %s", MegolmAlgorithm)
+	}
+	if n := len(e.Ciphertext); n == 0 || n > MaxCiphertext {
+		return invalid("encrypted.ciphertext must be 1 to %d characters", MaxCiphertext)
+	}
+	if _, err := base64.RawStdEncoding.DecodeString(e.Ciphertext); err != nil {
+		return invalid("encrypted.ciphertext must be unpadded base64")
+	}
+	if !validEnvelopeID(e.SessionID) {
+		return invalid("encrypted.session_id must be 1 to %d characters", MaxEnvelopeID)
+	}
+	if !validEnvelopeID(e.SenderKey) {
+		return invalid("encrypted.sender_key must be 1 to %d characters", MaxEnvelopeID)
+	}
+	if e.DeviceID == uuid.Nil || e.DeviceID != session {
+		return invalid("encrypted.device_id must be the sending session")
+	}
+	return nil
+}
+
+func validEnvelopeID(s string) bool {
+	if s == "" || len(s) > MaxEnvelopeID {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] <= ' ' || s[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+func validateMentionIDs(ids []int64) error {
+	if len(ids) > MaxMentions {
+		return invalid("mentions must contain at most %d items", MaxMentions)
+	}
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return invalid("mentions must be unique")
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+func validateEncryptedSend(r SendRequest) error {
+	if r.Type != "text" {
+		return invalid("an encrypted message has type text")
+	}
+	if r.Content != nil || r.AttachmentID != nil || r.AlbumIDs != nil || len(r.Drawings) > 0 || r.StickerID != nil ||
+		r.Poll != nil || r.Contact != nil || r.Location != nil {
+		return invalid("an encrypted message has no content, attachment, sticker, drawings, poll, contact or location")
+	}
+	if r.ThreadRootID != nil {
+		return invalid("an encrypted message cannot be a comment")
+	}
+	if err := r.Encrypted.validate(r.SessionID); err != nil {
+		return err
+	}
+	return validateMentionIDs(r.Mentions)
+}
+
+func (e EncryptedEdit) validate() error {
+	if err := e.Envelope.validate(e.SessionID); err != nil {
+		return err
+	}
+	return validateMentionIDs(e.Mentions)
+}
+
+func (s *Service) encryptedMentions(ctx context.Context, chat postgres.Chat, sender int64, members, ids []int64, all bool) ([]int64, bool) {
+	if chat.Type != postgres.ChatGroup {
+		return nil, false
+	}
+	in := make(map[int64]bool, len(members))
+	for _, m := range members {
+		in[m] = true
+	}
+	var out []int64
+	for _, id := range ids {
+		if id != sender && in[id] {
+			out = append(out, id)
+		}
+	}
+	if all && !chat.IsChannel() {
+		p, err := s.d.Store.Chats().Participant(ctx, chat.ID, sender)
+		all = err == nil && (p.Role == postgres.RoleOwner || p.Role == postgres.RoleAdmin)
+	} else {
+		all = false
+	}
+	return out, all
+}
+
+func checkEncryption(chat postgres.Chat, encrypted bool) error {
+	switch {
+	case chat.EncryptedSince != nil && !encrypted:
+		return ErrChatEncrypted
+	case chat.EncryptedSince == nil && encrypted:
+		return ErrChatNotEncrypted
+	}
+	return nil
+}

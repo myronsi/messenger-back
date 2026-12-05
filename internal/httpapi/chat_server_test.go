@@ -21,6 +21,7 @@ import (
 	"github.com/myronsi/messenger-back/internal/chats"
 	"github.com/myronsi/messenger-back/internal/config"
 	"github.com/myronsi/messenger-back/internal/contentreports"
+	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/events"
 	"github.com/myronsi/messenger-back/internal/ids"
 	"github.com/myronsi/messenger-back/internal/linkpreview"
@@ -121,6 +122,7 @@ type chatEnv struct {
 	notes     *noteLog
 	media     *testMedia
 	chats     *chats.Service
+	authSvc   *auth.Service
 }
 
 type flakyMembers struct {
@@ -221,8 +223,12 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 		groupCreated: map[int64][]int64{}, groupUpdates: map[int64]int{}, updatedViews: map[int64]chats.View{}}
 	tokens := notifications.NewActionTokens("test-secret")
 	cacheDown, cleared := new(atomic.Bool), new(atomic.Int32)
+	e2eeSvc, err := e2ee.New(e2ee.Config{ServerName: "messenger"}, store.E2EE(), authSvc, nil, log)
+	if err != nil {
+		t.Fatal(err)
+	}
 	svc := chats.New(chats.Deps{Store: store, Messages: resolver, Unread: unread, Members: flakyMembers{members, cacheDown, cleared}, Sender: msgs, Directory: dir, Notifier: ev,
-		Moderation: modSvc, Changes: store.Sync()})
+		Moderation: modSvc, Changes: store.Sync(), E2EE: e2eeSvc})
 	msgs.SetRequestAccepted(svc.RequestAccepted)
 	peersDone := make(chan int64, 8)
 	peersChanged := func(ctx context.Context, userID int64) {
@@ -252,7 +258,7 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 			API:           api,
 			Authenticator: authSvc,
 		})},
-		store: store, events: ev, index: index, tokens: tokens, cacheDown: cacheDown, cleared: cleared, modCache: modCache, peersDone: peersDone, msgs: msgs, notes: notes, media: media, chats: svc,
+		store: store, events: ev, index: index, tokens: tokens, cacheDown: cacheDown, cleared: cleared, modCache: modCache, peersDone: peersDone, msgs: msgs, notes: notes, media: media, chats: svc, authSvc: authSvc,
 	}
 }
 

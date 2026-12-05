@@ -122,7 +122,7 @@ func id(n int64) string { return strconv.FormatInt(n, 10) }
 
 // indexable reports whether a message belongs in the index: stored, not deleted, with something to find.
 func indexable(m scylla.Message) bool {
-	return !m.Deleted && m.Type != scylla.TypeSystem && m.Type != scylla.TypeContact && (m.Content != nil || m.AttachmentID != nil)
+	return !m.Deleted && m.Envelope == nil && m.Type != scylla.TypeSystem && m.Type != scylla.TypeContact && (m.Content != nil || m.AttachmentID != nil)
 }
 
 func (in *Indexer) kindText(ctx context.Context, m scylla.Message) (string, bool) {

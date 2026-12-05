@@ -106,11 +106,11 @@ The sender also receives the broadcast `message` event with the stored message (
 
 | --- | --- |
 
-| `message` | Send a message (`type` `text`, `file` or `voice`; files are referenced by `attachment_id`, never by URL) |
+| `message` | Send a message (`type` `text`, `file` or `voice`; files are referenced by `attachment_id`, never by URL; in an encrypted chat a `text` message carries `encrypted` instead of `content`, see `docs/e2ee-chats.md`) |
 
 | `resend` | Deliver a stored but undelivered message again |
 
-| `edit` | Edit your own text message |
+| `edit` | Edit your own text message (`content`, or a new `encrypted` envelope for an encrypted message) |
 
 | `delete` | Delete a message for yourself (`scope: me`) or everyone |
 

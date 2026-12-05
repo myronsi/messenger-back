@@ -220,6 +220,7 @@ type Chat struct {
 	SuspendedAt            *time.Time
 	StaffSensitive         bool
 	PublicNameLocked       bool
+	EncryptedSince         *time.Time
 }
 
 type ChatBan struct {

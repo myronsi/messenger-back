@@ -175,7 +175,7 @@ func (r sharingRepo) SearchPublicGroups(ctx context.Context, f PublicGroupFilter
 			ClearedBeforeMessageID: row.ClearedBeforeMessageID, BackgroundKind: row.BackgroundKind,
 			BackgroundAttachmentID: row.BackgroundAttachmentID, BackgroundPreset: row.BackgroundPreset,
 			BackgroundColors: row.BackgroundColors, PublicName: row.PublicName, GroupMode: row.GroupMode,
-			CommentsEnabled: row.CommentsEnabled, CommentSlowMode: row.CommentSlowMode, Category: row.Category, Tags: row.Tags, Sensitive: row.Sensitive, Recommendable: row.Recommendable, SignPosts: row.SignPosts, SuspendedAt: row.SuspendedAt, StaffSensitive: row.StaffSensitive, PublicNameLocked: row.PublicNameLocked,
+			CommentsEnabled: row.CommentsEnabled, CommentSlowMode: row.CommentSlowMode, Category: row.Category, Tags: row.Tags, Sensitive: row.Sensitive, Recommendable: row.Recommendable, SignPosts: row.SignPosts, SuspendedAt: row.SuspendedAt, StaffSensitive: row.StaffSensitive, PublicNameLocked: row.PublicNameLocked, EncryptedSince: row.EncryptedSince,
 		}), MemberCount: int(row.MemberCount)}
 	}
 	return out, nil

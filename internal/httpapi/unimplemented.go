@@ -867,3 +867,7 @@ func (Unimplemented) ReauthenticateE2EE(w http.ResponseWriter, r *http.Request, 
 func (Unimplemented) ResolveSessionLimit(w http.ResponseWriter, r *http.Request, _ ResolveSessionLimitParams) {
 	notImplemented(w, r)
 }
+
+func (Unimplemented) EncryptChat(w http.ResponseWriter, r *http.Request, chatId ChatId, params EncryptChatParams) {
+	notImplemented(w, r)
+}

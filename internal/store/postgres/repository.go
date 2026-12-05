@@ -203,6 +203,7 @@ type Chat struct {
 	SuspendedAt            *time.Time
 	StaffSensitive         bool
 	PublicNameLocked       bool
+	EncryptedSince         *time.Time
 }
 
 func (c Chat) PostsHideAuthor() bool { return c.IsChannel() && !c.SignPosts }
@@ -333,6 +334,7 @@ type ChatRepository interface {
 	// CreateGroup creates the group and all its participants in one transaction.
 	CreateGroup(ctx context.Context, g NewGroup) (Chat, error)
 	Get(ctx context.Context, id int64) (Chat, error)
+	Encrypt(ctx context.Context, id int64) (chat Chat, switched bool, err error)
 	GroupMembersPage(ctx context.Context, chatID int64, query string, after *MemberCursor, limit int) ([]MemberEntry, int64, error)
 	CommonGroups(ctx context.Context, viewerID, userID int64, after *CommonGroupCursor, limit int) ([]CommonGroup, error)
 	// ListForUser returns the chats of a user, most recently changed first. limit is capped at 500.

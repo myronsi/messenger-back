@@ -2,6 +2,20 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.70
+
+- Encrypted direct chats (E2EE milestone 2, `docs/e2ee-chats.md`): `POST /chats/{chat_id}/encryption`
+  (`encryptChat`) switches a direct chat once both members finished setup (cross-signing keys and a backup version);
+  `409 e2ee_not_ready` otherwise, `501` without `E2EE_SERVER_NAME`. `Chat.encrypted_since` (nullable). System event
+  kind `encryption_enabled`.
+- `E2EEEnvelope` (Megolm). `SendMessageRequest` and the WebSocket `message` event take `encrypted` with `mentions` and
+  `mentions_all` for a `text` message; `EditMessageRequest` and the WebSocket `edit` event take `encrypted` instead of
+  `content` (`content` is no longer required). `Message.encrypted` and `ReplyPreview.encrypted` carry the envelope;
+  `content` is `null` for encrypted messages.
+- New error codes: `chat_encrypted` (plain send, edit, forward or import into an encrypted chat), `chat_not_encrypted`
+  (an envelope to a chat that did not switch), `e2ee_not_ready`. `sendMessage`, `editMessage`, `forwardMessage` and
+  `forwardMessages` now list `409`.
+
 ## 2.1.0-alpha.69
 
 - Behaviour only, no shape change. The approved QR poll repeats its `409 session_limit_reached` with the same

@@ -269,6 +269,7 @@ func (c *conn) sendRequest(ev clientEvent) messages.SendRequest {
 	return messages.SendRequest{
 		ChatID: ev.ChatID, SenderID: c.userID, ClientTempID: ev.ClientTempID, Type: ev.Message.Type,
 		Content: ev.Message.Content, AttachmentID: ev.Message.AttachmentID, ReplyTo: ev.Message.ReplyTo, ThreadRootID: ev.Message.ThreadRootID,
+		Encrypted: ev.Message.Encrypted, SessionID: c.sessionID, Mentions: ev.Message.Mentions, MentionsAll: ev.Message.MentionsAll,
 	}
 }
 
@@ -324,7 +325,13 @@ func (c *conn) handle(ev clientEvent) {
 	case "resend":
 		err = svc.Resend(ctx, c.userID, ev.ChatID, ev.Target.MessageID)
 	case "edit":
-		_, err = svc.Edit(ctx, c.userID, ev.ChatID, ev.Edit.MessageID, ev.Edit.Content)
+		if ev.Edit.Encrypted != nil {
+			_, err = svc.EditEncrypted(ctx, c.userID, ev.ChatID, ev.Edit.MessageID, messages.EncryptedEdit{
+				Envelope: *ev.Edit.Encrypted, SessionID: c.sessionID, Mentions: ev.Edit.Mentions, MentionsAll: ev.Edit.MentionsAll,
+			})
+		} else {
+			_, err = svc.Edit(ctx, c.userID, ev.ChatID, ev.Edit.MessageID, ev.Edit.Content)
+		}
 	case "delete":
 		err = svc.Delete(ctx, c.userID, ev.ChatID, ev.Delete.MessageID, ev.Delete.Scope)
 	case "read":
@@ -375,6 +382,12 @@ func errorCode(err error) (code, msg string) {
 		return "validation_failed", err.Error()
 	case errors.Is(err, messages.ErrRateLimited):
 		return "rate_limited", err.Error()
+	case errors.Is(err, messages.ErrChatEncrypted):
+		return "chat_encrypted", "the chat is end-to-end encrypted"
+	case errors.Is(err, messages.ErrChatNotEncrypted):
+		return "chat_not_encrypted", "the chat is not end-to-end encrypted"
+	case errors.Is(err, messages.ErrConflict):
+		return "conflict", err.Error()
 	}
 	return "internal_error", "something went wrong, try again"
 }

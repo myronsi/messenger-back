@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.69
+  version: 2.1.0-alpha.70
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2276,6 +2276,44 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+  /chats/{chat_id}/encryption:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+    post:
+      tags: [chats, e2ee]
+      operationId: encryptChat
+      summary: Switch a direct chat to end-to-end encryption
+      description: |
+        Either member may switch a direct chat once both members are ready: both uploaded cross-signing keys and
+        both have a key backup version. The switch is one-way. It sets `encrypted_since`, writes a system line
+        `encryption_enabled` and sends `chat_list_update` to both members. From then on the chat takes only
+        encrypted text (`SendMessageRequest.encrypted`); other sends answer `409 chat_encrypted`. Switching a chat
+        that is already encrypted answers `200` with the chat unchanged. Answers `501` while the server has no
+        `E2EE_SERVER_NAME`.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: The chat, now encrypted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Chat" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            `e2ee_not_ready` when a member has not finished setup; `conflict` for a group or channel, which cannot
+            be switched in this version.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "501":
+          description: The server has no `E2EE_SERVER_NAME`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /chats/{chat_id}/messages:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -2345,6 +2383,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /chats/{chat_id}/unsent:
@@ -2546,6 +2585,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
     delete:
       tags: [messages]
@@ -2605,6 +2645,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /chats/{chat_id}/messages/{message_id}/report:
@@ -3077,6 +3118,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /chats/{chat_id}/messages/delete:
@@ -8064,6 +8106,9 @@ components:
         - stale_epoch
         - limit_reached
         - reauth_required
+        - chat_encrypted
+        - chat_not_encrypted
+        - e2ee_not_ready
         - session_limit_reached
         - account_restricted
         - poll_closed
@@ -9675,6 +9720,22 @@ components:
             - $ref: "#/components/schemas/Id"
             - type: "null"
         sender_name: { type: string }
+    E2EEEnvelope:
+      type: object
+      description: |
+        In a chat with end-to-end encryption (`Chat.encrypted_since` set) a text message is sent as this envelope
+        instead of `content`: a Megolm event of the Matrix room `!<chat id>:<E2EE_SERVER_NAME>`. The server stores
+        and delivers it without reading it.
+      required: [algorithm, ciphertext, session_id, sender_key, device_id]
+      properties:
+        algorithm: { type: string, enum: [m.megolm.v1.aes-sha2] }
+        ciphertext: { type: string, minLength: 1, maxLength: 24576, description: Unpadded base64 }
+        session_id: { type: string, minLength: 1, maxLength: 128 }
+        sender_key: { type: string, minLength: 1, maxLength: 128, description: The sending device's Curve25519 key }
+        device_id:
+          type: string
+          format: uuid
+          description: The sending device, which is the sender's session. Must be the session that sends.
     ReplyPreview:
       type: object
       description: |
@@ -9698,6 +9759,9 @@ components:
             - $ref: "#/components/schemas/Attachment"
             - type: "null"
         is_deleted: { type: boolean }
+        encrypted:
+          description: The envelope of an encrypted message, which the client decrypts for the quote; absent otherwise.
+          $ref: "#/components/schemas/E2EEEnvelope"
         removed_by_moderation:
           type: boolean
           description: "`true` when moderation removed the answered message. Absent otherwise."
@@ -9780,7 +9844,12 @@ components:
           maxLength: 4096
           description: |
             Text, the caption of a file, the emoji of a sticker, or the plain-text summary of a poll, contact or
-            location (see `MessageType`); `null` when deleted.
+            location (see `MessageType`); `null` when deleted and for encrypted messages.
+        encrypted:
+          description: |
+            The envelope of an encrypted message (a `text` message in a chat with `encrypted_since`); absent for
+            other messages and when deleted. Chat-list previews and events carry it too: the client decrypts.
+          $ref: "#/components/schemas/E2EEEnvelope"
         attachment:
           oneOf:
             - $ref: "#/components/schemas/Attachment"
@@ -10069,7 +10138,7 @@ components:
         height: { type: [integer, "null"], minimum: 1 }
     SystemEventKind:
       type: string
-      enum: [group_created, member_added, member_joined, member_removed, member_left, call, message_pinned, message_unpinned, history_imported, history_import_ended, imported_note, group_renamed, group_avatar_changed, owner_transferred, chat_wallpaper_set]
+      enum: [group_created, member_added, member_joined, member_removed, member_left, call, message_pinned, message_unpinned, history_imported, history_import_ended, imported_note, group_renamed, group_avatar_changed, owner_transferred, chat_wallpaper_set, encryption_enabled]
     SystemEvent:
       type: object
       description: |
@@ -10190,6 +10259,23 @@ components:
       required: [client_temp_id, type]
       properties:
         client_temp_id: { $ref: "#/components/schemas/ClientTempId" }
+        encrypted:
+          description: |
+            The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. Only
+            with `type: text` and without `content`, attachments, sticker, drawings, poll, contact or location;
+            `reply_to` works as usual. In an encrypted chat a request without it answers `409 chat_encrypted`.
+          $ref: "#/components/schemas/E2EEEnvelope"
+        mentions:
+          type: array
+          description: |
+            With `encrypted` only: the user ids the text mentions, which the server cannot read. Each must be a
+            member of the chat.
+          maxItems: 50
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Id" }
+        mentions_all:
+          type: boolean
+          description: With `encrypted` only, in groups only, and only for owners and admins, as `@all` in text.
         type:
           type: string
           enum: [text, file, voice, sticker, poll, contact, location]
@@ -10322,12 +10408,24 @@ components:
             sticker_id: { not: {} }
     EditMessageRequest:
       type: object
-      required: [content]
+      description: Either `content` or, for an encrypted message, `encrypted`.
       properties:
         content:
           type: string
           maxLength: 4096
           description: New text, or the new caption of a file. Empty removes a file's caption; a text message rejects it.
+        encrypted:
+          description: |
+            The new envelope of your own encrypted message. It replaces the stored envelope, as `content` replaces
+            text. Plain `content` for a message in an encrypted chat answers `409 chat_encrypted`.
+          $ref: "#/components/schemas/E2EEEnvelope"
+        mentions:
+          type: array
+          description: With `encrypted` only; replaces the message's mentions.
+          maxItems: 50
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/Id" }
+        mentions_all: { type: boolean, description: With `encrypted` only. }
     ForwardMessageRequest:
       type: object
       required: [chat_ids]
@@ -10434,6 +10532,12 @@ components:
       properties:
         id: { $ref: "#/components/schemas/Id" }
         type: { $ref: "#/components/schemas/ChatType" }
+        encrypted_since:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            When the chat switched to end-to-end encryption (`POST /chats/{chat_id}/encryption`); `null` or absent
+            for a chat without it. Messages after this time are envelopes.
         name:
           type: string
           description: Display name of the peer or the group

@@ -90,6 +90,45 @@
             "attachment_id"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "title": "EncryptedMessageData",
+          "description": "A text message to a chat with end-to-end encryption (see SendMessageRequest.encrypted).",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "encrypted": {
+              "$ref": "../../openapi.yaml#/components/schemas/E2EEEnvelope"
+            },
+            "mentions": {
+              "type": "array",
+              "maxItems": 50,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "../../openapi.yaml#/components/schemas/Id"
+              }
+            },
+            "mentions_all": {
+              "type": "boolean"
+            },
+            "reply_to": {
+              "oneOf": [
+                {
+                  "$ref": "../../openapi.yaml#/components/schemas/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "encrypted"
+          ],
+          "additionalProperties": false
         }
       ]
     }

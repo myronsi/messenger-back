@@ -68,6 +68,7 @@ type Message struct {
 	MentionsAll  bool
 	Import       *Import
 	Payload      *string
+	Envelope     *string
 	ThreadRootID *int64
 	ParentID     *int64
 }
@@ -172,6 +173,7 @@ type MessageRepository interface {
 	Page(ctx context.Context, q PageQuery) (Page, error)
 	// Edit replaces the content of a message that is not deleted.
 	Edit(ctx context.Context, chatID, messageID int64, content string, at time.Time, mentions []int64, all bool) error
+	EditEnvelope(ctx context.Context, chatID, messageID int64, envelope string, at time.Time, mentions []int64, all bool) error
 	// Delete deletes the message for everyone: it keeps its id and shows as deleted.
 	Delete(ctx context.Context, chatID, messageID int64) error
 	Remove(ctx context.Context, chatID, messageID int64, reason ModerationRemoval) error
@@ -238,7 +240,7 @@ func (r *Messages) session(ctx context.Context) (context.Context, context.Cancel
 
 const messageColumns = `message_id, sender_id, type, content, attachment_id, reply_to, forwarded_from_message_id,
 forwarded_from_sender_id, forwarded_from_sender_name, edited_at, deleted, created_at, album_ids, sticker_id, mentions, mentions_all,
-import_id, import_sender, original_at, payload`
+import_id, import_sender, original_at, payload, envelope`
 
 const selectColumns = messageColumns + `, removed_by_moderation, moderation_reason_code, moderation_reason_text`
 
@@ -275,7 +277,7 @@ func scanMessageWith(chatID int64, scan func(dest ...any) bool, extra ...any) (M
 		originalAt *time.Time
 	)
 	dest := []any{&m.ID, &sender, &m.Type, &content, &attachment, &m.ReplyTo, &fwdID, &fwdSender, &fwdName, &edited, &deleted, &m.CreatedAt, &m.AlbumIDs, &m.StickerID, &m.Mentions, &all,
-		&importID, &importKey, &originalAt, &m.Payload, &removed, &modCode, &modText}
+		&importID, &importKey, &originalAt, &m.Payload, &m.Envelope, &removed, &modCode, &modText}
 	if !scan(append(dest, extra...)...) {
 		return Message{}, false
 	}
@@ -393,7 +395,7 @@ func (r *Messages) Insert(ctx context.Context, m Message) error {
 	return nil
 }
 
-const insertMessage = `INSERT INTO messages (chat_id, bucket, ` + messageColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const insertMessage = `INSERT INTO messages (chat_id, bucket, ` + messageColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 func insertValues(m Message, bucket int) []any {
 	var fwdID, fwdSender *int64
@@ -410,7 +412,7 @@ func insertValues(m Message, bucket int) []any {
 	return []any{
 		m.ChatID, bucket, m.ID, m.SenderID, m.Type, m.Content, m.AttachmentID, m.ReplyTo,
 		fwdID, fwdSender, fwdName, m.EditedAt, m.Deleted, m.CreatedAt, m.AlbumIDs, m.StickerID, mentionSet(m.Mentions), mentionsAll(m.MentionsAll),
-		importID, importKey, originalAt, m.Payload,
+		importID, importKey, originalAt, m.Payload, m.Envelope,
 	}
 }
 
@@ -470,6 +472,14 @@ func (r *Messages) Locate(ctx context.Context, messageID int64) (int64, error) {
 }
 
 func (r *Messages) Edit(ctx context.Context, chatID, messageID int64, content string, at time.Time, mentions []int64, all bool) error {
+	return r.edit(ctx, chatID, messageID, "content", content, at, mentions, all)
+}
+
+func (r *Messages) EditEnvelope(ctx context.Context, chatID, messageID int64, envelope string, at time.Time, mentions []int64, all bool) error {
+	return r.edit(ctx, chatID, messageID, "envelope", envelope, at, mentions, all)
+}
+
+func (r *Messages) edit(ctx context.Context, chatID, messageID int64, column, value string, at time.Time, mentions []int64, all bool) error {
 	ctx, cancel, sess, err := r.session(ctx)
 	if err != nil {
 		return err
@@ -485,8 +495,8 @@ func (r *Messages) Edit(ctx context.Context, chatID, messageID int64, content st
 	where, key := loc.key(chatID, messageID)
 	// Edits and deletes are lightweight transactions, so they are serialized per message: an edit racing a
 	// delete for everyone can never write the text back. Both are rare, so the extra round trips are fine.
-	applied, err := sess.Query(`UPDATE `+loc.table()+` SET content = ?, edited_at = ?, mentions = ?, mentions_all = ? WHERE `+where+` IF deleted = false`,
-		append([]any{content, at, mentionSet(mentions), mentionsAll(all)}, key...)...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
+	applied, err := sess.Query(`UPDATE `+loc.table()+` SET `+column+` = ?, edited_at = ?, mentions = ?, mentions_all = ? WHERE `+where+` IF deleted = false`,
+		append([]any{value, at, mentionSet(mentions), mentionsAll(all)}, key...)...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
 	if err != nil {
 		return fmt.Errorf("edit message: %w", err)
 	}
@@ -509,7 +519,7 @@ func (r *Messages) Delete(ctx context.Context, chatID, messageID int64) error {
 	where, key := loc.key(chatID, messageID)
 	// A lightweight transaction like Edit, so the two are serialized (mixing them with plain writes would
 	// order them by client timestamps instead). Deleting twice is harmless.
-	_, err = sess.Query(`UPDATE `+loc.table()+` SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null WHERE `+where+` IF EXISTS`,
+	_, err = sess.Query(`UPDATE `+loc.table()+` SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null, envelope = null WHERE `+where+` IF EXISTS`,
 		key...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
 	if err != nil {
 		return fmt.Errorf("delete message: %w", err)
@@ -528,7 +538,7 @@ func (r *Messages) Remove(ctx context.Context, chatID, messageID int64, reason M
 		return err
 	}
 	where, key := loc.key(chatID, messageID)
-	_, err = sess.Query(`UPDATE `+loc.table()+` SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null, removed_by_moderation = true, moderation_reason_code = ?, moderation_reason_text = ? WHERE `+where+` IF EXISTS`,
+	_, err = sess.Query(`UPDATE `+loc.table()+` SET deleted = true, content = null, attachment_id = null, album_ids = null, sticker_id = null, mentions = null, mentions_all = null, payload = null, envelope = null, removed_by_moderation = true, moderation_reason_code = ?, moderation_reason_text = ? WHERE `+where+` IF EXISTS`,
 		append([]any{reason.Code, reason.Text}, key...)...).WithContext(ctx).SerialConsistency(gocql.LocalSerial).MapScanCAS(map[string]any{})
 	if err != nil {
 		return fmt.Errorf("remove message: %w", err)
