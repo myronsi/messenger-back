@@ -372,6 +372,10 @@ type SendRequest struct {
 	Poll         *PollInput
 	Contact      *ContactInput
 	Location     *LocationInput
+	Encrypted    *Envelope
+	SessionID    uuid.UUID
+	Mentions     []int64
+	MentionsAll  bool
 }
 
 // Sent is the result of Send. Duplicate means the client_temp_id was used before; Message then carries the id
@@ -387,6 +391,12 @@ const MaxAlbumItems = 10
 func (s *Service) validateSend(r SendRequest) error {
 	if n := utf8.RuneCountInString(r.ClientTempID); n == 0 || n > 64 || !utf8.ValidString(r.ClientTempID) {
 		return invalid("client_temp_id must be 1 to 64 characters")
+	}
+	if r.Encrypted != nil {
+		return validateEncryptedSend(r)
+	}
+	if len(r.Mentions) > 0 || r.MentionsAll {
+		return invalid("mentions and mentions_all go only with encrypted")
 	}
 	if r.Content != nil && !validText(*r.Content, MaxContent) {
 		return invalid("content must be at most %d characters", MaxContent)
@@ -463,6 +473,9 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	}
 	if err != nil {
 		return Sent{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if err := checkEncryption(chat, r.Encrypted != nil); err != nil {
+		return Sent{}, err
 	}
 	var thread *commentPlace
 	if r.ThreadRootID != nil {
@@ -556,6 +569,11 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 	}
 	if chat.Type == postgres.ChatGroup && m.Content != nil && (m.Type == scylla.TypeText || m.Type == scylla.TypeFile) {
 		m.Mentions, m.MentionsAll = s.resolveMentions(ctx, r.ChatID, r.SenderID, *m.Content)
+	}
+	if r.Encrypted != nil {
+		envelope := r.Encrypted.encode()
+		m.Envelope = &envelope
+		m.Mentions, m.MentionsAll = s.encryptedMentions(ctx, chat, r.SenderID, members, r.Mentions, r.MentionsAll)
 	}
 	if err := s.linkAttachments(ctx, m, drawings); err != nil {
 		s.abandon(ctx, r, id, resumed)
@@ -846,10 +864,22 @@ func (s *Service) messageDrawings(ctx context.Context, m scylla.Message) (map[go
 
 // Edit replaces the text of the user's own text message.
 func (s *Service) Edit(ctx context.Context, userID, chatID, messageID int64, content string) (scylla.Message, error) {
-	empty := strings.TrimSpace(content) == ""
+	return s.edit(ctx, userID, chatID, messageID, content, nil)
+}
+
+// EditEncrypted replaces the envelope of the user's own encrypted message.
+func (s *Service) EditEncrypted(ctx context.Context, userID, chatID, messageID int64, e EncryptedEdit) (scylla.Message, error) {
+	if err := e.validate(); err != nil {
+		return scylla.Message{}, err
+	}
+	return s.edit(ctx, userID, chatID, messageID, "", &e)
+}
+
+func (s *Service) edit(ctx context.Context, userID, chatID, messageID int64, content string, enc *EncryptedEdit) (scylla.Message, error) {
+	empty := enc == nil && strings.TrimSpace(content) == ""
 	if empty {
 		content = ""
-	} else if !validText(content, MaxContent) {
+	} else if enc == nil && !validText(content, MaxContent) {
 		return scylla.Message{}, invalid("content must be 1 to %d characters", MaxContent)
 	}
 	if err := s.requireMember(ctx, chatID, userID); err != nil {
@@ -867,9 +897,10 @@ func (s *Service) Edit(ctx context.Context, userID, chatID, messageID int64, con
 	if err := s.allow(ctx, userID, moderation.Send); err != nil {
 		return scylla.Message{}, err
 	}
-	content, err = s.cleanEmoji(ctx, userID, content)
-	if err != nil {
-		return scylla.Message{}, err
+	if enc == nil {
+		if content, err = s.cleanEmoji(ctx, userID, content); err != nil {
+			return scylla.Message{}, err
+		}
 	}
 	if m.Deleted {
 		return scylla.Message{}, ErrNotFound
@@ -885,22 +916,51 @@ func (s *Service) Edit(ctx context.Context, userID, chatID, messageID int64, con
 	if err := s.requireNotBlocked(ctx, userID, chatID); err != nil {
 		return scylla.Message{}, err
 	}
-	at := s.now().UTC().Truncate(time.Millisecond)
-	var mentioned []int64
-	var mentionsAll, group bool
-	if chat, err := s.d.Store.Chats().Get(ctx, chatID); err == nil && chat.Type == postgres.ChatGroup {
-		group = true
-		mentioned, mentionsAll = s.resolveMentions(ctx, chatID, userID, content)
-	}
-	if err := s.d.Messages.Edit(ctx, chatID, messageID, content, at, mentioned, mentionsAll); errors.Is(err, scylla.ErrNotFound) {
+	chat, err := s.d.Store.Chats().Get(ctx, chatID)
+	if errors.Is(err, postgres.ErrNotFound) {
 		return scylla.Message{}, ErrNotFound
 	} else if err != nil {
 		return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	m.Content, m.EditedAt, m.Mentions, m.MentionsAll = &content, &at, mentioned, mentionsAll
-	urls := linkpreview.FindURLs(content, postgres.MaxMessageURLs)
-	if err := s.d.Store.Attachments().SetMessageURLs(context.WithoutCancel(ctx), chatID, messageID, urls, m.CreatedAt); err != nil {
-		s.d.Log.WarnContext(ctx, "link index", "error", err, "chat_id", chatID, "message_id", messageID)
+	if enc == nil && (chat.EncryptedSince != nil || m.Envelope != nil) {
+		return scylla.Message{}, ErrChatEncrypted
+	}
+	if enc != nil && m.Envelope == nil {
+		return scylla.Message{}, fmt.Errorf("%w: the message is not encrypted", ErrChatNotEncrypted)
+	}
+	at := s.now().UTC().Truncate(time.Millisecond)
+	group := chat.Type == postgres.ChatGroup
+	var mentioned []int64
+	var mentionsAll bool
+	if enc != nil {
+		var members []int64
+		if group {
+			if members, err = s.Members(ctx, chatID); err != nil {
+				return scylla.Message{}, err
+			}
+		}
+		mentioned, mentionsAll = s.encryptedMentions(ctx, chat, userID, members, enc.Mentions, enc.MentionsAll)
+		envelope := enc.Envelope.encode()
+		if err := s.d.Messages.EditEnvelope(ctx, chatID, messageID, envelope, at, mentioned, mentionsAll); errors.Is(err, scylla.ErrNotFound) {
+			return scylla.Message{}, ErrNotFound
+		} else if err != nil {
+			return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		m.Envelope, m.EditedAt, m.Mentions, m.MentionsAll = &envelope, &at, mentioned, mentionsAll
+	} else {
+		if group {
+			mentioned, mentionsAll = s.resolveMentions(ctx, chatID, userID, content)
+		}
+		if err := s.d.Messages.Edit(ctx, chatID, messageID, content, at, mentioned, mentionsAll); errors.Is(err, scylla.ErrNotFound) {
+			return scylla.Message{}, ErrNotFound
+		} else if err != nil {
+			return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		m.Content, m.EditedAt, m.Mentions, m.MentionsAll = &content, &at, mentioned, mentionsAll
+		urls := linkpreview.FindURLs(content, postgres.MaxMessageURLs)
+		if err := s.d.Store.Attachments().SetMessageURLs(context.WithoutCancel(ctx), chatID, messageID, urls, m.CreatedAt); err != nil {
+			s.d.Log.WarnContext(ctx, "link index", "error", err, "chat_id", chatID, "message_id", messageID)
+		}
 	}
 	if m.ThreadRootID != nil {
 		s.d.Notifier.CommentEdited(ctx, m)

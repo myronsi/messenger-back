@@ -13,7 +13,8 @@ Contract changes only. The backend changelog is `CHANGELOG.md` in the repository
   `content` (`content` is no longer required). `Message.encrypted` and `ReplyPreview.encrypted` carry the envelope;
   `content` is `null` for encrypted messages.
 - New error codes: `chat_encrypted` (plain send, edit, forward or import into an encrypted chat), `chat_not_encrypted`
-  (an envelope to a chat that did not switch), `e2ee_not_ready`.
+  (an envelope to a chat that did not switch), `e2ee_not_ready`. `sendMessage`, `editMessage`, `forwardMessage` and
+  `forwardMessages` now list `409`.
 
 ## 2.1.0-alpha.69
 

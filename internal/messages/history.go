@@ -290,6 +290,9 @@ func (s *Service) forwardSources(ctx context.Context, userID, chatID int64, mess
 		if err != nil {
 			return nil, err
 		}
+		if src.Envelope != nil {
+			return nil, ErrChatEncrypted
+		}
 		if src.Type == scylla.TypeSystem || src.Deleted {
 			return nil, invalid("this message cannot be forwarded")
 		}
@@ -340,6 +343,13 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 	if err := s.allow(ctx, userID, moderation.Send); err != nil {
 		return nil, err
 	}
+	if from, err := s.d.Store.Chats().Get(ctx, chatID); errors.Is(err, postgres.ErrNotFound) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	} else if from.EncryptedSince != nil {
+		return nil, ErrChatEncrypted
+	}
 	sources, err := s.forwardSources(ctx, userID, chatID, messageIDs)
 	if err != nil {
 		return nil, err
@@ -370,6 +380,9 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 		chat, members, err := s.chatAndMembers(ctx, chatID)
 		if err != nil {
 			return nil, err
+		}
+		if chat.EncryptedSince != nil {
+			return nil, ErrChatEncrypted
 		}
 		if err := s.mayPost(ctx, chat, userID); err != nil {
 			return nil, err

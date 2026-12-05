@@ -282,6 +282,7 @@ func PresentReplyPreview(o ReplyOrigin, basePath string) ReplyPreview {
 		excerpt := string(text[:min(len(text), replyExcerpt)])
 		out.Content = &excerpt
 	}
+	out.Encrypted = presentEnvelope(m.Envelope)
 	if o.Attachment != nil {
 		a := withDrawing(PresentAttachment(*o.Attachment, m.Type, basePath), o.Drawing)
 		out.Attachment = &a
@@ -295,6 +296,9 @@ func PresentMessage(m scylla.Message, p MessageParts) Message {
 		Id: FormatID(m.ID), ChatId: FormatID(m.ChatID), Type: MessageType(m.Type),
 		Content: m.Content, ReplyTo: formatIDPtr(m.ReplyTo), CreatedAt: utc(m.CreatedAt),
 		IsDeleted: m.Deleted, Reactions: make([]Reaction, 0, len(p.Reactions)), ReadBy: p.ReadBy,
+	}
+	if !m.Deleted {
+		out.Encrypted = presentEnvelope(m.Envelope)
 	}
 	if p.Stats != nil && !m.Deleted {
 		views := int(p.Stats.Views)

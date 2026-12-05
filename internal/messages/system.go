@@ -12,16 +12,17 @@ import (
 )
 
 const (
-	SystemGroupCreated     = "group_created"
-	SystemMemberAdded      = "member_added"
-	SystemMemberJoined     = "member_joined"
-	SystemMemberRemoved    = "member_removed"
-	SystemMemberLeft       = "member_left"
-	SystemCall             = "call"
-	SystemGroupRenamed     = "group_renamed"
-	SystemGroupAvatar      = "group_avatar_changed"
-	SystemOwnerTransferred = "owner_transferred"
-	SystemChatWallpaper    = "chat_wallpaper_set"
+	SystemGroupCreated      = "group_created"
+	SystemMemberAdded       = "member_added"
+	SystemMemberJoined      = "member_joined"
+	SystemMemberRemoved     = "member_removed"
+	SystemMemberLeft        = "member_left"
+	SystemCall              = "call"
+	SystemGroupRenamed      = "group_renamed"
+	SystemGroupAvatar       = "group_avatar_changed"
+	SystemOwnerTransferred  = "owner_transferred"
+	SystemChatWallpaper     = "chat_wallpaper_set"
+	SystemEncryptionEnabled = "encryption_enabled"
 )
 
 type SystemEvent struct {

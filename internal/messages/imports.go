@@ -190,6 +190,9 @@ func (s *Service) StartImport(ctx context.Context, r StartImport) (ChatImport, e
 	if err != nil {
 		return ChatImport{}, err
 	}
+	if pc.chat.EncryptedSince != nil {
+		return ChatImport{}, ErrChatEncrypted
+	}
 	if err := s.requireMayImport(ctx, r.UserID, pc); err != nil {
 		return ChatImport{}, err
 	}
@@ -376,6 +379,11 @@ func (s *Service) AddImportBatch(ctx context.Context, userID, importID int64, fr
 	}
 	if imp.State != postgres.ImportRunning {
 		return 0, invalid("the import is not running")
+	}
+	if chat, err := s.d.Store.Chats().Get(ctx, imp.ChatID); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	} else if chat.EncryptedSince != nil {
+		return 0, ErrChatEncrypted
 	}
 	if from < imp.NextIndex && from+len(batch) <= imp.NextIndex {
 		return imp.NextIndex, nil

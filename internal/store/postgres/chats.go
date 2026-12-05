@@ -46,6 +46,7 @@ func chatFrom(c sqlcdb.Chat) Chat {
 		SuspendedAt:            c.SuspendedAt,
 		StaffSensitive:         c.StaffSensitive,
 		PublicNameLocked:       c.PublicNameLocked,
+		EncryptedSince:         c.EncryptedSince,
 	}
 }
 
@@ -176,6 +177,26 @@ func (r chatRepo) Get(ctx context.Context, id int64) (Chat, error) {
 		return Chat{}, mapError(err)
 	}
 	return chatFrom(c), nil
+}
+
+func (r chatRepo) Encrypt(ctx context.Context, id int64) (Chat, bool, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	c, err := r.s.q.EncryptChat(ctx, id)
+	if err == nil {
+		return chatFrom(c), true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Chat{}, false, mapError(err)
+	}
+	c, err = r.s.q.GetChat(ctx, id)
+	if err != nil {
+		return Chat{}, false, mapError(err)
+	}
+	if c.EncryptedSince == nil {
+		return Chat{}, false, ErrConflict
+	}
+	return chatFrom(c), false, nil
 }
 
 func (r chatRepo) ListForUser(ctx context.Context, userID int64, limit int) ([]Chat, error) {

@@ -4,6 +4,8 @@ Milestone 1 of end-to-end encryption: the server stores public keys and passes e
 
 The front end keeps the setup flow behind a flag until milestone 2, so production holds no key data in milestone 1.
 
+Milestone 2, encrypted direct chats, is in `docs/e2ee-chats.md`.
+
 ## Identities
 
 | Matrix name | Here |

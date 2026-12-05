@@ -369,6 +369,14 @@ func (m *MessageServer) SendMessage(w http.ResponseWriter, r *http.Request, chat
 	if !kindRequest(w, body, &req) {
 		return
 	}
+	if body.Encrypted != nil {
+		e := envelopeFrom(*body.Encrypted)
+		req.Encrypted, req.SessionID = &e, p.SessionID
+	}
+	if req.Mentions, ok = mentionIDs(w, body.Mentions); !ok {
+		return
+	}
+	req.MentionsAll = body.MentionsAll != nil && *body.MentionsAll
 	if !allow(w, r, m.o.Limiter, RateSend, strconv.FormatInt(p.UserID, 10), m.o.Log) {
 		m.o.Service.KeepUnsent(r.Context(), req, messages.ErrRateLimited)
 		return
@@ -410,11 +418,23 @@ func (m *MessageServer) EditMessage(w http.ResponseWriter, r *http.Request, mess
 		serviceError(w, r, m.o.Log, "locate message", err)
 		return
 	}
-	if body.Content == nil {
-		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "content", Message: "required"})
+	var edited scylla.Message
+	switch {
+	case body.Encrypted != nil && body.Content == nil:
+		mentions, ok := mentionIDs(w, body.Mentions)
+		if !ok {
+			return
+		}
+		edited, err = m.o.Service.EditEncrypted(r.Context(), p.UserID, chat, id, messages.EncryptedEdit{
+			Envelope: envelopeFrom(*body.Encrypted), SessionID: p.SessionID,
+			Mentions: mentions, MentionsAll: body.MentionsAll != nil && *body.MentionsAll,
+		})
+	case body.Content != nil && body.Encrypted == nil && body.Mentions == nil && body.MentionsAll == nil:
+		edited, err = m.o.Service.Edit(r.Context(), p.UserID, chat, id, *body.Content)
+	default:
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "content", Message: "either content or encrypted is required"})
 		return
 	}
-	edited, err := m.o.Service.Edit(r.Context(), p.UserID, chat, id, *body.Content)
 	if err != nil {
 		serviceError(w, r, m.o.Log, "edit message", err)
 		return
@@ -457,6 +477,29 @@ func (m *MessageServer) DeleteMessage(w http.ResponseWriter, r *http.Request, me
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func mentionIDs(w http.ResponseWriter, list *[]Id) ([]int64, bool) {
+	if list == nil {
+		return nil, true
+	}
+	return parseIDs(w, "mentions", *list)
+}
+
+func envelopeFrom(e E2EEEnvelope) messages.Envelope {
+	return messages.Envelope{
+		Algorithm: string(e.Algorithm), Ciphertext: e.Ciphertext, SessionID: e.SessionId, SenderKey: e.SenderKey, DeviceID: e.DeviceId,
+	}
+}
+
+func presentEnvelope(raw *string) *E2EEEnvelope {
+	e, ok := messages.ParseEnvelope(raw)
+	if !ok {
+		return nil
+	}
+	return &E2EEEnvelope{
+		Algorithm: E2EEEnvelopeAlgorithm(e.Algorithm), Ciphertext: e.Ciphertext, SessionId: e.SessionID, SenderKey: e.SenderKey, DeviceId: e.DeviceID,
+	}
 }
 
 func parseIDs(w http.ResponseWriter, field string, list []Id) ([]int64, bool) {

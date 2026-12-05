@@ -65,13 +65,19 @@ type messageData struct {
 	AttachmentID *uuid.UUID `json:"-"`
 	ReplyTo      *int64     `json:"-"`
 	ThreadRootID *int64     `json:"-"`
+	Encrypted    *messages.Envelope
+	Mentions     []int64
+	MentionsAll  bool
 }
 
 type targetData struct{ MessageID int64 }
 
 type editData struct {
-	MessageID int64
-	Content   string
+	MessageID   int64
+	Content     string
+	Encrypted   *messages.Envelope
+	Mentions    []int64
+	MentionsAll bool
 }
 
 type deleteData struct {
@@ -126,6 +132,24 @@ func parseID(s *string, field string) (int64, error) {
 		return 0, fmt.Errorf("%s must be a decimal id", field)
 	}
 	return id, nil
+}
+
+func optionalIDs(list *[]string, field string) ([]int64, error) {
+	if list == nil {
+		return nil, nil
+	}
+	if len(*list) > messages.MaxMentions {
+		return nil, fmt.Errorf("%s must contain at most %d items", field, messages.MaxMentions)
+	}
+	out := make([]int64, len(*list))
+	for i := range *list {
+		id, err := parseID(&(*list)[i], field)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = id
+	}
+	return out, nil
 }
 
 func optionalID(raw json.RawMessage, field string) (*int64, error) {
@@ -185,16 +209,25 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 	switch env.Type {
 	case "message":
 		var d struct {
-			Type         string          `json:"type"`
-			Content      *string         `json:"content"`
-			AttachmentID *string         `json:"attachment_id"`
-			ReplyTo      json.RawMessage `json:"reply_to"`
-			ThreadRootID json.RawMessage `json:"thread_root_id"`
+			Type         string             `json:"type"`
+			Content      *string            `json:"content"`
+			AttachmentID *string            `json:"attachment_id"`
+			ReplyTo      json.RawMessage    `json:"reply_to"`
+			ThreadRootID json.RawMessage    `json:"thread_root_id"`
+			Encrypted    *messages.Envelope `json:"encrypted"`
+			Mentions     *[]string          `json:"mentions"`
+			MentionsAll  *bool              `json:"mentions_all"`
 		}
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the message event")
 		}
-		m := &messageData{Type: d.Type, Content: d.Content}
+		if d.Encrypted == nil && (d.Mentions != nil || d.MentionsAll != nil) {
+			return clientEvent{}, fail("mentions and mentions_all go only with encrypted")
+		}
+		m := &messageData{Type: d.Type, Content: d.Content, Encrypted: d.Encrypted, MentionsAll: d.MentionsAll != nil && *d.MentionsAll}
+		if m.Mentions, err = optionalIDs(d.Mentions, "mentions"); err != nil {
+			return clientEvent{}, fail("%s", err)
+		}
 		if m.ReplyTo, err = optionalID(d.ReplyTo, "reply_to"); err != nil {
 			return clientEvent{}, fail("%s", err)
 		}
@@ -203,10 +236,19 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 		}
 		switch d.Type {
 		case "text":
+			if d.Encrypted != nil {
+				if d.AttachmentID != nil || d.Content != nil || m.ThreadRootID != nil {
+					return clientEvent{}, fail("an encrypted message has no content, attachment_id or thread_root_id")
+				}
+				break
+			}
 			if d.AttachmentID != nil || d.Content == nil || *d.Content == "" {
 				return clientEvent{}, fail("a text message has content and no attachment_id")
 			}
 		case "file", "voice":
+			if d.Encrypted != nil {
+				return clientEvent{}, fail("an encrypted message has type text")
+			}
 			if d.AttachmentID == nil {
 				return clientEvent{}, fail("a %s message needs attachment_id", d.Type)
 			}
@@ -236,8 +278,11 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 		ev.Target = &targetData{MessageID: id}
 	case "edit":
 		var d struct {
-			MessageID *string `json:"message_id"`
-			Content   *string `json:"content"`
+			MessageID   *string            `json:"message_id"`
+			Content     *string            `json:"content"`
+			Encrypted   *messages.Envelope `json:"encrypted"`
+			Mentions    *[]string          `json:"mentions"`
+			MentionsAll *bool              `json:"mentions_all"`
 		}
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the edit event")
@@ -245,6 +290,20 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 		id, err := parseID(d.MessageID, "message_id")
 		if err != nil {
 			return clientEvent{}, fail("%s", err)
+		}
+		if d.Encrypted != nil {
+			if d.Content != nil {
+				return clientEvent{}, fail("an edit has content or encrypted, not both")
+			}
+			mentions, err := optionalIDs(d.Mentions, "mentions")
+			if err != nil {
+				return clientEvent{}, fail("%s", err)
+			}
+			ev.Edit = &editData{MessageID: id, Encrypted: d.Encrypted, Mentions: mentions, MentionsAll: d.MentionsAll != nil && *d.MentionsAll}
+			break
+		}
+		if d.Mentions != nil || d.MentionsAll != nil {
+			return clientEvent{}, fail("mentions and mentions_all go only with encrypted")
 		}
 		if d.Content == nil || utf8.RuneCountInString(*d.Content) > 4096 {
 			return clientEvent{}, fail("content must be at most 4096 characters")

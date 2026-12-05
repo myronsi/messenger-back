@@ -58,6 +58,10 @@ func PresentChat(v chats.View, basePath string) Chat {
 		Id: FormatID(c.ID), Type: ChatType(c.Type), IsPinned: v.Entry.PinnedAt != nil,
 		IsArchived: v.Entry.ArchivedAt != nil, IsRequest: v.Entry.IsRequest, UnreadCount: int(v.Unread), UnreadMentionsCount: v.UnreadMentions, PinnedMessageCount: v.PinnedMessages, CreatedAt: utc(c.CreatedAt),
 	}
+	if c.EncryptedSince != nil {
+		since := utc(*c.EncryptedSince)
+		out.EncryptedSince = &since
+	}
 	if v.Entry.PinnedAt != nil && v.Entry.PinPosition != nil {
 		position := int(*v.Entry.PinPosition)
 		out.PinPosition = &position
@@ -153,6 +157,10 @@ func serviceError(w http.ResponseWriter, r *http.Request, log *slog.Logger, what
 		WriteProblem(w, http.StatusConflict, ErrorCodeAlreadyExists, details()...)
 	case errors.Is(err, chats.ErrLimit), errors.Is(err, messages.ErrLimit):
 		WriteProblem(w, http.StatusConflict, ErrorCodeLimitReached, details()...)
+	case errors.Is(err, messages.ErrChatEncrypted):
+		WriteProblem(w, http.StatusConflict, ErrorCodeChatEncrypted, details()...)
+	case errors.Is(err, messages.ErrChatNotEncrypted):
+		WriteProblem(w, http.StatusConflict, ErrorCodeChatNotEncrypted, details()...)
 	case errors.Is(err, chats.ErrConflict), errors.Is(err, messages.ErrConflict):
 		WriteProblem(w, http.StatusConflict, ErrorCodeConflict, details()...)
 	case errors.Is(err, messages.ErrInvalid):

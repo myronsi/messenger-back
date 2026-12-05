@@ -127,3 +127,8 @@ LIMIT 1;
 
 -- name: ListParticipantIDs :many
 SELECT user_id FROM participants WHERE chat_id = @chat_id ORDER BY user_id;
+
+-- name: EncryptChat :one
+UPDATE chats SET encrypted_since = now()
+WHERE id = @id AND type = 'direct' AND encrypted_since IS NULL
+RETURNING *;

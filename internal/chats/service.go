@@ -126,6 +126,7 @@ type Deps struct {
 	Calls      CallHooks
 	Moderation Moderation
 	Audience   audience.Gate
+	E2EE       E2EEReadiness
 	Log        *slog.Logger
 }
 

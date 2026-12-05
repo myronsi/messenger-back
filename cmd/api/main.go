@@ -217,10 +217,14 @@ func run() error {
 		ProfileChanged: rt.profileChanged,
 		Imports:        pg.Imports(),
 	})
+	var e2eeReady chats.E2EEReadiness
+	if e2eeSvc != nil {
+		e2eeReady = e2eeSvc
+	}
 	chatSvc := chats.New(chats.Deps{
 		Store: pg, Messages: rt.store, Unread: rt.unread, Members: rt.members, Sender: rt.messages,
 		Directory: rt.directory, Notifier: rt.fanout, Events: rt.events, Changes: pg.Sync(), DeleteFile: storage.Delete, Calls: callHooks,
-		Moderation: modSvc, Log: log,
+		Moderation: modSvc, E2EE: e2eeReady, Log: log,
 	})
 	rt.messages.SetRequestAccepted(chatSvc.RequestAccepted)
 	personal := &httpapi.Personal{Store: pg, Media: mediaSvc, Notifier: rt.fanout, BasePath: cfg.HTTP.BasePath, Log: log}
