@@ -3,8 +3,13 @@ package e2ee
 import "encoding/json"
 
 type Reauth struct {
-	Password string `json:"password"`
-	Code     string `json:"code,omitempty"`
+	Password         string `json:"password,omitempty"`
+	RecoveryVerifier string `json:"recovery_verifier,omitempty"`
+	Code             string `json:"code,omitempty"`
+}
+
+type ReauthGrant struct {
+	ExpiresIn int `json:"expires_in"`
 }
 
 type UploadRequest struct {

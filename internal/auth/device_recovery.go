@@ -354,7 +354,7 @@ func (s *Service) CancelDeviceRecovery(ctx context.Context, c Client, id string)
 	return s.store.RecoveryRequests().Cancel(ctx, s.recoveryHash(id))
 }
 
-func (s *Service) CompleteDeviceRecovery(ctx context.Context, c Client, id, password string) (*TokenSet, error) {
+func (s *Service) CompleteDeviceRecovery(ctx context.Context, c Client, id, password string, recoveryVerifier ...string) (*TokenSet, error) {
 	if err := s.take(ctx, RuleResetIP, c.ipString()); err != nil {
 		return nil, err
 	}
@@ -362,6 +362,10 @@ func (s *Service) CompleteDeviceRecovery(ctx context.Context, c Client, id, pass
 		return nil, ErrRecoveryKey
 	}
 	if err := validatePassword(password); err != nil {
+		return nil, err
+	}
+	key, keyHash, err := s.issueRecoveryKey(optional(recoveryVerifier))
+	if err != nil {
 		return nil, err
 	}
 	r, err := s.store.RecoveryRequests().Get(ctx, s.recoveryHash(id))
@@ -375,7 +379,6 @@ func (s *Service) CompleteDeviceRecovery(ctx context.Context, c Client, id, pass
 	if err != nil {
 		return nil, err
 	}
-	key, keyHash := s.newRecoveryKey()
 	reset, err := s.store.RecoveryRequests().Complete(ctx, r, hash, keyHash, s.recoveryApprovalMaxAge)
 	if errors.Is(err, postgres.ErrNotFound) || errors.Is(err, postgres.ErrConflict) {
 		return nil, ErrRecoveryKey

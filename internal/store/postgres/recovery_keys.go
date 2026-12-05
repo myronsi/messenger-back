@@ -15,8 +15,19 @@ var ErrRecoveryLocked = errors.New("recovery security delay is active")
 // RecoveryKey contains server-side metadata, never a plaintext recovery key.
 type RecoveryKey struct {
 	Hash        *string
+	Kind        *string
 	CreatedAt   *time.Time
 	LockedUntil *time.Time
+}
+
+const (
+	RecoveryKeyServer = "server"
+	RecoveryKeyDevice = "device"
+)
+
+type RecoveryKeyHash struct {
+	Hash string
+	Kind string
 }
 
 // RecoveryProof pins the authentication state checked before a transaction starts.
@@ -45,10 +56,10 @@ func (p RecoveryProof) Pin() PinnedProof {
 }
 
 type RecoveryKeyRepository interface {
-	Register(context.Context, string, string, string, string, Consent) (User, error)
+	Register(context.Context, string, string, string, RecoveryKeyHash, Consent) (User, error)
 	Get(context.Context, int64) (RecoveryKey, error)
-	Replace(context.Context, int64, RecoveryProof, string) error
-	Reset(context.Context, int64, string, RecoveryProof, string, string) (PasswordReset, error)
+	Replace(context.Context, int64, RecoveryProof, RecoveryKeyHash) error
+	Reset(context.Context, int64, string, RecoveryProof, string, RecoveryKeyHash) (PasswordReset, error)
 }
 
 type recoveryKeyRepo struct{ s *Store }
@@ -59,7 +70,7 @@ func (r recoveryKeyRepo) transaction(ctx context.Context, fn func(context.Contex
 	return r.s.inRawTx(ctx, fn)
 }
 
-func (r recoveryKeyRepo) Register(ctx context.Context, username, name, passwordHash, keyHash string, consent Consent) (User, error) {
+func (r recoveryKeyRepo) Register(ctx context.Context, username, name, passwordHash string, key RecoveryKeyHash, consent Consent) (User, error) {
 	var out User
 	err := r.transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		q := sqlcdb.New(tx)
@@ -76,7 +87,7 @@ func (r recoveryKeyRepo) Register(ctx context.Context, username, name, passwordH
 		if err = q.EnsurePrivacySettings(ctx, u.ID); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, "INSERT INTO user_recovery_keys(user_id,key_hash) VALUES($1,$2)", u.ID, keyHash); err != nil {
+		if _, err = tx.Exec(ctx, "INSERT INTO user_recovery_keys(user_id,key_hash,kind) VALUES($1,$2,$3)", u.ID, key.Hash, key.Kind); err != nil {
 			return err
 		}
 		out = userFrom(u)
@@ -89,9 +100,9 @@ func (r recoveryKeyRepo) Get(ctx context.Context, uid int64) (RecoveryKey, error
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
 	var out RecoveryKey
-	err := r.s.pool.QueryRow(ctx, `SELECT k.key_hash,k.created_at,s.recovery_locked_until FROM users u
+	err := r.s.pool.QueryRow(ctx, `SELECT k.key_hash,k.kind,k.created_at,s.recovery_locked_until FROM users u
  LEFT JOIN user_recovery_keys k ON k.user_id=u.id
- LEFT JOIN user_security_settings s ON s.user_id=u.id WHERE u.id=$1`, uid).Scan(&out.Hash, &out.CreatedAt, &out.LockedUntil)
+ LEFT JOIN user_security_settings s ON s.user_id=u.id WHERE u.id=$1`, uid).Scan(&out.Hash, &out.Kind, &out.CreatedAt, &out.LockedUntil)
 	return out, mapError(err)
 }
 
@@ -138,7 +149,7 @@ func consumeRecoveryFactor(ctx context.Context, tx pgx.Tx, uid int64, hash *stri
 	return nil
 }
 
-func (r recoveryKeyRepo) Replace(ctx context.Context, uid int64, proof RecoveryProof, keyHash string) error {
+func (r recoveryKeyRepo) Replace(ctx context.Context, uid int64, proof RecoveryProof, key RecoveryKeyHash) error {
 	return r.transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		locked, err := lockRecoveryState(ctx, tx, uid, proof)
 		if err != nil {
@@ -150,15 +161,15 @@ func (r recoveryKeyRepo) Replace(ctx context.Context, uid int64, proof RecoveryP
 		if err = consumeRecoveryFactor(ctx, tx, uid, proof.BackupCodeHash); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO user_recovery_keys(user_id,key_hash) VALUES($1,$2)
-  ON CONFLICT(user_id) DO UPDATE SET key_hash=excluded.key_hash,created_at=now()`, uid, keyHash)
+		_, err = tx.Exec(ctx, `INSERT INTO user_recovery_keys(user_id,key_hash,kind) VALUES($1,$2,$3)
+  ON CONFLICT(user_id) DO UPDATE SET key_hash=excluded.key_hash,kind=excluded.kind,created_at=now()`, uid, key.Hash, key.Kind)
 		return err
 	})
 }
 
 // Reset consumes the key and optional 2FA backup code, sets the password, rotates
 // the key, revokes sessions and invalidates outstanding legacy tokens atomically.
-func (r recoveryKeyRepo) Reset(ctx context.Context, uid int64, expectedHash string, proof RecoveryProof, passwordHash, newKeyHash string) (PasswordReset, error) {
+func (r recoveryKeyRepo) Reset(ctx context.Context, uid int64, expectedHash string, proof RecoveryProof, passwordHash string, newKey RecoveryKeyHash) (PasswordReset, error) {
 	var out PasswordReset
 	err := r.transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := lockRecoveryState(ctx, tx, uid, proof); err != nil {
@@ -175,7 +186,7 @@ func (r recoveryKeyRepo) Reset(ctx context.Context, uid int64, expectedHash stri
 			return err
 		}
 		var err error
-		out, err = finishRecovery(ctx, tx, uid, passwordHash, newKeyHash, "recovery_key")
+		out, err = finishRecovery(ctx, tx, uid, passwordHash, newKey, "recovery_key")
 		return err
 	})
 	return out, err

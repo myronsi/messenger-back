@@ -47,7 +47,7 @@ type RecoveryRequestRepository interface {
 	GetForApproval(context.Context, string) (DeviceRecovery, error)
 	Cancel(context.Context, string) error
 	Decide(context.Context, string, int64, RecoveryDecision) (string, error)
-	Complete(context.Context, DeviceRecovery, string, string, time.Duration) (PasswordReset, error)
+	Complete(context.Context, DeviceRecovery, string, RecoveryKeyHash, time.Duration) (PasswordReset, error)
 }
 
 type recoveryRequestRepo struct{ s *Store }
@@ -214,12 +214,12 @@ func (r recoveryRequestRepo) Decide(ctx context.Context, hash string, uid int64,
 // finishRecovery is called after a method's proof and one-time capability are
 // locked and verified in the same transaction. Every method gets the same delay
 // and session revocation; no method can bypass second-factor checks.
-func finishRecovery(ctx context.Context, tx pgx.Tx, uid int64, password, key, method string) (PasswordReset, error) {
+func finishRecovery(ctx context.Context, tx pgx.Tx, uid int64, password string, key RecoveryKeyHash, method string) (PasswordReset, error) {
 	var out PasswordReset
 	if _, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2 WHERE id=$1`, uid, password); err != nil {
 		return out, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO user_recovery_keys(user_id,key_hash) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET key_hash=excluded.key_hash,created_at=now()`, uid, key); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO user_recovery_keys(user_id,key_hash,kind) VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET key_hash=excluded.key_hash,kind=excluded.kind,created_at=now()`, uid, key.Hash, key.Kind); err != nil {
 		return out, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE user_security_settings SET recovery_locked_until=now()+interval '24 hours' WHERE user_id=$1`, uid); err != nil {
@@ -258,7 +258,7 @@ func finishRecovery(ctx context.Context, tx pgx.Tx, uid int64, password, key, me
 	return PasswordReset{UserID: uid, RevokedSessions: ids}, err
 }
 
-func (r recoveryRequestRepo) Complete(ctx context.Context, request DeviceRecovery, password, key string, maxAge time.Duration) (PasswordReset, error) {
+func (r recoveryRequestRepo) Complete(ctx context.Context, request DeviceRecovery, password string, key RecoveryKeyHash, maxAge time.Duration) (PasswordReset, error) {
 	var out PasswordReset
 	err := r.s.inRawTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := lockPinnedState(ctx, tx, request.UserID, request.Proof); err != nil {

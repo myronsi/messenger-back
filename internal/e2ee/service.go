@@ -111,7 +111,8 @@ type Principal struct {
 }
 
 type Reauthenticator interface {
-	Reauthenticate(ctx context.Context, userID int64, password, code string) error
+	Reauthenticate(ctx context.Context, userID int64, sessionID uuid.UUID, password, recoveryVerifier, code string) (time.Duration, error)
+	ReauthGranted(ctx context.Context, userID int64, sessionID uuid.UUID) (bool, error)
 }
 
 type Notifier interface {
@@ -157,11 +158,36 @@ func storeError(err error) error {
 	return err
 }
 
-func (s *Service) reauthenticate(ctx context.Context, userID int64, a *Reauth) error {
-	if a == nil || a.Password == "" || s.reauth == nil {
+func (s *Service) reauthenticate(ctx context.Context, p Principal, a *Reauth) error {
+	if s.reauth == nil {
 		return ErrReauthRequired
 	}
-	return s.reauth.Reauthenticate(ctx, userID, a.Password, a.Code)
+	if a != nil && (a.Password != "" || a.RecoveryVerifier != "") {
+		_, err := s.reauth.Reauthenticate(ctx, p.UserID, p.SessionID, a.Password, a.RecoveryVerifier, a.Code)
+		return err
+	}
+	granted, err := s.reauth.ReauthGranted(ctx, p.UserID, p.SessionID)
+	if err != nil {
+		return err
+	}
+	if !granted {
+		return ErrReauthRequired
+	}
+	return nil
+}
+
+func (s *Service) Reauthenticate(ctx context.Context, p Principal, a Reauth) (ReauthGrant, error) {
+	if s.reauth == nil || a.Password == "" && a.RecoveryVerifier == "" {
+		return ReauthGrant{}, ErrReauthRequired
+	}
+	if a.Password != "" && a.RecoveryVerifier != "" {
+		return ReauthGrant{}, invalid("send either password or recovery_verifier")
+	}
+	ttl, err := s.reauth.Reauthenticate(ctx, p.UserID, p.SessionID, a.Password, a.RecoveryVerifier, a.Code)
+	if err != nil {
+		return ReauthGrant{}, err
+	}
+	return ReauthGrant{ExpiresIn: int(ttl / time.Second)}, nil
 }
 
 func (s *Service) deviceListChanged(ctx context.Context, userIDs ...int64) {
@@ -663,7 +689,7 @@ func (s *Service) UploadSigningKeys(ctx context.Context, p Principal, req Signin
 		return nil
 	}
 	if replacing {
-		if err := s.reauthenticate(ctx, p.UserID, req.Auth); err != nil {
+		if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
 			return err
 		}
 	}
@@ -1025,7 +1051,7 @@ func (s *Service) SetAccountData(ctx context.Context, p Principal, dataType stri
 	case sameJSON(existing, stored):
 		return nil
 	default:
-		if err := s.reauthenticate(ctx, p.UserID, req.Auth); err != nil {
+		if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
 			return err
 		}
 	}
@@ -1079,7 +1105,7 @@ func (s *Service) CreateBackup(ctx context.Context, p Principal, req BackupVersi
 	case err != nil:
 		return BackupVersionCreated{}, err
 	default:
-		if err := s.reauthenticate(ctx, p.UserID, req.Auth); err != nil {
+		if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
 			return BackupVersionCreated{}, err
 		}
 		expected = &current.Version
@@ -1139,7 +1165,7 @@ func (s *Service) UpdateBackup(ctx context.Context, p Principal, version string,
 	if sameJSON(current.AuthData, auth) {
 		return nil
 	}
-	if err := s.reauthenticate(ctx, p.UserID, req.Auth); err != nil {
+	if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
 		return err
 	}
 	return storeError(s.repo.UpdateBackup(ctx, p.UserID, v, req.Algorithm, auth))
@@ -1153,7 +1179,7 @@ func (s *Service) DeleteBackup(ctx context.Context, p Principal, version string,
 	if _, err := s.repo.Backup(ctx, p.UserID, v); err != nil {
 		return storeError(err)
 	}
-	if err := s.reauthenticate(ctx, p.UserID, req.Auth); err != nil {
+	if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
 		return err
 	}
 	return storeError(s.repo.DeleteBackup(ctx, p.UserID, v))

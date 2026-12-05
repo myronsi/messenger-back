@@ -6918,6 +6918,38 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/CallsUnavailable" }
 
+  /e2ee/reauth:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+    post:
+      tags: [e2ee]
+      operationId: reauthenticateE2EE
+      summary: Confirm the account once for the protected writes of one setup or reset
+      description: |
+        Checks the password, or the verifier of a recovery key made on the device, plus the two-factor code (or a backup
+        code) when two-factor is on. On success this session may send the protected E2EE writes (replacing cross-signing
+        keys, changing secret storage, creating, replacing or deleting a backup version, changing its `auth_data`) without
+        `auth` for `expires_in` seconds. The grant belongs to this session only and ends with it; it is not extended by
+        use. A successful `auth` in one of those writes opens the same grant. Not allowed for 24 hours after an account
+        recovery (`409` `conflict`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/E2EEReauth" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: Grant opened
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/E2EEReauthGrant" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /e2ee/keys/upload:
     parameters:
       - $ref: "#/components/parameters/ClientVersion"
@@ -7583,11 +7615,19 @@ components:
       additionalProperties: false
     E2EEReauth:
       type: object
-      description: Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
-      required: [password]
+      description: |
+        Confirms a protected change with the account password or with the verifier of a recovery key made on the device
+        (one of the two), plus the two-factor code (or a backup code) when two-factor is on. Without `auth`, a write
+        succeeds only while this session holds a grant from `POST /e2ee/reauth`.
       properties:
         password: { type: string, maxLength: 1024 }
+        recovery_verifier: { $ref: "#/components/schemas/RecoveryVerifier" }
         code: { type: string, maxLength: 128 }
+    E2EEReauthGrant:
+      type: object
+      required: [expires_in]
+      properties:
+        expires_in: { type: integer, minimum: 1, description: Seconds the grant lasts }
     E2EEKeysUploadRequest:
       type: object
       properties:
@@ -8102,6 +8142,9 @@ components:
           description: |
             The user confirmed being at least 13 years old, and that a parent or guardian agrees when under 16.
             `false` is refused with `422` and the field `age_confirmed`.
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
     LoginRequest:
       type: object
       required: [username, password]
@@ -8127,30 +8170,59 @@ components:
           type: integer
           minimum: 1
           description: Seconds until the access token expires
+    RecoveryVerifier:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]{43}$"
+      description: |
+        Login verifier of a recovery key made on the device: 32 bytes in unpadded base64url. The client derives it from
+        the key with HKDF-SHA-256 (`docs/e2ee-keys.md`); the key itself never reaches the server. The server keeps only
+        a keyed hash.
+    RecoveryKeyKind:
+      type: string
+      enum: [server, device]
+      x-enum-varnames: [RecoveryKeyKindServer, RecoveryKeyKindDevice]
+      description: "`server` for a key the server made and showed once, `device` for a key made on the device."
     RecoverWithKeyRequest:
       type: object
-      required: [username, recovery_key, new_password]
+      description: |
+        Proves the current recovery key with `recovery_key` (a server-made key as shown) or `recovery_verifier` (derived
+        from a key made on the device). Exactly one of the two.
+      required: [username, new_password]
       properties:
         username: { type: string, maxLength: 64 }
         recovery_key: { type: string, maxLength: 128 }
+        recovery_verifier: { $ref: "#/components/schemas/RecoveryVerifier" }
         new_password: { type: string, minLength: 8, maxLength: 128 }
         code: { type: string, maxLength: 128 }
+        new_recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: The replacement key, made on the device; the response then has no `recovery_key`.
     ReplaceRecoveryKeyRequest:
       type: object
       required: [password]
       properties:
         password: { type: string, maxLength: 128 }
         code: { type: string, maxLength: 128 }
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
     RecoveryKeyResult:
       type: object
-      required: [recovery_key]
+      description: "`recovery_key` is missing when the request set a key made on the device."
       properties:
         recovery_key: { type: string }
     RecoveryKeyStatus:
       type: object
-      required: [exists, created_at, locked_until]
+      required: [exists, kind, created_at, locked_until]
       properties:
         exists: { type: boolean }
+        kind:
+          description: "`null` without a key."
+          oneOf:
+            - $ref: "#/components/schemas/RecoveryKeyKind"
+            - type: "null"
         created_at: { type: [string, 'null'], format: date-time }
         locked_until: { type: [string, 'null'], format: date-time }
     SecurityEventPage:
@@ -11102,6 +11174,9 @@ components:
           minLength: 8
           maxLength: 128
           writeOnly: true
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
 
     QrLoginStatus:
       type: string
@@ -11345,6 +11420,9 @@ components:
         token: *a3
         new_password: *a1
         code: *a2
+        recovery_verifier:
+          allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
+          description: Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
     EmailResetAccepted:
       type: object
       required:

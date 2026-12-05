@@ -1406,6 +1406,24 @@ func (e RecoveryEmailStatusState) Valid() bool {
 	}
 }
 
+// Defines values for RecoveryKeyKind.
+const (
+	RecoveryKeyKindDevice RecoveryKeyKind = "device"
+	RecoveryKeyKindServer RecoveryKeyKind = "server"
+)
+
+// Valid indicates whether the value is a known member of the RecoveryKeyKind enum.
+func (e RecoveryKeyKind) Valid() bool {
+	switch e {
+	case RecoveryKeyKindDevice:
+		return true
+	case RecoveryKeyKindServer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RegisterResponseTokenType.
 const (
 	RegisterResponseTokenTypeBearer RegisterResponseTokenType = "Bearer"
@@ -2919,6 +2937,9 @@ type DeviceRecoveryApprovalOptionsMethod string
 // DeviceRecoveryComplete defines model for DeviceRecoveryComplete.
 type DeviceRecoveryComplete struct {
 	NewPassword *string `json:"new_password,omitempty"`
+
+	// RecoveryVerifier Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
+	RecoveryVerifier *RecoveryVerifier `json:"recovery_verifier,omitempty"`
 }
 
 // DeviceRecoveryResult defines model for DeviceRecoveryResult.
@@ -2991,7 +3012,9 @@ type DrawingItemType string
 
 // E2EEAccountDataRequest defines model for E2EEAccountDataRequest.
 type E2EEAccountDataRequest struct {
-	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	// Auth Confirms a protected change with the account password or with the verifier of a recovery key made on the device
+	// (one of the two), plus the two-factor code (or a backup code) when two-factor is on. Without `auth`, a write
+	// succeeds only while this session holds a grant from `POST /e2ee/reauth`.
 	Auth *E2EEReauth `json:"auth,omitempty"`
 
 	// Content A JSON object in Matrix format, passed through as is.
@@ -3000,7 +3023,9 @@ type E2EEAccountDataRequest struct {
 
 // E2EEBackupDeleteRequest defines model for E2EEBackupDeleteRequest.
 type E2EEBackupDeleteRequest struct {
-	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	// Auth Confirms a protected change with the account password or with the verifier of a recovery key made on the device
+	// (one of the two), plus the two-factor code (or a backup code) when two-factor is on. Without `auth`, a write
+	// succeeds only while this session holds a grant from `POST /e2ee/reauth`.
 	Auth *E2EEReauth `json:"auth,omitempty"`
 }
 
@@ -3039,7 +3064,9 @@ type E2EEBackupVersionCreated struct {
 type E2EEBackupVersionRequest struct {
 	Algorithm string `json:"algorithm"`
 
-	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	// Auth Confirms a protected change with the account password or with the verifier of a recovery key made on the device
+	// (one of the two), plus the two-factor code (or a backup code) when two-factor is on. Without `auth`, a write
+	// succeeds only while this session holds a grant from `POST /e2ee/reauth`.
 	Auth *E2EEReauth `json:"auth,omitempty"`
 
 	// AuthData A JSON object in Matrix format, passed through as is.
@@ -3111,10 +3138,23 @@ type E2EEKeysUploadResponse struct {
 // E2EEObject A JSON object in Matrix format, passed through as is.
 type E2EEObject map[string]interface{}
 
-// E2EEReauth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+// E2EEReauth Confirms a protected change with the account password or with the verifier of a recovery key made on the device
+// (one of the two), plus the two-factor code (or a backup code) when two-factor is on. Without `auth`, a write
+// succeeds only while this session holds a grant from `POST /e2ee/reauth`.
 type E2EEReauth struct {
 	Code     *string `json:"code,omitempty"`
-	Password string  `json:"password"`
+	Password *string `json:"password,omitempty"`
+
+	// RecoveryVerifier Login verifier of a recovery key made on the device: 32 bytes in unpadded base64url. The client derives it from
+	// the key with HKDF-SHA-256 (`docs/e2ee-keys.md`); the key itself never reaches the server. The server keeps only
+	// a keyed hash.
+	RecoveryVerifier *RecoveryVerifier `json:"recovery_verifier,omitempty"`
+}
+
+// E2EEReauthGrant defines model for E2EEReauthGrant.
+type E2EEReauthGrant struct {
+	// ExpiresIn Seconds the grant lasts
+	ExpiresIn int `json:"expires_in"`
 }
 
 // E2EESignaturesUploadRequest Matrix user ID → key ID (device ID or master public key) → the signed key object.
@@ -3130,7 +3170,9 @@ type E2EESignaturesUploadResponse struct {
 
 // E2EESigningKeysRequest defines model for E2EESigningKeysRequest.
 type E2EESigningKeysRequest struct {
-	// Auth Confirms a destructive change with the account password, plus the two-factor code (or a backup code) when two-factor is on.
+	// Auth Confirms a protected change with the account password or with the verifier of a recovery key made on the device
+	// (one of the two), plus the two-factor code (or a backup code) when two-factor is on. Without `auth`, a write
+	// succeeds only while this session holds a grant from `POST /e2ee/reauth`.
 	Auth *E2EEReauth `json:"auth,omitempty"`
 
 	// MasterKey A JSON object in Matrix format, passed through as is.
@@ -3196,7 +3238,10 @@ type EmailResetAccepted struct {
 type EmailResetConfirmation struct {
 	Code        *string `json:"code,omitempty"`
 	NewPassword *string `json:"new_password,omitempty"`
-	Token       string  `json:"token"`
+
+	// RecoveryVerifier Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
+	RecoveryVerifier *RecoveryVerifier `json:"recovery_verifier,omitempty"`
+	Token            string            `json:"token"`
 }
 
 // EmailResetRequest defines model for EmailResetRequest.
@@ -4526,12 +4571,21 @@ type ReadReceipt struct {
 // RecentEmoji A Unicode emoji or a custom emoji token, exactly as the client inserts it.
 type RecentEmoji = string
 
-// RecoverWithKeyRequest defines model for RecoverWithKeyRequest.
+// RecoverWithKeyRequest Proves the current recovery key with `recovery_key` (a server-made key as shown) or `recovery_verifier` (derived
+// from a key made on the device). Exactly one of the two.
 type RecoverWithKeyRequest struct {
 	Code        *string `json:"code,omitempty"`
 	NewPassword string  `json:"new_password"`
-	RecoveryKey string  `json:"recovery_key"`
-	Username    string  `json:"username"`
+
+	// NewRecoveryVerifier The replacement key, made on the device; the response then has no `recovery_key`.
+	NewRecoveryVerifier *RecoveryVerifier `json:"new_recovery_verifier,omitempty"`
+	RecoveryKey         *string           `json:"recovery_key,omitempty"`
+
+	// RecoveryVerifier Login verifier of a recovery key made on the device: 32 bytes in unpadded base64url. The client derives it from
+	// the key with HKDF-SHA-256 (`docs/e2ee-keys.md`); the key itself never reaches the server. The server keeps only
+	// a keyed hash.
+	RecoveryVerifier *RecoveryVerifier `json:"recovery_verifier,omitempty"`
+	Username         string            `json:"username"`
 }
 
 // RecoveryEmailStatus defines model for RecoveryEmailStatus.
@@ -4544,16 +4598,22 @@ type RecoveryEmailStatus struct {
 // RecoveryEmailStatusState defines model for RecoveryEmailStatus.State.
 type RecoveryEmailStatusState string
 
-// RecoveryKeyResult defines model for RecoveryKeyResult.
+// RecoveryKeyKind `server` for a key the server made and showed once, `device` for a key made on the device.
+type RecoveryKeyKind string
+
+// RecoveryKeyResult `recovery_key` is missing when the request set a key made on the device.
 type RecoveryKeyResult struct {
-	RecoveryKey string `json:"recovery_key"`
+	RecoveryKey *string `json:"recovery_key,omitempty"`
 }
 
 // RecoveryKeyStatus defines model for RecoveryKeyStatus.
 type RecoveryKeyStatus struct {
-	CreatedAt   *time.Time `json:"created_at"`
-	Exists      bool       `json:"exists"`
-	LockedUntil *time.Time `json:"locked_until"`
+	CreatedAt *time.Time `json:"created_at"`
+	Exists    bool       `json:"exists"`
+
+	// Kind `null` without a key.
+	Kind        *RecoveryKeyKind `json:"kind"`
+	LockedUntil *time.Time       `json:"locked_until"`
 }
 
 // RecoveryOverview defines model for RecoveryOverview.
@@ -4565,6 +4625,11 @@ type RecoveryOverview struct {
 	RecoveryKey     RecoveryKeyStatus   `json:"recovery_key"`
 }
 
+// RecoveryVerifier Login verifier of a recovery key made on the device: 32 bytes in unpadded base64url. The client derives it from
+// the key with HKDF-SHA-256 (`docs/e2ee-keys.md`); the key itself never reaches the server. The server keeps only
+// a keyed hash.
+type RecoveryVerifier = string
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	// AgeConfirmed The user confirmed being at least 13 years old, and that a parent or guardian agrees when under 16.
@@ -4575,6 +4640,9 @@ type RegisterRequest struct {
 	// DisplayName Defaults to the username when it is missing, empty or only whitespace.
 	DisplayName *string `json:"display_name,omitempty"`
 	Password    *string `json:"password,omitempty"`
+
+	// RecoveryVerifier Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
+	RecoveryVerifier *RecoveryVerifier `json:"recovery_verifier,omitempty"`
 
 	// TermsVersion The version of the Terms of Use the user accepted: the date of those terms, such as `2026-11-19`. Stored
 	// with the time of registration. Required, together with `age_confirmed: true`, when the server requires
@@ -4629,6 +4697,9 @@ type ReplacePlaylistTracksRequest struct {
 type ReplaceRecoveryKeyRequest struct {
 	Code     *string `json:"code,omitempty"`
 	Password string  `json:"password"`
+
+	// RecoveryVerifier Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
+	RecoveryVerifier *RecoveryVerifier `json:"recovery_verifier,omitempty"`
 }
 
 // ReplyPreview What a reply shows of the message it answers, so a client can draw the quote without loading that
@@ -6711,6 +6782,15 @@ type UploadE2EEKeysParams struct {
 	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
 }
 
+// ReauthenticateE2EEParams defines parameters for ReauthenticateE2EE.
+type ReauthenticateE2EEParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
 // GetE2EEBackupKeysParams defines parameters for GetE2EEBackupKeys.
 type GetE2EEBackupKeysParams struct {
 	From    *string `form:"from,omitempty" json:"from,omitempty"`
@@ -8495,6 +8575,9 @@ type UploadE2EESignaturesJSONRequestBody = E2EESignaturesUploadRequest
 // UploadE2EEKeysJSONRequestBody defines body for UploadE2EEKeys for application/json ContentType.
 type UploadE2EEKeysJSONRequestBody = E2EEKeysUploadRequest
 
+// ReauthenticateE2EEJSONRequestBody defines body for ReauthenticateE2EE for application/json ContentType.
+type ReauthenticateE2EEJSONRequestBody = E2EEReauth
+
 // PutE2EEBackupKeysJSONRequestBody defines body for PutE2EEBackupKeys for application/json ContentType.
 type PutE2EEBackupKeysJSONRequestBody = E2EEBackupKeys
 
@@ -9269,6 +9352,9 @@ type ServerInterface interface {
 	// UploadE2EEKeys Publish the keys of the caller's crypto device
 	// (POST /e2ee/keys/upload)
 	UploadE2EEKeys(w http.ResponseWriter, r *http.Request, params UploadE2EEKeysParams)
+	// ReauthenticateE2EE Confirm the account once for the protected writes of one setup or reset
+	// (POST /e2ee/reauth)
+	ReauthenticateE2EE(w http.ResponseWriter, r *http.Request, params ReauthenticateE2EEParams)
 	// GetE2EEBackupKeys Keys of a backup version, one page at a time
 	// (GET /e2ee/room-keys/keys)
 	GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, params GetE2EEBackupKeysParams)
@@ -16174,6 +16260,66 @@ func (siw *ServerInterfaceWrapper) UploadE2EEKeys(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UploadE2EEKeys(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReauthenticateE2EE operation middleware
+func (siw *ServerInterfaceWrapper) ReauthenticateE2EE(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReauthenticateE2EEParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReauthenticateE2EE(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -28653,6 +28799,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/calls/{call_id}/end", wrapper.EndCall)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/calls/{call_id}/keys", wrapper.GetCallKeys)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/calls/{call_id}/keys", wrapper.SendCallKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/reauth", wrapper.ReauthenticateE2EE)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/upload", wrapper.UploadE2EEKeys)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/query", wrapper.QueryE2EEKeys)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/e2ee/keys/claim", wrapper.ClaimE2EEKeys)
@@ -38466,6 +38613,128 @@ type UploadE2EEKeys429ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UploadE2EEKeys429ApplicationProblemPlusJSONResponse) VisitUploadE2EEKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthenticateE2EERequestObject struct {
+	Params ReauthenticateE2EEParams
+	Body   *ReauthenticateE2EEJSONRequestBody
+}
+
+type ReauthenticateE2EEResponseObject interface {
+	VisitReauthenticateE2EEResponse(w http.ResponseWriter) error
+}
+
+type ReauthenticateE2EE200JSONResponse E2EEReauthGrant
+
+func (response ReauthenticateE2EE200JSONResponse) VisitReauthenticateE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthenticateE2EE400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ReauthenticateE2EE400ApplicationProblemPlusJSONResponse) VisitReauthenticateE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthenticateE2EE401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ReauthenticateE2EE401ApplicationProblemPlusJSONResponse) VisitReauthenticateE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthenticateE2EE403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ReauthenticateE2EE403ApplicationProblemPlusJSONResponse) VisitReauthenticateE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthenticateE2EE409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ReauthenticateE2EE409ApplicationProblemPlusJSONResponse) VisitReauthenticateE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthenticateE2EE426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ReauthenticateE2EE426ApplicationProblemPlusJSONResponse) VisitReauthenticateE2EEResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthenticateE2EE429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ReauthenticateE2EE429ApplicationProblemPlusJSONResponse) VisitReauthenticateE2EEResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -56337,6 +56606,9 @@ type StrictServerInterface interface {
 	// UploadE2EEKeys Publish the keys of the caller's crypto device
 	// (POST /e2ee/keys/upload)
 	UploadE2EEKeys(ctx context.Context, request UploadE2EEKeysRequestObject) (UploadE2EEKeysResponseObject, error)
+	// ReauthenticateE2EE Confirm the account once for the protected writes of one setup or reset
+	// (POST /e2ee/reauth)
+	ReauthenticateE2EE(ctx context.Context, request ReauthenticateE2EERequestObject) (ReauthenticateE2EEResponseObject, error)
 	// GetE2EEBackupKeys Keys of a backup version, one page at a time
 	// (GET /e2ee/room-keys/keys)
 	GetE2EEBackupKeys(ctx context.Context, request GetE2EEBackupKeysRequestObject) (GetE2EEBackupKeysResponseObject, error)
@@ -59564,6 +59836,39 @@ func (sh *strictHandler) UploadE2EEKeys(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UploadE2EEKeysResponseObject); ok {
 		if err := validResponse.VisitUploadE2EEKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReauthenticateE2EE operation middleware
+func (sh *strictHandler) ReauthenticateE2EE(w http.ResponseWriter, r *http.Request, params ReauthenticateE2EEParams) {
+	var request ReauthenticateE2EERequestObject
+
+	request.Params = params
+
+	var body ReauthenticateE2EEJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReauthenticateE2EE(ctx, request.(ReauthenticateE2EERequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReauthenticateE2EE")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReauthenticateE2EEResponseObject); ok {
+		if err := validResponse.VisitReauthenticateE2EEResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -155,7 +155,7 @@ func (s *Service) VerifyRecoveryEmail(ctx context.Context, c Client, token strin
 	}
 	return err
 }
-func (s *Service) ResetWithEmail(ctx context.Context, c Client, token, password, code string) (*TokenSet, error) {
+func (s *Service) ResetWithEmail(ctx context.Context, c Client, token, password, code string, recoveryVerifier ...string) (*TokenSet, error) {
 	if err := s.take(ctx, RuleResetIP, c.ipString()); err != nil {
 		return nil, err
 	}
@@ -166,6 +166,10 @@ func (s *Service) ResetWithEmail(ctx context.Context, c Client, token, password,
 		return nil, ErrRecoveryKey
 	}
 	if err := validatePassword(password); err != nil {
+		return nil, err
+	}
+	key, keyHash, err := s.issueRecoveryKey(optional(recoveryVerifier))
+	if err != nil {
 		return nil, err
 	}
 	email, err := s.store.RecoveryEmails().Token(ctx, s.recoveryHash(token), "password_reset")
@@ -194,7 +198,6 @@ func (s *Service) ResetWithEmail(ctx context.Context, c Client, token, password,
 	if err != nil {
 		return nil, err
 	}
-	key, keyHash := s.newRecoveryKey()
 	proof := postgres.RecoveryProof{PasswordHash: credentials.PasswordHash, TwoFactorEnabled: st.TwoFactorEnabled, TwoFactorSecret: st.TwoFactorSecret, BackupCodeHash: backup}
 	reset, err := s.store.RecoveryEmails().Reset(ctx, email.UserID, s.recoveryHash(token), proof, hash, keyHash)
 	if errors.Is(err, postgres.ErrNotFound) {

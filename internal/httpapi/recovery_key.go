@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+
+	"github.com/myronsi/messenger-back/internal/auth"
 )
 
 func (a *AuthServer) GetRecoveryKey(w http.ResponseWriter, r *http.Request, _ GetRecoveryKeyParams) {
@@ -25,39 +27,50 @@ func (a *AuthServer) ReplaceRecoveryKey(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var body struct {
-		Password string `json:"password"`
-		Code     string `json:"code"`
+		Password         string `json:"password"`
+		Code             string `json:"code"`
+		RecoveryVerifier string `json:"recovery_verifier"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	key, err := a.svc.ReplaceRecoveryKey(r.Context(), a.clientOf(r), p, body.Password, body.Code)
+	key, err := a.svc.ReplaceRecoveryKey(r.Context(), a.clientOf(r), p, body.Password, body.Code, body.RecoveryVerifier)
 	if err != nil {
 		a.fail(w, r, err, true)
 		return
 	}
 	noStore(w)
-	writeJSONStatus(w, http.StatusOK, map[string]string{"recovery_key": key})
+	writeJSONStatus(w, http.StatusOK, RecoveryKeyResult{RecoveryKey: shownRecoveryKey(key)})
 }
 
 func (a *AuthServer) RecoverWithKey(w http.ResponseWriter, r *http.Request, _ RecoverWithKeyParams) {
 	var body struct {
-		Username    string `json:"username"`
-		RecoveryKey string `json:"recovery_key"`
-		NewPassword string `json:"new_password"`
-		Code        string `json:"code"`
+		Username            string `json:"username"`
+		RecoveryKey         string `json:"recovery_key"`
+		RecoveryVerifier    string `json:"recovery_verifier"`
+		NewPassword         string `json:"new_password"`
+		Code                string `json:"code"`
+		NewRecoveryVerifier string `json:"new_recovery_verifier"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	tokens, err := a.svc.RecoverWithKey(r.Context(), a.clientOf(r), body.Username, body.RecoveryKey, body.NewPassword, body.Code)
+	proof := body.RecoveryKey
+	if body.RecoveryVerifier != "" {
+		if proof != "" {
+			a.fail(w, r, auth.ErrRecoveryKey, false)
+			return
+		}
+		proof = body.RecoveryVerifier
+	}
+	tokens, err := a.svc.RecoverWithKey(r.Context(), a.clientOf(r), body.Username, proof, body.NewPassword, body.Code, body.NewRecoveryVerifier)
 	if err != nil {
 		a.fail(w, r, err, false)
 		return
 	}
 	a.setRefreshCookie(w, tokens)
 	noStore(w)
-	writeJSONStatus(w, http.StatusOK, map[string]any{"access_token": tokens.AccessToken, "token_type": "Bearer", "expires_in": expiresIn(tokens), "recovery_key": tokens.RecoveryKey})
+	writeJSONStatus(w, http.StatusOK, recoveryTokens(tokens, false))
 }
 
 func (a *AuthServer) ListSecurityEvents(w http.ResponseWriter, r *http.Request, _ ListSecurityEventsParams) {

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -58,15 +59,55 @@ func (s *Service) newRecoveryKey() (string, string) {
 	return key, s.recoveryKeyHash(normalized)
 }
 
+func validRecoveryVerifier(v string) bool {
+	if len(v) != 43 {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(v)
+	return err == nil && len(raw) == 32 && base64.RawURLEncoding.EncodeToString(raw) == v
+}
+
+func (s *Service) recoveryVerifierHash(v string) string {
+	h := hmac.New(sha256.New, s.pepper)
+	h.Write([]byte("account-recovery-verifier:v1:" + v))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func optional(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+
+func (s *Service) issueRecoveryKey(verifier string) (string, postgres.RecoveryKeyHash, error) {
+	if verifier == "" {
+		key, hash := s.newRecoveryKey()
+		return key, postgres.RecoveryKeyHash{Hash: hash, Kind: postgres.RecoveryKeyServer}, nil
+	}
+	if !validRecoveryVerifier(verifier) {
+		return "", postgres.RecoveryKeyHash{}, &ValidationError{"recovery_verifier", "must be 32 bytes in unpadded base64url"}
+	}
+	return "", postgres.RecoveryKeyHash{Hash: s.recoveryVerifierHash(verifier), Kind: postgres.RecoveryKeyDevice}, nil
+}
+
+func (s *Service) recoveryProofMatches(proof, want string) bool {
+	byVerifier := validRecoveryVerifier(proof) && hmac.Equal([]byte(s.recoveryVerifierHash(proof)), []byte(want))
+	normalized, ok := normalizeRecoveryKey(proof)
+	byKey := ok && hmac.Equal([]byte(s.recoveryKeyHash(normalized)), []byte(want))
+	return byVerifier || byKey
+}
+
 type RecoveryKeyStatus struct {
 	Exists      bool       `json:"exists"`
+	Kind        *string    `json:"kind"`
 	CreatedAt   *time.Time `json:"created_at"`
 	LockedUntil *time.Time `json:"locked_until"`
 }
 
 func (s *Service) RecoveryKeyStatus(ctx context.Context, p Principal) (RecoveryKeyStatus, error) {
 	key, err := s.store.RecoveryKeys().Get(ctx, p.UserID)
-	return RecoveryKeyStatus{key.Hash != nil, key.CreatedAt, key.LockedUntil}, err
+	return RecoveryKeyStatus{key.Hash != nil, key.Kind, key.CreatedAt, key.LockedUntil}, err
 }
 
 // recoveryFactor leaves backup-code consumption to the password/key transaction.
@@ -114,12 +155,15 @@ func (s *Service) limitedRecoveryFactor(ctx context.Context, uid int64, st postg
 	return backup, err
 }
 
-func (s *Service) ReplaceRecoveryKey(ctx context.Context, c Client, p Principal, password, code string) (string, error) {
+func (s *Service) ReplaceRecoveryKey(ctx context.Context, c Client, p Principal, password, code string, recoveryVerifier ...string) (string, error) {
+	key, keyHash, err := s.issueRecoveryKey(optional(recoveryVerifier))
+	if err != nil {
+		return "", err
+	}
 	proof, err := s.recoveryChangeProof(ctx, p, password, code)
 	if err != nil {
 		return "", err
 	}
-	key, keyHash := s.newRecoveryKey()
 	if err = s.store.RecoveryKeys().Replace(ctx, p.UserID, proof, keyHash); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) || errors.Is(err, postgres.ErrConflict) {
 			return "", ErrRecoveryKey
@@ -134,7 +178,7 @@ func (s *Service) ReplaceRecoveryKey(ctx context.Context, c Client, p Principal,
 // and wrong second factors. Only after a valid key does a missing second factor
 // answer ErrTwoFactorRequired, and the key stays unused. A replacement key is issued
 // atomically with the reset so a lost response never leaves a consumed key usable by an attacker.
-func (s *Service) RecoverWithKey(ctx context.Context, c Client, username, key, newPassword, code string) (*TokenSet, error) {
+func (s *Service) RecoverWithKey(ctx context.Context, c Client, username, key, newPassword, code string, newRecoveryVerifier ...string) (*TokenSet, error) {
 	username = normalizeUsername(username)
 	if len(username) > 64 || len(code) > 128 {
 		return nil, ErrRecoveryKey
@@ -145,7 +189,10 @@ func (s *Service) RecoverWithKey(ctx context.Context, c Client, username, key, n
 	if err := validatePassword(newPassword); err != nil {
 		return nil, err
 	}
-	normalized, valid := normalizeRecoveryKey(key)
+	replacement, replacementHash, err := s.issueRecoveryKey(optional(newRecoveryVerifier))
+	if err != nil {
+		return nil, err
+	}
 	u, err := s.store.Users().GetByUsername(ctx, username)
 	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
 		return nil, err
@@ -162,9 +209,8 @@ func (s *Service) RecoverWithKey(ctx context.Context, c Client, username, key, n
 	if stored.Hash != nil {
 		want = *stored.Hash
 	}
-	given := s.recoveryKeyHash(normalized)
-	match := hmac.Equal([]byte(given), []byte(want))
-	if !known || !valid || !match {
+	match := s.recoveryProofMatches(key, want)
+	if !known || !match {
 		return nil, ErrRecoveryKey
 	}
 	st, err := s.store.SecuritySettings().Get(ctx, u.ID)
@@ -179,7 +225,6 @@ func (s *Service) RecoverWithKey(ctx context.Context, c Client, username, key, n
 	if err != nil {
 		return nil, err
 	}
-	replacement, replacementHash := s.newRecoveryKey()
 	proof := postgres.RecoveryProof{TwoFactorEnabled: st.TwoFactorEnabled, TwoFactorSecret: st.TwoFactorSecret, BackupCodeHash: backup}
 	reset, err := s.store.RecoveryKeys().Reset(ctx, u.ID, want, proof, passwordHash, replacementHash)
 	if errors.Is(err, postgres.ErrNotFound) || errors.Is(err, postgres.ErrConflict) {

@@ -539,7 +539,7 @@ func (s *Service) startSessionWithRecoveryCode(ctx context.Context, u postgres.U
 // ---------------------------------------------------------------- register and login
 
 // Register creates an account and signs it in.
-func (s *Service) Register(ctx context.Context, c Client, username, displayName, password string, bio *string, consent Consent) (*TokenSet, error) {
+func (s *Service) Register(ctx context.Context, c Client, username, displayName, password string, bio *string, consent Consent, recoveryVerifier ...string) (*TokenSet, error) {
 	username = strings.TrimSpace(username)
 	if err := validateUsername(username); err != nil {
 		return nil, err
@@ -568,6 +568,10 @@ func (s *Service) Register(ctx context.Context, c Client, username, displayName,
 	if err != nil {
 		return nil, err
 	}
+	recoveryKey, recoveryHash, err := s.issueRecoveryKey(optional(recoveryVerifier))
+	if err != nil {
+		return nil, err
+	}
 	if err := s.take(ctx, RuleRegisterIP, c.ipString()); err != nil {
 		return nil, err
 	}
@@ -575,7 +579,6 @@ func (s *Service) Register(ctx context.Context, c Client, username, displayName,
 	if err != nil {
 		return nil, err
 	}
-	recoveryKey, recoveryHash := s.newRecoveryKey()
 	u, err := s.store.RecoveryKeys().Register(ctx, strings.ToLower(username), displayName, hash, recoveryHash, terms)
 	if errors.Is(err, postgres.ErrUsernameTaken) {
 		return nil, ErrUsernameTaken

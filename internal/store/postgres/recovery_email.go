@@ -30,7 +30,7 @@ type RecoveryEmailRepository interface {
 	IssueToken(context.Context, RecoveryEmail, string, string, time.Time) error
 	Verify(context.Context, string) error
 	Token(context.Context, string, string) (RecoveryEmail, error)
-	Reset(context.Context, int64, string, RecoveryProof, string, string) (PasswordReset, error)
+	Reset(context.Context, int64, string, RecoveryProof, string, RecoveryKeyHash) (PasswordReset, error)
 }
 type recoveryEmailRepo struct{ s *Store }
 
@@ -167,7 +167,7 @@ func (r recoveryEmailRepo) Token(ctx context.Context, hash, purpose string) (Rec
 	err := r.s.pool.QueryRow(ctx, `SELECT t.user_id,t.address,e.verified_at FROM email_tokens t JOIN recovery_emails e ON e.user_id=t.user_id AND e.address=t.address WHERE t.token_hash=$1 AND t.purpose=$2 AND t.used_at IS NULL AND t.expires_at>now() AND e.verified_at IS NOT NULL`, hash, purpose).Scan(&out.UserID, &out.Address, &out.VerifiedAt)
 	return out, mapError(err)
 }
-func (r recoveryEmailRepo) Reset(ctx context.Context, uid int64, hash string, proof RecoveryProof, password, key string) (PasswordReset, error) {
+func (r recoveryEmailRepo) Reset(ctx context.Context, uid int64, hash string, proof RecoveryProof, password string, key RecoveryKeyHash) (PasswordReset, error) {
 	var out PasswordReset
 	err := r.s.inRawTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := lockRecoveryState(ctx, tx, uid, proof); err != nil {

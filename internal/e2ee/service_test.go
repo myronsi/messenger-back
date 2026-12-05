@@ -16,13 +16,35 @@ import (
 	"github.com/myronsi/messenger-back/internal/testenv"
 )
 
-type fakeReauth struct{ password string }
+type fakeReauth struct {
+	password string
+	mu       sync.Mutex
+	grants   map[uuid.UUID]bool
+}
 
-func (f fakeReauth) Reauthenticate(_ context.Context, _ int64, password, _ string) error {
+func (f *fakeReauth) Reauthenticate(_ context.Context, _ int64, session uuid.UUID, password, _, _ string) (time.Duration, error) {
 	if password != f.password {
-		return errors.New("wrong password")
+		return 0, errors.New("wrong password")
 	}
-	return nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.grants == nil {
+		f.grants = map[uuid.UUID]bool{}
+	}
+	f.grants[session] = true
+	return 5 * time.Minute, nil
+}
+
+func (f *fakeReauth) expire() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.grants = nil
+}
+
+func (f *fakeReauth) ReauthGranted(_ context.Context, _ int64, session uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.grants[session], nil
 }
 
 type recorder struct {
@@ -41,21 +63,23 @@ func (r *recorder) E2EESessions(_ context.Context, recipients map[uuid.UUID]int6
 func (r *recorder) E2EEUsers(context.Context, []int64) {}
 
 type harness struct {
-	t     *testing.T
-	store *postgres.Store
-	svc   *Service
-	note  *recorder
+	t      *testing.T
+	store  *postgres.Store
+	svc    *Service
+	note   *recorder
+	reauth *fakeReauth
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	store := testenv.Postgres(t)
 	note := &recorder{}
-	svc, err := New(Config{ServerName: "messenger"}, store.E2EE(), fakeReauth{password: "secret"}, note, nil)
+	reauth := &fakeReauth{password: "secret"}
+	svc, err := New(Config{ServerName: "messenger"}, store.E2EE(), reauth, note, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &harness{t: t, store: store, svc: svc, note: note}
+	return &harness{t: t, store: store, svc: svc, note: note, reauth: reauth}
 }
 
 type keyPair struct {
@@ -441,6 +465,7 @@ func TestAccountDataAndBackupNeedReauthToReplace(t *testing.T) {
 	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); err != nil {
 		t.Fatal(err)
 	}
+	h.reauth.expire()
 
 	req := BackupVersionRequest{Algorithm: "m.megolm_backup.v1.curve25519-aes-sha2", AuthData: raw(t, map[string]any{"public_key": "pk1"})}
 	v1, err := h.svc.CreateBackup(ctx, a.p, req)
@@ -470,6 +495,7 @@ func TestAccountDataAndBackupNeedReauthToReplace(t *testing.T) {
 	if _, err = h.svc.CreateBackup(ctx, a.p, BackupVersionRequest{Algorithm: req.Algorithm, AuthData: raw(t, map[string]any{"public_key": []any{1}}), Auth: &Reauth{Password: "secret"}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("backup with an array as public key: err = %v", err)
 	}
+	h.reauth.expire()
 	put, err := h.svc.PutBackupKeys(ctx, a.p, v1.Version, BackupKeys{Rooms: map[string]RoomKeyBackup{
 		"!room:messenger": {Sessions: map[string]KeyBackupData{"sess/ion+1": {SessionData: raw(t, map[string]any{"ciphertext": "c"})}}},
 	}})
@@ -492,6 +518,51 @@ func TestAccountDataAndBackupNeedReauthToReplace(t *testing.T) {
 	}
 	if err = h.svc.DeleteBackup(ctx, a.p, v2.Version, BackupDeleteRequest{Auth: &Reauth{Password: "secret"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReauthGrantCoversProtectedWritesOfOneSession(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	anna := h.user("anna")
+	a := h.device(anna)
+	other := h.device(anna)
+	first := AccountDataRequest{Content: raw(t, map[string]any{"key": "k1"})}
+	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.Reauthenticate(ctx, a.p, Reauth{}); !errors.Is(err, ErrReauthRequired) {
+		t.Fatalf("empty re-auth: err = %v", err)
+	}
+	if _, err := h.svc.Reauthenticate(ctx, a.p, Reauth{Password: "secret", RecoveryVerifier: "x"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("password and verifier together: err = %v", err)
+	}
+	if _, err := h.svc.Reauthenticate(ctx, a.p, Reauth{Password: "wrong"}); err == nil {
+		t.Fatal("wrong password opened a grant")
+	}
+	grant, err := h.svc.Reauthenticate(ctx, a.p, Reauth{Password: "secret"})
+	if err != nil || grant.ExpiresIn != 300 {
+		t.Fatalf("grant %+v, err %v", grant, err)
+	}
+	second := AccountDataRequest{Content: raw(t, map[string]any{"key": "k2"})}
+	if err := h.svc.SetAccountData(ctx, other.p, "m.secret_storage.default_key", second); !errors.Is(err, ErrReauthRequired) {
+		t.Fatalf("another session used the grant: err = %v", err)
+	}
+	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); err != nil {
+		t.Fatalf("overwrite under the grant: %v", err)
+	}
+	req := BackupVersionRequest{Algorithm: "m.megolm_backup.v1.curve25519-aes-sha2", AuthData: raw(t, map[string]any{"public_key": "pk1"})}
+	v1, err := h.svc.CreateBackup(ctx, a.p, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := h.svc.CreateBackup(ctx, a.p, req)
+	if err != nil || v2.Version == v1.Version {
+		t.Fatalf("replace backup under the grant: %+v, err %v", v2, err)
+	}
+	h.reauth.expire()
+	if err := h.svc.DeleteBackup(ctx, a.p, v2.Version, BackupDeleteRequest{}); !errors.Is(err, ErrReauthRequired) {
+		t.Fatalf("delete after the grant ended: err = %v", err)
 	}
 }
 
