@@ -32,7 +32,7 @@ func TestEncryptedReactionsAndPreviewsOverHTTP(t *testing.T) {
 		t.Fatalf("reply: %d %s", reply.Code, reply.Body)
 	}
 	preview, _ := reply.json()["reply_preview"].(map[string]any)
-	if preview == nil || preview["id"] != msgID || preview["encrypted"] != nil {
+	if enc, _ := preview["encrypted"].(map[string]any); preview == nil || preview["id"] != msgID || enc["ciphertext"] != "aGVsbG8" {
 		t.Fatalf("reply preview %v", preview)
 	}
 

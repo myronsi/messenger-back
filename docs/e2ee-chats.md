@@ -32,7 +32,7 @@ with encrypted uploads ([e2ee-media.md](e2ee-media.md)):
 - `SendMessageRequest.encrypted` (HTTP) or `data.encrypted` of the WebSocket `message` event carries an `E2EEEnvelope`: `algorithm` (`m.megolm.v1.aes-sha2`), `ciphertext` (unpadded base64, at most 24576 characters), `session_id`, `sender_key` (1 to 128 printable ASCII characters each) and `device_id`, which must be the sending session.
 - An encrypted message has no `content`, drawings, poll, contact or location, takes only encrypted uploads, and is not a comment. `reply_to` works as usual. A `sticker` message is the one exception for cleartext: see [Stickers](#stickers).
 - The server keeps the cleartext metadata it needs: type, reply-to, mentions and the `@all` flag, edit and delete markers. `mentions` (at most 50 unique ids) and `mentions_all` are sent next to the envelope because the server cannot read the text. Only members count, the sender never; `mentions_all` counts only in groups and only for owners and admins, as `@all` in text does.
-- The envelope is stored as JSON in the ScyllaDB column `envelope` of `messages` and `thread_messages`; `content` stays `null`. `Message.encrypted` carries it to clients in history, chat-list previews and events. See [Previews](#previews) for the two places that leave it out.
+- The envelope is stored as JSON in the ScyllaDB column `envelope` of `messages` and `thread_messages`; `content` stays `null`. `Message.encrypted` and the deprecated `ReplyPreview.encrypted` carry it to clients in history, chat-list previews and events. See [Previews](#previews) for the size cap.
 
 Refusals, all `409`:
 
@@ -70,7 +70,7 @@ A `sticker` message in an encrypted chat sends the envelope plus the cleartext `
 
 ## Previews
 
-- `ReplyPreview.encrypted` is never set (since alpha.75). A reply shows the id of the message it answers; the client finds the envelope in its own history.
+- `ReplyPreview.encrypted` still carries the quoted envelope but is deprecated since alpha.75 and will be removed (L15): the client should find the quoted message by `id` in its own history and decrypt it there.
 - The chat list's `last_message.encrypted` is set only when the stored envelope is at most 3 KiB. A bigger one leaves `encrypted` and `franking` `null` and sets `encrypted_truncated: true`; the client loads the message itself.
 
 ## Races with the switch

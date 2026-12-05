@@ -10089,9 +10089,10 @@ components:
             - type: "null"
         is_deleted: { type: boolean }
         encrypted:
+          deprecated: true
           description: |
-            Never set since 2.1.0-alpha.75: a quote of an encrypted message carries only `id`, and the app finds the
-            message to decrypt it.
+            Deprecated since 2.1.0-alpha.75 and still set: the quoted message's envelope (up to 24 KiB). It will be
+            removed in a later version (L15); apps should find the quoted message by `id` and decrypt it.
           $ref: "#/components/schemas/E2EEEnvelope"
         removed_by_moderation:
           type: boolean

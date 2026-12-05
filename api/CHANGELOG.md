@@ -12,8 +12,8 @@ Contract changes only. The backend changelog is `CHANGELOG.md` in the repository
   new `GET /chats/{chat_id}/messages/{message_id}/reactions` (`EncryptedReactionPage`).
 - `SendMessageRequest.encrypted` also with `type: sticker` and `sticker_id`; new `forwarded_from` (`ForwardSource`)
   for app forwards, also on the WebSocket `message` event.
-- `ReplyPreview.encrypted` is never set any more; `Message.encrypted_truncated` marks a chat-list preview whose
-  envelope is over 3 KiB.
+- `ReplyPreview.encrypted` is deprecated (still set; to be removed later): apps should find the quoted message by
+  `id`. `Message.encrypted_truncated` marks a chat-list preview whose envelope is over 3 KiB.
 
 ## 2.1.0-alpha.74
 

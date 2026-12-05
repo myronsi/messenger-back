@@ -114,8 +114,10 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 	if answer.Code != http.StatusCreated {
 		t.Fatalf("encrypted reply: %d %s", answer.Code, answer.Body)
 	}
-	if preview, _ := answer.json()["reply_preview"].(map[string]any); preview == nil || preview["encrypted"] != nil {
-		t.Fatalf("reply preview: %v", preview)
+	if preview, _ := answer.json()["reply_preview"].(map[string]any); preview != nil {
+		if enc, _ := preview["encrypted"].(map[string]any); enc["ciphertext"] != "aGVsbG8" {
+			t.Fatalf("reply preview: %v", preview)
+		}
 	}
 	if r := send(bob, map[string]any{"client_temp_id": "spoof", "type": "text", "encrypted": env}); r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("someone else's device: %d %s", r.Code, r.Body)

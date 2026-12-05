@@ -293,6 +293,7 @@ func PresentReplyPreview(o ReplyOrigin, basePath string) ReplyPreview {
 		excerpt := string(text[:min(len(text), replyExcerpt)])
 		out.Content = &excerpt
 	}
+	out.Encrypted = presentEnvelope(m.Envelope)
 	if o.Attachment != nil {
 		a := withDrawing(PresentAttachment(*o.Attachment, m.Type, basePath), o.Drawing)
 		out.Attachment = &a

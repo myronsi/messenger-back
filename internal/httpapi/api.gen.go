@@ -5041,8 +5041,9 @@ type ReplyPreview struct {
 	// Content The first 100 characters of the text or caption; `null` when deleted or empty.
 	Content *string `json:"content"`
 
-	// Encrypted Never set since 2.1.0-alpha.75: a quote of an encrypted message carries only `id`, and the app finds the
-	// message to decrypt it.
+	// Encrypted Deprecated since 2.1.0-alpha.75 and still set: the quoted message's envelope (up to 24 KiB). It will be
+	// removed in a later version (L15); apps should find the quoted message by `id` and decrypt it.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
 
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
