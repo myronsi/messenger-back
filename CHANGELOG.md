@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/myronsi/messenger-back/compare/v1.47.1...v1.48.0) (2026-12-05)
+
+
+### Features
+
+* **e2ee:** encrypted direct chats (milestone 2, B3) ([#305](https://github.com/myronsi/messenger-back/issues/305)) ([16f763c](https://github.com/myronsi/messenger-back/commit/16f763c908ea65577ee27efdf99b0cef4f0836fe))
+
 ## [1.47.1](https://github.com/myronsi/messenger-back/compare/v1.47.0...v1.47.1) (2026-12-05)
 
 
