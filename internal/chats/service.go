@@ -127,6 +127,7 @@ type Deps struct {
 	Moderation Moderation
 	Audience   audience.Gate
 	E2EE       E2EEReadiness
+	SetupPush  SetupPush
 	Log        *slog.Logger
 }
 

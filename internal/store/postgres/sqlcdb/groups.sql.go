@@ -140,16 +140,18 @@ func (q *Queries) ListGroupRoleEvents(ctx context.Context, arg ListGroupRoleEven
 const updateGroupInfo = `-- name: UpdateGroupInfo :one
 UPDATE chats
 SET name = COALESCE($1, name),
-    description = CASE WHEN $2::bool THEN COALESCE($3, '') ELSE description END
-WHERE id = $4 AND type = 'group'
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since
+    description = CASE WHEN $2::bool THEN COALESCE($3, '') ELSE description END,
+    history_for_link_joins = COALESCE($4::bool, history_for_link_joins)
+WHERE id = $5 AND type = 'group'
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
 `
 
 type UpdateGroupInfoParams struct {
-	Name           *string
-	SetDescription bool
-	Description    *string
-	ID             int64
+	Name                *string
+	SetDescription      bool
+	Description         *string
+	HistoryForLinkJoins *bool
+	ID                  int64
 }
 
 // Changes only what is given: the name, and the description when set_description (null clears it).
@@ -158,6 +160,7 @@ func (q *Queries) UpdateGroupInfo(ctx context.Context, arg UpdateGroupInfoParams
 		arg.Name,
 		arg.SetDescription,
 		arg.Description,
+		arg.HistoryForLinkJoins,
 		arg.ID,
 	)
 	var i Chat
@@ -192,6 +195,8 @@ func (q *Queries) UpdateGroupInfo(ctx context.Context, arg UpdateGroupInfoParams
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }

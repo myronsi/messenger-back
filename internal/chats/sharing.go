@@ -51,6 +51,9 @@ type InviteLinkInput struct {
 }
 
 func sharingError(err error) error {
+	if e := encryptedGroupError(err); e != nil {
+		return e
+	}
 	switch {
 	case errors.Is(err, postgres.ErrGroupFull):
 		return groupFull()
@@ -254,11 +257,11 @@ func (s *Service) PublicGroupPreview(ctx context.Context, userID int64, name str
 	return s.preview(ctx, userID, card, err)
 }
 
-func (s *Service) joined(ctx context.Context, userID, chatID int64, joined bool) (View, error) {
+func (s *Service) joined(ctx context.Context, userID, chatID int64, joined bool, invitedBy *int64) (View, error) {
 	if joined {
 		_ = s.membership(ctx, chatID, userID, []int64{userID}, nil)
 		s.membersChanged(ctx, chatID, userID)
-		s.logMembers(ctx, chatID, messages.SystemMemberJoined, userID)
+		s.logMembersBy(ctx, chatID, messages.SystemMemberJoined, userID, invitedBy)
 	}
 	return s.Get(ctx, userID, chatID)
 }
@@ -270,11 +273,11 @@ func (s *Service) JoinByLink(ctx context.Context, userID int64, token string) (V
 	if err := s.allow(ctx, userID, moderation.JoinByLink, 0); err != nil {
 		return View{}, err
 	}
-	chatID, joined, err := s.d.Store.Sharing().JoinByLink(ctx, userID, token)
+	chatID, joined, creator, err := s.d.Store.Sharing().JoinByLink(ctx, userID, token)
 	if err != nil {
 		return View{}, sharingError(err)
 	}
-	return s.joined(ctx, userID, chatID, joined)
+	return s.joined(ctx, userID, chatID, joined, creator)
 }
 
 func (s *Service) JoinPublic(ctx context.Context, userID int64, name string) (View, error) {
@@ -288,7 +291,7 @@ func (s *Service) JoinPublic(ctx context.Context, userID int64, name string) (Vi
 	if err != nil {
 		return View{}, sharingError(err)
 	}
-	return s.joined(ctx, userID, chatID, joined)
+	return s.joined(ctx, userID, chatID, joined, nil)
 }
 
 func (s *Service) SetPublicName(ctx context.Context, userID, chatID int64, name *string) (GroupView, error) {

@@ -224,11 +224,22 @@ func run() error {
 	if e2eeSvc != nil {
 		e2eeReady = e2eeSvc
 	}
+	var setupPush chats.SetupPush
+	if e2eeSvc != nil && (cfg.Notifications.WebEnabled() || cfg.Notifications.AndroidEnabled() || cfg.Notifications.IOSEnabled()) {
+		sender, err := notifications.NewSender(cfg.Notifications)
+		if err != nil {
+			return err
+		}
+		setupPush = &notifications.SetupPusher{Devices: pg.Notifications(), Sender: sender, Log: log, Base: rt.ctx, Group: &rt.done}
+	}
 	chatSvc := chats.New(chats.Deps{
 		Store: pg, Messages: rt.store, Unread: rt.unread, Members: rt.members, Sender: rt.messages,
 		Directory: rt.directory, Notifier: rt.fanout, Events: rt.events, Changes: pg.Sync(), DeleteFile: storage.Delete, Calls: callHooks,
-		Moderation: modSvc, E2EE: e2eeReady, Log: log,
+		Moderation: modSvc, E2EE: e2eeReady, SetupPush: setupPush, Log: log,
 	})
+	if e2eeSvc != nil {
+		e2eeSvc.OnReady(chatSvc.UserReady)
+	}
 	rt.messages.SetRequestAccepted(chatSvc.RequestAccepted)
 	personal := &httpapi.Personal{Store: pg, Media: mediaSvc, Notifier: rt.fanout, BasePath: cfg.HTTP.BasePath, Log: log}
 	router := httpapi.NewRouter(httpapi.Options{

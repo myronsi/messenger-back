@@ -9,8 +9,8 @@ RETURNING *;
 SELECT * FROM chats WHERE direct_key = @direct_key;
 
 -- name: InsertGroupChat :one
-INSERT INTO chats (type, name, description, avatar_url, created_by, group_mode)
-VALUES ('group', @name, @description, @avatar_url, @created_by, @group_mode)
+INSERT INTO chats (type, name, description, avatar_url, created_by, group_mode, encrypted_since)
+VALUES ('group', @name, @description, @avatar_url, @created_by, @group_mode, CASE WHEN @encrypted::bool THEN now() END)
 RETURNING *;
 
 -- name: GetChat :one
@@ -132,3 +132,43 @@ SELECT user_id FROM participants WHERE chat_id = @chat_id ORDER BY user_id;
 UPDATE chats SET encrypted_since = now()
 WHERE id = @id AND type = 'direct' AND encrypted_since IS NULL
 RETURNING *;
+
+-- name: EncryptGroupChat :one
+UPDATE chats SET encrypted_since = now()
+WHERE id = @id AND type = 'group' AND group_mode = 'group' AND encrypted_since IS NULL AND public_name IS NULL
+RETURNING *;
+
+-- name: DisableGroupEncryption :one
+UPDATE chats SET encrypted_until = now()
+WHERE id = @id AND type = 'group' AND encrypted_since IS NOT NULL AND encrypted_until IS NULL
+RETURNING *;
+
+-- name: IsE2EEReady :one
+SELECT e2ee_ready(@user_id::bigint)::bool;
+
+-- name: ListNotReadyMembers :many
+SELECT p.user_id FROM participants p WHERE p.chat_id = @chat_id AND NOT e2ee_ready(p.user_id) ORDER BY p.user_id;
+
+-- name: MarkHistoryPending :execrows
+UPDATE participants SET history_pending = true WHERE chat_id = @chat_id AND user_id = ANY(@user_ids::bigint[]);
+
+-- name: ClearAllHistoryPending :execrows
+UPDATE participants SET history_pending = false WHERE chat_id = @chat_id AND history_pending;
+
+-- name: ClearHistoryPending :execrows
+UPDATE participants SET history_pending = false WHERE chat_id = @chat_id AND user_id = @user_id AND history_pending;
+
+-- name: ListReadyHistoryPending :many
+SELECT p.user_id FROM participants p
+WHERE p.chat_id = @chat_id AND p.history_pending AND e2ee_ready(p.user_id)
+ORDER BY p.joined_at, p.user_id;
+
+-- name: ListHistoryPendingChats :many
+SELECT p.chat_id FROM participants p JOIN chats c ON c.id = p.chat_id
+WHERE p.user_id = @user_id AND p.history_pending AND c.encrypted_since IS NOT NULL AND c.encrypted_until IS NULL
+ORDER BY p.chat_id;
+
+-- name: ListReadyManagers :many
+SELECT p.user_id FROM participants p
+WHERE p.chat_id = @chat_id AND p.role IN ('owner', 'admin') AND e2ee_ready(p.user_id)
+ORDER BY p.user_id;

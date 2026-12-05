@@ -155,6 +155,8 @@ The sender also receives the broadcast `message` event with the stored message (
 | `import_update` | An imported history of the chat started, finished or is being removed (to all members); reload the chat on `done` and `removing` |
 | `import_sender_update` | A name of an imported history was suggested for a member, declined, confirmed or withdrawn; suggestions and declines go only to the importer and that member |
 | `group_created`, `group_updated` | Group changes (members, roles, name, avatar) |
+| `e2ee_setup_needed` | A group you are in was switched to end-to-end encryption and you have not finished setup (no data); only your own sessions get it, also for a muted group (`docs/e2ee-groups.md`) |
+| `group_history_requested` | A member of an encrypted group you own or administer finished setup and waits for older keys (`user_id`); see `GET /groups/{chat_id}/history-requests` |
 
 | `approval_request_created` | New request in the inbox |
 

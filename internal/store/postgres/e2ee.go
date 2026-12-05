@@ -166,6 +166,7 @@ type E2EERepository interface {
 	AccountData(ctx context.Context, userID int64, dataType string) (json.RawMessage, error)
 	SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage, limits E2EEAccountDataLimits) error
 	CurrentBackup(ctx context.Context, userID int64) (E2EEBackupVersion, error)
+	ReadyUsers(ctx context.Context, userIDs []int64) ([]int64, error)
 	Backup(ctx context.Context, userID, version int64) (E2EEBackupVersion, error)
 	CreateBackup(ctx context.Context, userID int64, algorithm string, authData json.RawMessage, expectedCurrent *int64) (E2EEBackupVersion, error)
 	UpdateBackup(ctx context.Context, userID, version int64, algorithm string, authData json.RawMessage) error
@@ -713,6 +714,13 @@ func withBackupCount(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.E2eeBack
 	usage, err := q.E2EEBackupUsage(ctx, sqlcdb.E2EEBackupUsageParams{UserID: row.UserID, Version: row.Version})
 	out.Keys = int(usage.Keys)
 	return out, err
+}
+
+func (r e2eeRepo) ReadyUsers(ctx context.Context, userIDs []int64) ([]int64, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	ids, err := r.s.q.ListE2EEReadyUsers(ctx, userIDs)
+	return ids, mapError(err)
 }
 
 func (r e2eeRepo) CurrentBackup(ctx context.Context, userID int64) (E2EEBackupVersion, error) {

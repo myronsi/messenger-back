@@ -791,6 +791,30 @@ func (e E2EEEnvelopeAlgorithm) Valid() bool {
 	}
 }
 
+// Defines values for EncryptionPreviewReason.
+const (
+	EncryptionPreviewReasonChatPublic   EncryptionPreviewReason = "chat_public"
+	EncryptionPreviewReasonConflict     EncryptionPreviewReason = "conflict"
+	EncryptionPreviewReasonE2eeNotReady EncryptionPreviewReason = "e2ee_not_ready"
+	EncryptionPreviewReasonLimitReached EncryptionPreviewReason = "limit_reached"
+)
+
+// Valid indicates whether the value is a known member of the EncryptionPreviewReason enum.
+func (e EncryptionPreviewReason) Valid() bool {
+	switch e {
+	case EncryptionPreviewReasonChatPublic:
+		return true
+	case EncryptionPreviewReasonConflict:
+		return true
+	case EncryptionPreviewReasonE2eeNotReady:
+		return true
+	case EncryptionPreviewReasonLimitReached:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeAccountRestricted        ErrorCode = "account_restricted"
@@ -805,6 +829,7 @@ const (
 	ErrorCodeCallsUnavailable         ErrorCode = "calls_unavailable"
 	ErrorCodeChatEncrypted            ErrorCode = "chat_encrypted"
 	ErrorCodeChatNotEncrypted         ErrorCode = "chat_not_encrypted"
+	ErrorCodeChatPublic               ErrorCode = "chat_public"
 	ErrorCodeClientOutdated           ErrorCode = "client_outdated"
 	ErrorCodeConflict                 ErrorCode = "conflict"
 	ErrorCodeDeviceProofStale         ErrorCode = "device_proof_stale"
@@ -859,6 +884,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeChatEncrypted:
 		return true
 	case ErrorCodeChatNotEncrypted:
+		return true
+	case ErrorCodeChatPublic:
 		return true
 	case ErrorCodeClientOutdated:
 		return true
@@ -1719,6 +1746,7 @@ func (e SyncChangeType) Valid() bool {
 const (
 	SystemEventKindCall               SystemEventKind = "call"
 	SystemEventKindChatWallpaperSet   SystemEventKind = "chat_wallpaper_set"
+	SystemEventKindEncryptionDisabled SystemEventKind = "encryption_disabled"
 	SystemEventKindEncryptionEnabled  SystemEventKind = "encryption_enabled"
 	SystemEventKindGroupAvatarChanged SystemEventKind = "group_avatar_changed"
 	SystemEventKindGroupCreated       SystemEventKind = "group_created"
@@ -1741,6 +1769,8 @@ func (e SystemEventKind) Valid() bool {
 	case SystemEventKindCall:
 		return true
 	case SystemEventKindChatWallpaperSet:
+		return true
+	case SystemEventKindEncryptionDisabled:
 		return true
 	case SystemEventKindEncryptionEnabled:
 		return true
@@ -2595,6 +2625,10 @@ type Chat struct {
 	// for a chat without it. Messages after this time are envelopes.
 	EncryptedSince *time.Time `json:"encrypted_since,omitempty"`
 
+	// EncryptedUntil Groups only - when the owner switched end-to-end encryption off (`docs/e2ee-groups.md`). Messages between
+	// `encrypted_since` and this time are envelopes; later ones are plain.
+	EncryptedUntil *time.Time `json:"encrypted_until,omitempty"`
+
 	// FirstUnreadMessageId The oldest message the caller has not read (the same messages `unread_count` counts: not their own,
 	// not system messages, not deleted); `null` when nothing is unread. Clients open the chat around it and
 	// show the "new messages" divider above it.
@@ -2872,7 +2906,11 @@ type CreateChatRequest struct {
 // CreateGroupRequest defines model for CreateGroupRequest.
 type CreateGroupRequest struct {
 	Description *string `json:"description,omitempty"`
-	MemberIds   []Id    `json:"member_ids"`
+
+	// Encrypted Create the group end-to-end encrypted (`docs/e2ee-groups.md`). The caller must be ready
+	// (`409 e2ee_not_ready`); members who are not ready get an invitation instead. `422` with `mode: channel`.
+	Encrypted *bool `json:"encrypted,omitempty"`
+	MemberIds []Id  `json:"member_ids"`
 
 	// Mode `channel` creates a channel. Defaults to `group`; it cannot be changed later.
 	Mode *GroupMode `json:"mode,omitempty"`
@@ -3431,6 +3469,23 @@ type EmojiPackTitleRequest struct {
 // EmojiShortcode defines model for EmojiShortcode.
 type EmojiShortcode = string
 
+// EncryptionPreview defines model for EncryptionPreview.
+type EncryptionPreview struct {
+	Allowed     bool `json:"allowed"`
+	MemberCount int  `json:"member_count"`
+
+	// NotReadyCount Members who have not finished end-to-end encryption setup (no cross-signing key or no key backup).
+	NotReadyCount int `json:"not_ready_count"`
+
+	// Reason Why the switch is not allowed now; absent when `allowed`. The same codes as the `409` of
+	// `POST /chats/{chat_id}/encryption`. Unknown values must be treated like `conflict`.
+	Reason *EncryptionPreviewReason `json:"reason,omitempty"`
+}
+
+// EncryptionPreviewReason Why the switch is not allowed now; absent when `allowed`. The same codes as the `409` of
+// `POST /chats/{chat_id}/encryption`. Unknown values must be treated like `conflict`.
+type EncryptionPreviewReason string
+
 // ErrorCode Stable machine-readable error code. New codes can appear in MINOR versions; unknown
 // codes must be treated like `internal_error`.
 type ErrorCode string
@@ -3511,10 +3566,24 @@ type Group struct {
 	CreatedAt       Timestamp `json:"created_at"`
 	Description     *string   `json:"description"`
 
+	// Encrypted The group is end-to-end encrypted now (`docs/e2ee-groups.md`): `encrypted_since` is set and
+	// `encrypted_until` is not.
+	Encrypted *bool `json:"encrypted,omitempty"`
+
+	// EncryptedSince When the group switched to end-to-end encryption; `null` or absent for a group without it.
+	EncryptedSince *time.Time `json:"encrypted_since,omitempty"`
+
+	// EncryptedUntil When the owner switched end-to-end encryption off again; messages after it are plain.
+	EncryptedUntil *time.Time `json:"encrypted_until,omitempty"`
+
 	// GroupMode `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
 	// each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
 	// line. A channel is not end-to-end encrypted. Unknown values must be treated like `group`.
 	GroupMode GroupMode `json:"group_mode"`
+
+	// HistoryForLinkJoins Encrypted groups - whether people who join by invite link get the keys of older messages. Off by default;
+	// owner and admins change it.
+	HistoryForLinkJoins *bool `json:"history_for_link_joins,omitempty"`
 
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
@@ -3526,6 +3595,10 @@ type Group struct {
 
 	// Members Always empty for a channel; its owner and admins page through the subscribers with `listGroupMembers`.
 	Members []GroupMember `json:"members"`
+
+	// MyHistoryPending The caller had not finished end-to-end encryption setup when the group was encrypted and waits for an
+	// owner or admin to share the keys of older messages.
+	MyHistoryPending *bool `json:"my_history_pending,omitempty"`
 
 	// MyRole A moderator may delete other members' messages; owners and admins also manage the group.
 	MyRole GroupRole `json:"my_role"`
@@ -4016,6 +4089,7 @@ type Message struct {
 	// for both people of a direct chat.
 	// `history_imported` opens and `history_import_ended` closes an imported history; both carry `import`, and
 	// `actor` is the importer. `imported_note` is a line of the export that is not a message; its text is `text`.
+	// `encryption_enabled` and `encryption_disabled`: `actor` switched end-to-end encryption on or off.
 	SystemEvent *SystemEvent `json:"system_event,omitempty"`
 
 	// ThreadRootId Set on a comment of a channel post (the post it belongs to); `null` for posts and other messages.
@@ -4587,6 +4661,9 @@ type PublicGroup struct {
 	// Category Public channels only - the one category of the channel; `null` when none is set.
 	Category    *ChannelCategory `json:"category,omitempty"`
 	Description *string          `json:"description"`
+
+	// Encrypted The group is end-to-end encrypted; joining needs a finished setup (`409 e2ee_not_ready`).
+	Encrypted *bool `json:"encrypted,omitempty"`
 
 	// GroupMode `channel`: only the owner and admins post; members (subscribers) read, react and vote. Subscribers do not see
 	// each other: no member list, no read receipts, no typing, no calls, and joining or leaving writes no system
@@ -5408,6 +5485,7 @@ type SyncChangesPage struct {
 // for both people of a direct chat.
 // `history_imported` opens and `history_import_ended` closes an imported history; both carry `import`, and
 // `actor` is the importer. `imported_note` is a line of the export that is not a message; its text is `text`.
+// `encryption_enabled` and `encryption_disabled`: `actor` switched end-to-end encryption on or off.
 type SystemEvent struct {
 	ActorId   *Id    `json:"actor_id"`
 	ActorName string `json:"actor_name"`
@@ -5416,9 +5494,13 @@ type SystemEvent struct {
 	AvatarRemoved *bool `json:"avatar_removed,omitempty"`
 
 	// Call The call a `call` system message records.
-	Call   *CallSummary    `json:"call,omitempty"`
-	Import *ImportSummary  `json:"import,omitempty"`
-	Kind   SystemEventKind `json:"kind"`
+	Call   *CallSummary   `json:"call,omitempty"`
+	Import *ImportSummary `json:"import,omitempty"`
+
+	// InvitedBy `member_added` and `member_joined` of an end-to-end encrypted group: who brought the member in (the adder,
+	// the inviter whose invitation was accepted, or the creator of the invite link). Absent for public joins.
+	InvitedBy *Id             `json:"invited_by,omitempty"`
+	Kind      SystemEventKind `json:"kind"`
 
 	// MessageId The pinned or unpinned message.
 	MessageId *Id `json:"message_id,omitempty"`
@@ -5574,7 +5656,10 @@ type UpdateGroupRequest struct {
 	// CommentsEnabled Channels only - whether subscribers may comment on posts.
 	CommentsEnabled *bool   `json:"comments_enabled,omitempty"`
 	Description     *string `json:"description,omitempty"`
-	Name            *string `json:"name,omitempty"`
+
+	// HistoryForLinkJoins Groups only - whether people who join an encrypted group by invite link get the keys of older messages. Owner and admins.
+	HistoryForLinkJoins *bool   `json:"history_for_link_joins,omitempty"`
+	Name                *string `json:"name,omitempty"`
 
 	// Recommendable Channels only - whether the channel may be recommended to people who do not follow it. On by default; only the owner changes it.
 	Recommendable *bool `json:"recommendable,omitempty"`
@@ -5867,6 +5952,11 @@ type User struct {
 	// Pronouns Free text such as "she/her". Visible like the bio (`profile_visibility`).
 	Pronouns *string  `json:"pronouns"`
 	Username Username `json:"username"`
+}
+
+// UserIdList defines model for UserIdList.
+type UserIdList struct {
+	UserIds []Id `json:"user_ids"`
 }
 
 // UserPage defines model for UserPage.
@@ -6731,6 +6821,15 @@ type EncryptChatParams struct {
 	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
 }
 
+// PreviewChatEncryptionParams defines parameters for PreviewChatEncryption.
+type PreviewChatEncryptionParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
 // ListChatImportsParams defines parameters for ListChatImports.
 type ListChatImportsParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
@@ -7472,6 +7571,33 @@ type GetGroupEmojiParams struct {
 	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
 }
 
+// DisableGroupEncryptionParams defines parameters for DisableGroupEncryption.
+type DisableGroupEncryptionParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// ListGroupHistoryRequestsParams defines parameters for ListGroupHistoryRequests.
+type ListGroupHistoryRequestsParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// CompleteGroupHistoryRequestParams defines parameters for CompleteGroupHistoryRequest.
+type CompleteGroupHistoryRequestParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
 // ListGroupInviteLinksParams defines parameters for ListGroupInviteLinks.
 type ListGroupInviteLinksParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
@@ -7510,6 +7636,15 @@ type UpdateGroupInviteLinkParams struct {
 
 // LeaveGroupParams defines parameters for LeaveGroup.
 type LeaveGroupParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// ListGroupMemberIdsParams defines parameters for ListGroupMemberIds.
+type ListGroupMemberIdsParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -9985,9 +10120,12 @@ type ServerInterface interface {
 	// ClearChatHistory Clear the history of a chat
 	// (POST /chats/{chat_id}/clear)
 	ClearChatHistory(w http.ResponseWriter, r *http.Request, chatId ChatId, params ClearChatHistoryParams)
-	// EncryptChat Switch a direct chat to end-to-end encryption
+	// EncryptChat Switch a direct chat or a group to end-to-end encryption
 	// (POST /chats/{chat_id}/encryption)
 	EncryptChat(w http.ResponseWriter, r *http.Request, chatId ChatId, params EncryptChatParams)
+	// PreviewChatEncryption What switching the chat to end-to-end encryption would do
+	// (GET /chats/{chat_id}/encryption/preview)
+	PreviewChatEncryption(w http.ResponseWriter, r *http.Request, chatId ChatId, params PreviewChatEncryptionParams)
 	// ListChatImports The imported histories of a chat
 	// (GET /chats/{chat_id}/imports)
 	ListChatImports(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListChatImportsParams)
@@ -10210,6 +10348,15 @@ type ServerInterface interface {
 	// GetGroupEmoji The group's emoji
 	// (GET /groups/{chat_id}/emoji)
 	GetGroupEmoji(w http.ResponseWriter, r *http.Request, chatId ChatId, params GetGroupEmojiParams)
+	// DisableGroupEncryption Switch an encrypted group back to plain messages
+	// (POST /groups/{chat_id}/encryption/disable)
+	DisableGroupEncryption(w http.ResponseWriter, r *http.Request, chatId ChatId, params DisableGroupEncryptionParams)
+	// ListGroupHistoryRequests Members waiting for the keys of older messages
+	// (GET /groups/{chat_id}/history-requests)
+	ListGroupHistoryRequests(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupHistoryRequestsParams)
+	// CompleteGroupHistoryRequest Mark a history request as answered
+	// (POST /groups/{chat_id}/history-requests/{user_id}/done)
+	CompleteGroupHistoryRequest(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params CompleteGroupHistoryRequestParams)
 	// ListGroupInviteLinks Invite links of the group
 	// (GET /groups/{chat_id}/invite-links)
 	ListGroupInviteLinks(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupInviteLinksParams)
@@ -10225,6 +10372,9 @@ type ServerInterface interface {
 	// LeaveGroup Leave the group
 	// (POST /groups/{chat_id}/leave)
 	LeaveGroup(w http.ResponseWriter, r *http.Request, chatId ChatId, params LeaveGroupParams)
+	// ListGroupMemberIds All member ids of an encrypted group
+	// (GET /groups/{chat_id}/member-ids)
+	ListGroupMemberIds(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupMemberIdsParams)
 	// ListGroupMembers Members of a group, page by page
 	// (GET /groups/{chat_id}/participants)
 	ListGroupMembers(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupMembersParams)
@@ -14525,6 +14675,75 @@ func (siw *ServerInterfaceWrapper) EncryptChat(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.EncryptChat(w, r, chatId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewChatEncryption operation middleware
+func (siw *ServerInterfaceWrapper) PreviewChatEncryption(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PreviewChatEncryptionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewChatEncryption(w, r, chatId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20035,6 +20254,222 @@ func (siw *ServerInterfaceWrapper) GetGroupEmoji(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// DisableGroupEncryption operation middleware
+func (siw *ServerInterfaceWrapper) DisableGroupEncryption(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DisableGroupEncryptionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableGroupEncryption(w, r, chatId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGroupHistoryRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListGroupHistoryRequests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGroupHistoryRequestsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGroupHistoryRequests(w, r, chatId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompleteGroupHistoryRequest operation middleware
+func (siw *ServerInterfaceWrapper) CompleteGroupHistoryRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompleteGroupHistoryRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteGroupHistoryRequest(w, r, chatId, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListGroupInviteLinks operation middleware
 func (siw *ServerInterfaceWrapper) ListGroupInviteLinks(w http.ResponseWriter, r *http.Request) {
 
@@ -20389,6 +20824,75 @@ func (siw *ServerInterfaceWrapper) LeaveGroup(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.LeaveGroup(w, r, chatId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGroupMemberIds operation middleware
+func (siw *ServerInterfaceWrapper) ListGroupMemberIds(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGroupMemberIdsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGroupMemberIds(w, r, chatId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -29529,6 +30033,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/chats/pins/order", wrapper.ReorderPinnedChats)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/read", wrapper.MarkChatRead)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/encryption", wrapper.EncryptChat)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/encryption/preview", wrapper.PreviewChatEncryption)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages", wrapper.ListMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/unsent", wrapper.ListUnsentMessages)
@@ -29578,6 +30083,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/groups/{chat_id}/participants/{user_id}", wrapper.UpdateGroupParticipantRole)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{chat_id}/transfer-owner", wrapper.TransferGroupOwnership)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{chat_id}/leave", wrapper.LeaveGroup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{chat_id}/encryption/disable", wrapper.DisableGroupEncryption)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{chat_id}/history-requests", wrapper.ListGroupHistoryRequests)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{chat_id}/history-requests/{user_id}/done", wrapper.CompleteGroupHistoryRequest)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{chat_id}/member-ids", wrapper.ListGroupMemberIds)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{chat_id}/report", wrapper.UnreportGroup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{chat_id}/report", wrapper.ReportGroup)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{chat_id}/role-log", wrapper.GetGroupRoleLog)
@@ -36267,6 +36776,22 @@ func (response EncryptChat401ApplicationProblemPlusJSONResponse) VisitEncryptCha
 	return err
 }
 
+type EncryptChat403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response EncryptChat403ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type EncryptChat404ApplicationProblemPlusJSONResponse struct {
 	NotFoundApplicationProblemPlusJSONResponse
 }
@@ -36335,6 +36860,107 @@ func (response EncryptChat429ApplicationProblemPlusJSONResponse) VisitEncryptCha
 type EncryptChat501ApplicationProblemPlusJSONResponse Problem
 
 func (response EncryptChat501ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewChatEncryptionRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	Params PreviewChatEncryptionParams
+}
+
+type PreviewChatEncryptionResponseObject interface {
+	VisitPreviewChatEncryptionResponse(w http.ResponseWriter) error
+}
+
+type PreviewChatEncryption200JSONResponse EncryptionPreview
+
+func (response PreviewChatEncryption200JSONResponse) VisitPreviewChatEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewChatEncryption401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewChatEncryption401ApplicationProblemPlusJSONResponse) VisitPreviewChatEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewChatEncryption403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewChatEncryption403ApplicationProblemPlusJSONResponse) VisitPreviewChatEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewChatEncryption404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewChatEncryption404ApplicationProblemPlusJSONResponse) VisitPreviewChatEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewChatEncryption426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewChatEncryption426ApplicationProblemPlusJSONResponse) VisitPreviewChatEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewChatEncryption501ApplicationProblemPlusJSONResponse Problem
+
+func (response PreviewChatEncryption501ApplicationProblemPlusJSONResponse) VisitPreviewChatEncryptionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -42341,6 +42967,22 @@ func (response CreateGroup403ApplicationProblemPlusJSONResponse) VisitCreateGrou
 	return err
 }
 
+type CreateGroup409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateGroup409ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateGroup422ApplicationProblemPlusJSONResponse struct {
 	ValidationFailedApplicationProblemPlusJSONResponse
 }
@@ -43803,6 +44445,294 @@ func (response GetGroupEmoji426ApplicationProblemPlusJSONResponse) VisitGetGroup
 	return err
 }
 
+type DisableGroupEncryptionRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	Params DisableGroupEncryptionParams
+}
+
+type DisableGroupEncryptionResponseObject interface {
+	VisitDisableGroupEncryptionResponse(w http.ResponseWriter) error
+}
+
+type DisableGroupEncryption200JSONResponse Group
+
+func (response DisableGroupEncryption200JSONResponse) VisitDisableGroupEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableGroupEncryption401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DisableGroupEncryption401ApplicationProblemPlusJSONResponse) VisitDisableGroupEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableGroupEncryption403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DisableGroupEncryption403ApplicationProblemPlusJSONResponse) VisitDisableGroupEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableGroupEncryption404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DisableGroupEncryption404ApplicationProblemPlusJSONResponse) VisitDisableGroupEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableGroupEncryption409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response DisableGroupEncryption409ApplicationProblemPlusJSONResponse) VisitDisableGroupEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableGroupEncryption426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response DisableGroupEncryption426ApplicationProblemPlusJSONResponse) VisitDisableGroupEncryptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupHistoryRequestsRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	Params ListGroupHistoryRequestsParams
+}
+
+type ListGroupHistoryRequestsResponseObject interface {
+	VisitListGroupHistoryRequestsResponse(w http.ResponseWriter) error
+}
+
+type ListGroupHistoryRequests200JSONResponse UserIdList
+
+func (response ListGroupHistoryRequests200JSONResponse) VisitListGroupHistoryRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupHistoryRequests401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupHistoryRequests401ApplicationProblemPlusJSONResponse) VisitListGroupHistoryRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupHistoryRequests403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupHistoryRequests403ApplicationProblemPlusJSONResponse) VisitListGroupHistoryRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupHistoryRequests404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupHistoryRequests404ApplicationProblemPlusJSONResponse) VisitListGroupHistoryRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupHistoryRequests426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupHistoryRequests426ApplicationProblemPlusJSONResponse) VisitListGroupHistoryRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteGroupHistoryRequestRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	UserId UserId `json:"user_id"`
+	Params CompleteGroupHistoryRequestParams
+}
+
+type CompleteGroupHistoryRequestResponseObject interface {
+	VisitCompleteGroupHistoryRequestResponse(w http.ResponseWriter) error
+}
+
+type CompleteGroupHistoryRequest204Response struct {
+}
+
+func (response CompleteGroupHistoryRequest204Response) VisitCompleteGroupHistoryRequestResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CompleteGroupHistoryRequest401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteGroupHistoryRequest401ApplicationProblemPlusJSONResponse) VisitCompleteGroupHistoryRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteGroupHistoryRequest403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteGroupHistoryRequest403ApplicationProblemPlusJSONResponse) VisitCompleteGroupHistoryRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteGroupHistoryRequest404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteGroupHistoryRequest404ApplicationProblemPlusJSONResponse) VisitCompleteGroupHistoryRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteGroupHistoryRequest409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteGroupHistoryRequest409ApplicationProblemPlusJSONResponse) VisitCompleteGroupHistoryRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteGroupHistoryRequest426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response CompleteGroupHistoryRequest426ApplicationProblemPlusJSONResponse) VisitCompleteGroupHistoryRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListGroupInviteLinksRequestObject struct {
 	ChatId ChatId `json:"chat_id"`
 	Params ListGroupInviteLinksParams
@@ -44382,6 +45312,111 @@ type LeaveGroup426ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response LeaveGroup426ApplicationProblemPlusJSONResponse) VisitLeaveGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupMemberIdsRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	Params ListGroupMemberIdsParams
+}
+
+type ListGroupMemberIdsResponseObject interface {
+	VisitListGroupMemberIdsResponse(w http.ResponseWriter) error
+}
+
+type ListGroupMemberIds200ResponseHeaders struct {
+	ETag *string
+}
+
+type ListGroupMemberIds200JSONResponse struct {
+	Body    UserIdList
+	Headers ListGroupMemberIds200ResponseHeaders
+}
+
+func (response ListGroupMemberIds200JSONResponse) VisitListGroupMemberIdsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupMemberIds304Response struct {
+}
+
+func (response ListGroupMemberIds304Response) VisitListGroupMemberIdsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(304)
+	return nil
+}
+
+type ListGroupMemberIds401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupMemberIds401ApplicationProblemPlusJSONResponse) VisitListGroupMemberIdsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupMemberIds404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupMemberIds404ApplicationProblemPlusJSONResponse) VisitListGroupMemberIdsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupMemberIds409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupMemberIds409ApplicationProblemPlusJSONResponse) VisitListGroupMemberIdsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupMemberIds426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroupMemberIds426ApplicationProblemPlusJSONResponse) VisitListGroupMemberIdsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -57743,9 +58778,12 @@ type StrictServerInterface interface {
 	// ClearChatHistory Clear the history of a chat
 	// (POST /chats/{chat_id}/clear)
 	ClearChatHistory(ctx context.Context, request ClearChatHistoryRequestObject) (ClearChatHistoryResponseObject, error)
-	// EncryptChat Switch a direct chat to end-to-end encryption
+	// EncryptChat Switch a direct chat or a group to end-to-end encryption
 	// (POST /chats/{chat_id}/encryption)
 	EncryptChat(ctx context.Context, request EncryptChatRequestObject) (EncryptChatResponseObject, error)
+	// PreviewChatEncryption What switching the chat to end-to-end encryption would do
+	// (GET /chats/{chat_id}/encryption/preview)
+	PreviewChatEncryption(ctx context.Context, request PreviewChatEncryptionRequestObject) (PreviewChatEncryptionResponseObject, error)
 	// ListChatImports The imported histories of a chat
 	// (GET /chats/{chat_id}/imports)
 	ListChatImports(ctx context.Context, request ListChatImportsRequestObject) (ListChatImportsResponseObject, error)
@@ -57968,6 +59006,15 @@ type StrictServerInterface interface {
 	// GetGroupEmoji The group's emoji
 	// (GET /groups/{chat_id}/emoji)
 	GetGroupEmoji(ctx context.Context, request GetGroupEmojiRequestObject) (GetGroupEmojiResponseObject, error)
+	// DisableGroupEncryption Switch an encrypted group back to plain messages
+	// (POST /groups/{chat_id}/encryption/disable)
+	DisableGroupEncryption(ctx context.Context, request DisableGroupEncryptionRequestObject) (DisableGroupEncryptionResponseObject, error)
+	// ListGroupHistoryRequests Members waiting for the keys of older messages
+	// (GET /groups/{chat_id}/history-requests)
+	ListGroupHistoryRequests(ctx context.Context, request ListGroupHistoryRequestsRequestObject) (ListGroupHistoryRequestsResponseObject, error)
+	// CompleteGroupHistoryRequest Mark a history request as answered
+	// (POST /groups/{chat_id}/history-requests/{user_id}/done)
+	CompleteGroupHistoryRequest(ctx context.Context, request CompleteGroupHistoryRequestRequestObject) (CompleteGroupHistoryRequestResponseObject, error)
 	// ListGroupInviteLinks Invite links of the group
 	// (GET /groups/{chat_id}/invite-links)
 	ListGroupInviteLinks(ctx context.Context, request ListGroupInviteLinksRequestObject) (ListGroupInviteLinksResponseObject, error)
@@ -57983,6 +59030,9 @@ type StrictServerInterface interface {
 	// LeaveGroup Leave the group
 	// (POST /groups/{chat_id}/leave)
 	LeaveGroup(ctx context.Context, request LeaveGroupRequestObject) (LeaveGroupResponseObject, error)
+	// ListGroupMemberIds All member ids of an encrypted group
+	// (GET /groups/{chat_id}/member-ids)
+	ListGroupMemberIds(ctx context.Context, request ListGroupMemberIdsRequestObject) (ListGroupMemberIdsResponseObject, error)
 	// ListGroupMembers Members of a group, page by page
 	// (GET /groups/{chat_id}/participants)
 	ListGroupMembers(ctx context.Context, request ListGroupMembersRequestObject) (ListGroupMembersResponseObject, error)
@@ -60104,6 +61154,33 @@ func (sh *strictHandler) EncryptChat(w http.ResponseWriter, r *http.Request, cha
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(EncryptChatResponseObject); ok {
 		if err := validResponse.VisitEncryptChatResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewChatEncryption operation middleware
+func (sh *strictHandler) PreviewChatEncryption(w http.ResponseWriter, r *http.Request, chatId ChatId, params PreviewChatEncryptionParams) {
+	var request PreviewChatEncryptionRequestObject
+
+	request.ChatId = chatId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewChatEncryption(ctx, request.(PreviewChatEncryptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewChatEncryption")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewChatEncryptionResponseObject); ok {
+		if err := validResponse.VisitPreviewChatEncryptionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -62333,6 +63410,88 @@ func (sh *strictHandler) GetGroupEmoji(w http.ResponseWriter, r *http.Request, c
 	}
 }
 
+// DisableGroupEncryption operation middleware
+func (sh *strictHandler) DisableGroupEncryption(w http.ResponseWriter, r *http.Request, chatId ChatId, params DisableGroupEncryptionParams) {
+	var request DisableGroupEncryptionRequestObject
+
+	request.ChatId = chatId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DisableGroupEncryption(ctx, request.(DisableGroupEncryptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisableGroupEncryption")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisableGroupEncryptionResponseObject); ok {
+		if err := validResponse.VisitDisableGroupEncryptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGroupHistoryRequests operation middleware
+func (sh *strictHandler) ListGroupHistoryRequests(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupHistoryRequestsParams) {
+	var request ListGroupHistoryRequestsRequestObject
+
+	request.ChatId = chatId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListGroupHistoryRequests(ctx, request.(ListGroupHistoryRequestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGroupHistoryRequests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGroupHistoryRequestsResponseObject); ok {
+		if err := validResponse.VisitListGroupHistoryRequestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompleteGroupHistoryRequest operation middleware
+func (sh *strictHandler) CompleteGroupHistoryRequest(w http.ResponseWriter, r *http.Request, chatId ChatId, userId UserId, params CompleteGroupHistoryRequestParams) {
+	var request CompleteGroupHistoryRequestRequestObject
+
+	request.ChatId = chatId
+	request.UserId = userId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CompleteGroupHistoryRequest(ctx, request.(CompleteGroupHistoryRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompleteGroupHistoryRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompleteGroupHistoryRequestResponseObject); ok {
+		if err := validResponse.VisitCompleteGroupHistoryRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListGroupInviteLinks operation middleware
 func (sh *strictHandler) ListGroupInviteLinks(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupInviteLinksParams) {
 	var request ListGroupInviteLinksRequestObject
@@ -62477,6 +63636,33 @@ func (sh *strictHandler) LeaveGroup(w http.ResponseWriter, r *http.Request, chat
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LeaveGroupResponseObject); ok {
 		if err := validResponse.VisitLeaveGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGroupMemberIds operation middleware
+func (sh *strictHandler) ListGroupMemberIds(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListGroupMemberIdsParams) {
+	var request ListGroupMemberIdsRequestObject
+
+	request.ChatId = chatId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListGroupMemberIds(ctx, request.(ListGroupMemberIdsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGroupMemberIds")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGroupMemberIdsResponseObject); ok {
+		if err := validResponse.VisitListGroupMemberIdsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

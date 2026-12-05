@@ -183,9 +183,9 @@ func (s *Service) encryptedMentions(ctx context.Context, chat postgres.Chat, sen
 
 func checkEncryption(chat postgres.Chat, encrypted bool) error {
 	switch {
-	case chat.EncryptedSince != nil && !encrypted:
+	case chat.Encrypted() && !encrypted:
 		return ErrChatEncrypted
-	case chat.EncryptedSince == nil && encrypted:
+	case !chat.Encrypted() && encrypted:
 		return ErrChatNotEncrypted
 	}
 	return nil

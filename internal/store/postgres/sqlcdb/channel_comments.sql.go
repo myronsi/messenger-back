@@ -188,7 +188,7 @@ UPDATE chats
 SET comments_enabled = COALESCE($1::boolean, comments_enabled),
     comment_slow_mode = COALESCE($2::integer, comment_slow_mode)
 WHERE id = $3 AND group_mode = 'channel'
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
 `
 
 type SetCommentSettingsParams struct {
@@ -231,6 +231,8 @@ func (q *Queries) SetCommentSettings(ctx context.Context, arg SetCommentSettings
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }

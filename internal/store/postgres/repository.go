@@ -204,6 +204,17 @@ type Chat struct {
 	StaffSensitive         bool
 	PublicNameLocked       bool
 	EncryptedSince         *time.Time
+	EncryptedUntil         *time.Time
+	HistoryForLinkJoins    bool
+}
+
+func (c Chat) Encrypted() bool { return c.EncryptedSince != nil && c.EncryptedUntil == nil }
+
+func (c Chat) MemberCap() int {
+	if c.Encrypted() {
+		return MaxEncryptedGroupMembers
+	}
+	return MaxGroupMembers
 }
 
 func (c Chat) PostsHideAuthor() bool { return c.IsChannel() && !c.SignPosts }
@@ -298,6 +309,7 @@ type Participant struct {
 	IsRequest         bool
 	Engaged           bool
 	NotifyComments    bool
+	HistoryPending    bool
 }
 
 // RoleEvent is a change of a group member's role. ActorID is nil when the actor's account is gone.
@@ -322,6 +334,7 @@ type NewGroup struct {
 	Description string
 	AvatarURL   *string
 	Mode        GroupMode
+	Encrypted   bool
 	// MemberIDs are added as members next to the owner; duplicates and the owner itself are ignored.
 	MemberIDs []int64
 }
@@ -333,6 +346,15 @@ type ChatRepository interface {
 	CreateDirect(ctx context.Context, creatorID, otherID int64) (chat Chat, created bool, err error)
 	// CreateGroup creates the group and all its participants in one transaction.
 	CreateGroup(ctx context.Context, g NewGroup) (Chat, error)
+	EncryptGroupAs(ctx context.Context, chatID, actorID int64) (chat Chat, switched bool, notReady []int64, err error)
+	EncryptionPreview(ctx context.Context, chatID int64) (EncryptionPreview, error)
+	DisableEncryptionAs(ctx context.Context, chatID, actorID int64) (chat Chat, switched bool, err error)
+	E2EEReady(ctx context.Context, userID int64) (bool, error)
+	HistoryRequests(ctx context.Context, chatID int64) ([]int64, error)
+	HistoryDoneAs(ctx context.Context, chatID, actorID, userID int64) error
+	HistoryPendingChats(ctx context.Context, userID int64) ([]int64, error)
+	ReadyManagers(ctx context.Context, chatID int64) ([]int64, error)
+	SetHistoryForLinkJoinsAs(ctx context.Context, chatID, actorID int64, on bool) error
 	Get(ctx context.Context, id int64) (Chat, error)
 	Encrypt(ctx context.Context, id int64) (chat Chat, switched bool, err error)
 	GroupMembersPage(ctx context.Context, chatID int64, query string, after *MemberCursor, limit int) ([]MemberEntry, int64, error)

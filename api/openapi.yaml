@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.72
+  version: 2.1.0-alpha.73
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2293,14 +2293,20 @@ paths:
     post:
       tags: [chats, e2ee]
       operationId: encryptChat
-      summary: Switch a direct chat to end-to-end encryption
+      summary: Switch a direct chat or a group to end-to-end encryption
       description: |
-        Either member may switch a direct chat once both members are ready: both uploaded cross-signing keys and
-        both have a key backup version. The switch is one-way. It sets `encrypted_since`, writes a system line
-        `encryption_enabled` and sends `chat_list_update` to both members. From then on the chat takes only
-        encrypted text (`SendMessageRequest.encrypted`); other sends answer `409 chat_encrypted`. Switching a chat
-        that is already encrypted answers `200` with the chat unchanged. Answers `501` while the server has no
-        `E2EE_SERVER_NAME`.
+        A direct chat: either member may switch it once both members are ready: both uploaded cross-signing keys
+        and both have a key backup version. It sends `chat_list_update` to both members.
+
+        A group (`docs/e2ee-groups.md`): only the owner, who must be ready. The group must not be a channel, must
+        have at most 1,000 members, must have no public name and must never have been switched off. Members who
+        are not ready stay members: each gets `e2ee_setup_needed` (event and push) and `Group.my_history_pending`.
+        It sends `group_updated`. Check first with `GET /chats/{chat_id}/encryption/preview`.
+
+        The switch sets `encrypted_since` and writes a system line `encryption_enabled`. From then on the chat
+        takes only encrypted messages (`SendMessageRequest.encrypted`); other sends answer `409 chat_encrypted`.
+        Switching a chat that is already encrypted answers `200` with the chat unchanged. Answers `501` while the
+        server has no `E2EE_SERVER_NAME`.
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "200":
@@ -2312,12 +2318,42 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: |
-            `e2ee_not_ready` when a member has not finished setup; `conflict` for a group or channel, which cannot
-            be switched in this version.
+            `e2ee_not_ready` when a member of a direct chat, or the owner of a group, has not finished setup;
+            `limit_reached` for a group of more than 1,000 members; `chat_public` for a group with a public name;
+            `conflict` for a channel or a group that was switched off.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+        "501":
+          description: The server has no `E2EE_SERVER_NAME`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /chats/{chat_id}/encryption/preview:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+    get:
+      tags: [chats, e2ee]
+      operationId: previewChatEncryption
+      summary: What switching the chat to end-to-end encryption would do
+      description: |
+        For the confirmation screen before `POST /chats/{chat_id}/encryption`: the member count, how many members
+        have not finished setup, and whether the switch is allowed now. For a group only the owner may ask (`403`).
+        Answers `501` while the server has no `E2EE_SERVER_NAME`.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: The preview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EncryptionPreview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "501":
           description: The server has no `E2EE_SERVER_NAME`
           content:
@@ -3365,7 +3401,10 @@ paths:
       summary: Create a group
       description: |
         Members whose `group_invites` setting requires approval get an approval request instead of being added.
-        If any of them does not allow invitations from the caller at all, nothing is created (`403`).
+        If any of them does not allow invitations from the caller at all, nothing is created (`403`). With
+        `encrypted`, members who have not finished end-to-end encryption setup get an invitation instead too, and
+        the group holds at most 1,000 members (`docs/e2ee-groups.md`); `409 e2ee_not_ready` while the caller has not
+        finished setup.
       requestBody:
         required: true
         content:
@@ -3381,6 +3420,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /groups/{chat_id}:
@@ -3562,7 +3602,10 @@ paths:
       tags: [groups]
       operationId: addGroupParticipant
       summary: Add a participant
-      description: "`409` `limit_reached` when the group already has 10,000 members; `409` `conflict` when the user is a member already."
+      description: |
+        `409` `limit_reached` when the group already has 10,000 members (1,000 while end-to-end encrypted); `409`
+        `conflict` when the user is a member already. A user who has not finished end-to-end encryption setup gets
+        an invitation to an encrypted group instead of being added.
       requestBody:
         required: true
         content:
@@ -3666,6 +3709,104 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "204":
           description: Left
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /groups/{chat_id}/encryption/disable:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+    post:
+      tags: [groups, e2ee]
+      operationId: disableGroupEncryption
+      summary: Switch an encrypted group back to plain messages
+      description: |
+        Owner only (`403` otherwise). Sets `encrypted_until`, writes a system line `encryption_disabled`, clears
+        every open history request and sends `group_updated`. Older encrypted messages stay encrypted; new ones are
+        plain (`409 chat_not_encrypted` for envelopes). The group can never be encrypted again, but it may get a
+        public name and up to 10,000 members. Switching off again answers `200` unchanged; a group that was never
+        encrypted answers `409 conflict`.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Group" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /groups/{chat_id}/history-requests:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+    get:
+      tags: [groups, e2ee]
+      operationId: listGroupHistoryRequests
+      summary: Members waiting for the keys of older messages
+      description: |
+        Owner and admins only (`403` otherwise). Members who were not ready when the group was encrypted and are
+        ready now. An app shares the room keys of older messages with each of them, then calls
+        `POST /groups/{chat_id}/history-requests/{user_id}/done`.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: The waiting members
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserIdList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /groups/{chat_id}/history-requests/{user_id}/done:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+      - $ref: "#/components/parameters/UserId"
+    post:
+      tags: [groups, e2ee]
+      operationId: completeGroupHistoryRequest
+      summary: Mark a history request as answered
+      description: |
+        Owner and admins only (`403` otherwise). Clears `my_history_pending` of the member once and sends
+        `group_updated`; a second call, or a member without an open request, answers `409 conflict`.
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "204":
+          description: Done
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /groups/{chat_id}/member-ids:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/ChatId"
+    get:
+      tags: [groups, e2ee]
+      operationId: listGroupMemberIds
+      summary: All member ids of an encrypted group
+      description: |
+        Members only. The ids of all members, sorted, for sharing room keys. Send the `ETag` of the last answer in
+        `If-None-Match`: `304` while the members are the same. `409 conflict` for a group that is not encrypted now.
+      responses:
+        "304":
+          description: Not modified; the response's `ETag` matches `If-None-Match`.
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "200":
+          description: The member ids
+          headers:
+            ETag:
+              description: Changes when a member joins or leaves.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserIdList" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
@@ -3834,7 +3975,7 @@ paths:
         `/@name`, unless banned. The name shares one name space with usernames, ignoring case: a name in use is
         `409` `already_exists`, a reserved name `422`. The old name is free at once. Accounts at `limited` or above
         get `403` `account_restricted` (`share_group`). A channel whose public name moderation removed
-        (`public_name_locked`) gets `403`.
+        (`public_name_locked`) gets `403`. An end-to-end encrypted group gets `409` `chat_encrypted`.
       requestBody:
         required: true
         content:
@@ -4033,7 +4174,9 @@ paths:
         Joins directly and posts a `member_joined` system message (not in a channel). A member gets the chat back
         without a change. `404` for an unknown, revoked, expired or used-up link; `403` `forbidden` when banned from
         the group; `403` `account_restricted` (`join_by_link`) at `restricted` or above; `409` `limit_reached` when
-        the group already has 10,000 members. At most 20 joins by link or public name per hour (`429`).
+        the group already has 10,000 members (1,000 while end-to-end encrypted); `409` `e2ee_not_ready` for an
+        encrypted group while the caller has not finished end-to-end encryption setup. At most 20 joins by link or
+        public name per hour (`429`).
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -8119,6 +8262,7 @@ components:
         - chat_encrypted
         - chat_not_encrypted
         - e2ee_not_ready
+        - chat_public
         - session_limit_reached
         - account_restricted
         - poll_closed
@@ -10240,7 +10384,7 @@ components:
         height: { type: [integer, "null"], minimum: 1 }
     SystemEventKind:
       type: string
-      enum: [group_created, member_added, member_joined, member_removed, member_left, call, message_pinned, message_unpinned, history_imported, history_import_ended, imported_note, group_renamed, group_avatar_changed, owner_transferred, chat_wallpaper_set, encryption_enabled]
+      enum: [group_created, member_added, member_joined, member_removed, member_left, call, message_pinned, message_unpinned, history_imported, history_import_ended, imported_note, group_renamed, group_avatar_changed, owner_transferred, chat_wallpaper_set, encryption_enabled, encryption_disabled]
     SystemEvent:
       type: object
       description: |
@@ -10253,6 +10397,7 @@ components:
         for both people of a direct chat.
         `history_imported` opens and `history_import_ended` closes an imported history; both carry `import`, and
         `actor` is the importer. `imported_note` is a line of the export that is not a message; its text is `text`.
+        `encryption_enabled` and `encryption_disabled`: `actor` switched end-to-end encryption on or off.
       required: [kind, actor_id, actor_name]
       properties:
         kind: { $ref: "#/components/schemas/SystemEventKind" }
@@ -10263,6 +10408,11 @@ components:
         actor_name: { type: string }
         target_id: { $ref: "#/components/schemas/Id" }
         target_name: { type: string }
+        invited_by:
+          description: |
+            `member_added` and `member_joined` of an end-to-end encrypted group: who brought the member in (the adder,
+            the inviter whose invitation was accepted, or the creator of the invite link). Absent for public joins.
+          allOf: [{ $ref: "#/components/schemas/Id" }]
         call: { $ref: "#/components/schemas/CallSummary" }
         message_id:
           description: The pinned or unpinned message.
@@ -10671,6 +10821,12 @@ components:
           description: |
             When the chat switched to end-to-end encryption (`POST /chats/{chat_id}/encryption`); `null` or absent
             for a chat without it. Messages after this time are envelopes.
+        encrypted_until:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            Groups only - when the owner switched end-to-end encryption off (`docs/e2ee-groups.md`). Messages between
+            `encrypted_since` and this time are envelopes; later ones are plain.
         name:
           type: string
           description: Display name of the peer or the group
@@ -11087,6 +11243,29 @@ components:
           oneOf:
             - $ref: "#/components/schemas/PublicName"
             - type: "null"
+        encrypted:
+          type: boolean
+          description: |
+            The group is end-to-end encrypted now (`docs/e2ee-groups.md`): `encrypted_since` is set and
+            `encrypted_until` is not.
+        encrypted_since:
+          type: [string, "null"]
+          format: date-time
+          description: When the group switched to end-to-end encryption; `null` or absent for a group without it.
+        encrypted_until:
+          type: [string, "null"]
+          format: date-time
+          description: When the owner switched end-to-end encryption off again; messages after it are plain.
+        my_history_pending:
+          type: boolean
+          description: |
+            The caller had not finished end-to-end encryption setup when the group was encrypted and waits for an
+            owner or admin to share the keys of older messages.
+        history_for_link_joins:
+          type: boolean
+          description: |
+            Encrypted groups - whether people who join by invite link get the keys of older messages. Off by default;
+            owner and admins change it.
     CreateGroupRequest:
       type: object
       required: [name, member_ids]
@@ -11096,6 +11275,11 @@ components:
         mode:
           description: "`channel` creates a channel. Defaults to `group`; it cannot be changed later."
           $ref: "#/components/schemas/GroupMode"
+        encrypted:
+          type: boolean
+          description: |
+            Create the group end-to-end encrypted (`docs/e2ee-groups.md`). The caller must be ready
+            (`409 e2ee_not_ready`); members who are not ready get an invitation instead. `422` with `mode: channel`.
         member_ids:
           type: array
           maxItems: 200
@@ -11135,6 +11319,32 @@ components:
         recommendable:
           type: boolean
           description: Channels only - whether the channel may be recommended to people who do not follow it. On by default; only the owner changes it.
+        history_for_link_joins:
+          type: boolean
+          description: Groups only - whether people who join an encrypted group by invite link get the keys of older messages. Owner and admins.
+    EncryptionPreview:
+      type: object
+      required: [member_count, not_ready_count, allowed]
+      properties:
+        member_count: { type: integer, minimum: 0 }
+        not_ready_count:
+          type: integer
+          minimum: 0
+          description: Members who have not finished end-to-end encryption setup (no cross-signing key or no key backup).
+        allowed: { type: boolean }
+        reason:
+          description: |
+            Why the switch is not allowed now; absent when `allowed`. The same codes as the `409` of
+            `POST /chats/{chat_id}/encryption`. Unknown values must be treated like `conflict`.
+          type: string
+          enum: [limit_reached, chat_public, e2ee_not_ready, conflict]
+    UserIdList:
+      type: object
+      required: [user_ids]
+      properties:
+        user_ids:
+          type: array
+          items: { $ref: "#/components/schemas/Id" }
     ChannelCategory:
       type: string
       description: The fixed list of channel categories. Unknown values must be treated like `other`.
@@ -11235,6 +11445,9 @@ components:
           description: "A public avatar URL (`/api/v2/public/names/…/avatar` or `/api/v2/public/invites/…/avatar`), or `null`."
           type: [string, "null"]
         member_count: { type: integer, minimum: 0 }
+        encrypted:
+          type: boolean
+          description: The group is end-to-end encrypted; joining needs a finished setup (`409 e2ee_not_ready`).
     PublicNameKind:
       type: string
       description: Unknown values must be treated like `unavailable`.

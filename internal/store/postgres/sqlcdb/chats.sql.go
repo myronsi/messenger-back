@@ -13,7 +13,7 @@ import (
 const addParticipant = `-- name: AddParticipant :one
 INSERT INTO participants (chat_id, user_id, role, engaged)
 VALUES ($1, $2, $3, $4)
-RETURNING chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments
+RETURNING chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending
 `
 
 type AddParticipantParams struct {
@@ -44,8 +44,38 @@ func (q *Queries) AddParticipant(ctx context.Context, arg AddParticipantParams) 
 		&i.Engaged,
 		&i.IsRequest,
 		&i.NotifyComments,
+		&i.HistoryPending,
 	)
 	return i, err
+}
+
+const clearAllHistoryPending = `-- name: ClearAllHistoryPending :execrows
+UPDATE participants SET history_pending = false WHERE chat_id = $1 AND history_pending
+`
+
+func (q *Queries) ClearAllHistoryPending(ctx context.Context, chatID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, clearAllHistoryPending, chatID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const clearHistoryPending = `-- name: ClearHistoryPending :execrows
+UPDATE participants SET history_pending = false WHERE chat_id = $1 AND user_id = $2 AND history_pending
+`
+
+type ClearHistoryPendingParams struct {
+	ChatID int64
+	UserID int64
+}
+
+func (q *Queries) ClearHistoryPending(ctx context.Context, arg ClearHistoryPendingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearHistoryPending, arg.ChatID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteChat = `-- name: DeleteChat :execrows
@@ -71,10 +101,56 @@ func (q *Queries) DeleteFinishedChatDeletion(ctx context.Context, chatID int64) 
 	return err
 }
 
+const disableGroupEncryption = `-- name: DisableGroupEncryption :one
+UPDATE chats SET encrypted_until = now()
+WHERE id = $1 AND type = 'group' AND encrypted_since IS NOT NULL AND encrypted_until IS NULL
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
+`
+
+func (q *Queries) DisableGroupEncryption(ctx context.Context, id int64) (Chat, error) {
+	row := q.db.QueryRow(ctx, disableGroupEncryption, id)
+	var i Chat
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.Description,
+		&i.AvatarUrl,
+		&i.DirectKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarAttachmentID,
+		&i.LastMessageID,
+		&i.LastActivityAt,
+		&i.ClearedBeforeMessageID,
+		&i.BackgroundKind,
+		&i.BackgroundAttachmentID,
+		&i.BackgroundPreset,
+		&i.BackgroundColors,
+		&i.PublicName,
+		&i.GroupMode,
+		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
+		&i.Category,
+		&i.Tags,
+		&i.Sensitive,
+		&i.Recommendable,
+		&i.SuspendedAt,
+		&i.StaffSensitive,
+		&i.PublicNameLocked,
+		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
+	)
+	return i, err
+}
+
 const encryptChat = `-- name: EncryptChat :one
 UPDATE chats SET encrypted_since = now()
 WHERE id = $1 AND type = 'direct' AND encrypted_since IS NULL
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
 `
 
 func (q *Queries) EncryptChat(ctx context.Context, id int64) (Chat, error) {
@@ -111,12 +187,60 @@ func (q *Queries) EncryptChat(ctx context.Context, id int64) (Chat, error) {
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
+	)
+	return i, err
+}
+
+const encryptGroupChat = `-- name: EncryptGroupChat :one
+UPDATE chats SET encrypted_since = now()
+WHERE id = $1 AND type = 'group' AND group_mode = 'group' AND encrypted_since IS NULL AND public_name IS NULL
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
+`
+
+func (q *Queries) EncryptGroupChat(ctx context.Context, id int64) (Chat, error) {
+	row := q.db.QueryRow(ctx, encryptGroupChat, id)
+	var i Chat
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Name,
+		&i.Description,
+		&i.AvatarUrl,
+		&i.DirectKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarAttachmentID,
+		&i.LastMessageID,
+		&i.LastActivityAt,
+		&i.ClearedBeforeMessageID,
+		&i.BackgroundKind,
+		&i.BackgroundAttachmentID,
+		&i.BackgroundPreset,
+		&i.BackgroundColors,
+		&i.PublicName,
+		&i.GroupMode,
+		&i.SignPosts,
+		&i.CommentsEnabled,
+		&i.CommentSlowMode,
+		&i.Category,
+		&i.Tags,
+		&i.Sensitive,
+		&i.Recommendable,
+		&i.SuspendedAt,
+		&i.StaffSensitive,
+		&i.PublicNameLocked,
+		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }
 
 const getChat = `-- name: GetChat :one
-SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since FROM chats WHERE id = $1
+SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins FROM chats WHERE id = $1
 `
 
 func (q *Queries) GetChat(ctx context.Context, id int64) (Chat, error) {
@@ -153,12 +277,14 @@ func (q *Queries) GetChat(ctx context.Context, id int64) (Chat, error) {
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }
 
 const getDirectChat = `-- name: GetDirectChat :one
-SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since FROM chats WHERE direct_key = $1
+SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins FROM chats WHERE direct_key = $1
 `
 
 func (q *Queries) GetDirectChat(ctx context.Context, directKey *string) (Chat, error) {
@@ -195,12 +321,14 @@ func (q *Queries) GetDirectChat(ctx context.Context, directKey *string) (Chat, e
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }
 
 const getParticipant = `-- name: GetParticipant :one
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments FROM participants WHERE chat_id = $1 AND user_id = $2
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending FROM participants WHERE chat_id = $1 AND user_id = $2
 `
 
 type GetParticipantParams struct {
@@ -224,6 +352,7 @@ func (q *Queries) GetParticipant(ctx context.Context, arg GetParticipantParams) 
 		&i.Engaged,
 		&i.IsRequest,
 		&i.NotifyComments,
+		&i.HistoryPending,
 	)
 	return i, err
 }
@@ -232,7 +361,7 @@ const insertDirectChat = `-- name: InsertDirectChat :one
 INSERT INTO chats (type, direct_key, created_by)
 VALUES ('direct', $1, $2)
 ON CONFLICT (direct_key) DO NOTHING
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
 `
 
 type InsertDirectChatParams struct {
@@ -275,14 +404,16 @@ func (q *Queries) InsertDirectChat(ctx context.Context, arg InsertDirectChatPara
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }
 
 const insertGroupChat = `-- name: InsertGroupChat :one
-INSERT INTO chats (type, name, description, avatar_url, created_by, group_mode)
-VALUES ('group', $1, $2, $3, $4, $5)
-RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since
+INSERT INTO chats (type, name, description, avatar_url, created_by, group_mode, encrypted_since)
+VALUES ('group', $1, $2, $3, $4, $5, CASE WHEN $6::bool THEN now() END)
+RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
 `
 
 type InsertGroupChatParams struct {
@@ -291,6 +422,7 @@ type InsertGroupChatParams struct {
 	AvatarUrl   *string
 	CreatedBy   *int64
 	GroupMode   string
+	Encrypted   bool
 }
 
 func (q *Queries) InsertGroupChat(ctx context.Context, arg InsertGroupChatParams) (Chat, error) {
@@ -300,6 +432,7 @@ func (q *Queries) InsertGroupChat(ctx context.Context, arg InsertGroupChatParams
 		arg.AvatarUrl,
 		arg.CreatedBy,
 		arg.GroupMode,
+		arg.Encrypted,
 	)
 	var i Chat
 	err := row.Scan(
@@ -333,8 +466,21 @@ func (q *Queries) InsertGroupChat(ctx context.Context, arg InsertGroupChatParams
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
+}
+
+const isE2EEReady = `-- name: IsE2EEReady :one
+SELECT e2ee_ready($1::bigint)::bool
+`
+
+func (q *Queries) IsE2EEReady(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, isE2EEReady, userID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listDirectChatIDsOfUser = `-- name: ListDirectChatIDsOfUser :many
@@ -359,6 +505,56 @@ func (q *Queries) ListDirectChatIDsOfUser(ctx context.Context, userID int64) ([]
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHistoryPendingChats = `-- name: ListHistoryPendingChats :many
+SELECT p.chat_id FROM participants p JOIN chats c ON c.id = p.chat_id
+WHERE p.user_id = $1 AND p.history_pending AND c.encrypted_since IS NOT NULL AND c.encrypted_until IS NULL
+ORDER BY p.chat_id
+`
+
+func (q *Queries) ListHistoryPendingChats(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listHistoryPendingChats, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var chat_id int64
+		if err := rows.Scan(&chat_id); err != nil {
+			return nil, err
+		}
+		items = append(items, chat_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotReadyMembers = `-- name: ListNotReadyMembers :many
+SELECT p.user_id FROM participants p WHERE p.chat_id = $1 AND NOT e2ee_ready(p.user_id) ORDER BY p.user_id
+`
+
+func (q *Queries) ListNotReadyMembers(ctx context.Context, chatID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listNotReadyMembers, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -420,7 +616,7 @@ func (q *Queries) ListParticipantIDs(ctx context.Context, chatID int64) ([]int64
 }
 
 const listParticipants = `-- name: ListParticipants :many
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments FROM participants WHERE chat_id = $1 ORDER BY joined_at, user_id
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending FROM participants WHERE chat_id = $1 ORDER BY joined_at, user_id
 `
 
 func (q *Queries) ListParticipants(ctx context.Context, chatID int64) ([]Participant, error) {
@@ -445,10 +641,63 @@ func (q *Queries) ListParticipants(ctx context.Context, chatID int64) ([]Partici
 			&i.Engaged,
 			&i.IsRequest,
 			&i.NotifyComments,
+			&i.HistoryPending,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadyHistoryPending = `-- name: ListReadyHistoryPending :many
+SELECT p.user_id FROM participants p
+WHERE p.chat_id = $1 AND p.history_pending AND e2ee_ready(p.user_id)
+ORDER BY p.joined_at, p.user_id
+`
+
+func (q *Queries) ListReadyHistoryPending(ctx context.Context, chatID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listReadyHistoryPending, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadyManagers = `-- name: ListReadyManagers :many
+SELECT p.user_id FROM participants p
+WHERE p.chat_id = $1 AND p.role IN ('owner', 'admin') AND e2ee_ready(p.user_id)
+ORDER BY p.user_id
+`
+
+func (q *Queries) ListReadyManagers(ctx context.Context, chatID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listReadyManagers, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -494,7 +743,7 @@ func (q *Queries) ListStaleChatDeletions(ctx context.Context, arg ListStaleChatD
 }
 
 const listUserChats = `-- name: ListUserChats :many
-SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable, c.suspended_at, c.staff_sensitive, c.public_name_locked, c.encrypted_since
+SELECT c.id, c.type, c.name, c.description, c.avatar_url, c.direct_key, c.created_by, c.created_at, c.updated_at, c.avatar_attachment_id, c.last_message_id, c.last_activity_at, c.cleared_before_message_id, c.background_kind, c.background_attachment_id, c.background_preset, c.background_colors, c.public_name, c.group_mode, c.sign_posts, c.comments_enabled, c.comment_slow_mode, c.category, c.tags, c.sensitive, c.recommendable, c.suspended_at, c.staff_sensitive, c.public_name_locked, c.encrypted_since, c.encrypted_until, c.history_for_link_joins
 FROM chats c
 JOIN participants p ON p.chat_id = c.id
 WHERE p.user_id = $1
@@ -547,6 +796,8 @@ func (q *Queries) ListUserChats(ctx context.Context, arg ListUserChatsParams) ([
 			&i.StaffSensitive,
 			&i.PublicNameLocked,
 			&i.EncryptedSince,
+			&i.EncryptedUntil,
+			&i.HistoryForLinkJoins,
 		); err != nil {
 			return nil, err
 		}
@@ -559,7 +810,7 @@ func (q *Queries) ListUserChats(ctx context.Context, arg ListUserChatsParams) ([
 }
 
 const lockChat = `-- name: LockChat :one
-SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since FROM chats WHERE id = $1 FOR UPDATE
+SELECT id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins FROM chats WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockChat(ctx context.Context, id int64) (Chat, error) {
@@ -596,6 +847,8 @@ func (q *Queries) LockChat(ctx context.Context, id int64) (Chat, error) {
 		&i.StaffSensitive,
 		&i.PublicNameLocked,
 		&i.EncryptedSince,
+		&i.EncryptedUntil,
+		&i.HistoryForLinkJoins,
 	)
 	return i, err
 }
@@ -644,7 +897,7 @@ func (q *Queries) LockChatsOfUser(ctx context.Context, userID int64) ([]int64, e
 }
 
 const lockParticipant = `-- name: LockParticipant :one
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments FROM participants WHERE chat_id = $1 AND user_id = $2 FOR UPDATE
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending FROM participants WHERE chat_id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockParticipantParams struct {
@@ -668,6 +921,7 @@ func (q *Queries) LockParticipant(ctx context.Context, arg LockParticipantParams
 		&i.Engaged,
 		&i.IsRequest,
 		&i.NotifyComments,
+		&i.HistoryPending,
 	)
 	return i, err
 }
@@ -710,6 +964,23 @@ type MarkEngagedParams struct {
 func (q *Queries) MarkEngaged(ctx context.Context, arg MarkEngagedParams) error {
 	_, err := q.db.Exec(ctx, markEngaged, arg.ChatID, arg.UserID)
 	return err
+}
+
+const markHistoryPending = `-- name: MarkHistoryPending :execrows
+UPDATE participants SET history_pending = true WHERE chat_id = $1 AND user_id = ANY($2::bigint[])
+`
+
+type MarkHistoryPendingParams struct {
+	ChatID  int64
+	UserIds []int64
+}
+
+func (q *Queries) MarkHistoryPending(ctx context.Context, arg MarkHistoryPendingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markHistoryPending, arg.ChatID, arg.UserIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markRead = `-- name: MarkRead :execrows

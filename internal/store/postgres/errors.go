@@ -31,6 +31,8 @@ var (
 	ErrLimit             = errors.New("limit reached")
 	ErrSessionLimit      = fmt.Errorf("%w: too many active sessions", ErrLimit)
 	ErrGroupFull         = fmt.Errorf("%w: the group is full", ErrLimit)
+	ErrE2EENotReady      = fmt.Errorf("%w: end-to-end encryption setup is not finished", ErrConflict)
+	ErrChatEncrypted     = fmt.Errorf("%w: the chat is end-to-end encrypted", ErrConflict)
 )
 
 type SessionLimitError struct{ Replaced bool }

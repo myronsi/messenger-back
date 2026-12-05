@@ -12,17 +12,18 @@ import (
 )
 
 const (
-	SystemGroupCreated      = "group_created"
-	SystemMemberAdded       = "member_added"
-	SystemMemberJoined      = "member_joined"
-	SystemMemberRemoved     = "member_removed"
-	SystemMemberLeft        = "member_left"
-	SystemCall              = "call"
-	SystemGroupRenamed      = "group_renamed"
-	SystemGroupAvatar       = "group_avatar_changed"
-	SystemOwnerTransferred  = "owner_transferred"
-	SystemChatWallpaper     = "chat_wallpaper_set"
-	SystemEncryptionEnabled = "encryption_enabled"
+	SystemGroupCreated       = "group_created"
+	SystemMemberAdded        = "member_added"
+	SystemMemberJoined       = "member_joined"
+	SystemMemberRemoved      = "member_removed"
+	SystemMemberLeft         = "member_left"
+	SystemCall               = "call"
+	SystemGroupRenamed       = "group_renamed"
+	SystemGroupAvatar        = "group_avatar_changed"
+	SystemOwnerTransferred   = "owner_transferred"
+	SystemChatWallpaper      = "chat_wallpaper_set"
+	SystemEncryptionEnabled  = "encryption_enabled"
+	SystemEncryptionDisabled = "encryption_disabled"
 )
 
 type SystemEvent struct {
@@ -40,6 +41,7 @@ type SystemEvent struct {
 	AvatarRemoved *bool          `json:"avatar_removed,omitempty"`
 	Import        *ImportSummary `json:"import,omitempty"`
 	Text          string         `json:"text,omitempty"`
+	InvitedBy     *int64         `json:"invited_by,omitempty"`
 }
 
 type ImportSummary struct {

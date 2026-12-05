@@ -52,6 +52,49 @@ type chatEvents struct {
 	groupCreated map[int64][]int64
 	groupUpdates map[int64]int
 	updatedViews map[int64]chats.View
+	userEvents   []userEvent
+}
+
+type userEvent struct {
+	kind    string
+	chatID  int64
+	data    any
+	userIDs []int64
+}
+
+func (c *chatEvents) UserEvent(_ context.Context, kind string, chatID int64, data any, userIDs []int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.userEvents = append(c.userEvents, userEvent{kind: kind, chatID: chatID, data: data, userIDs: userIDs})
+}
+
+func (c *chatEvents) userEventsOf(kind string) []userEvent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []userEvent
+	for _, e := range c.userEvents {
+		if e.kind == kind {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+type setupLog struct {
+	mu      sync.Mutex
+	notices []chats.SetupNotice
+}
+
+func (l *setupLog) SetupNeeded(_ context.Context, n chats.SetupNotice) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.notices = append(l.notices, n)
+}
+
+func (l *setupLog) all() []chats.SetupNotice {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]chats.SetupNotice(nil), l.notices...)
 }
 
 func (c *chatEvents) add(m map[int64][]int64, chatID int64, views map[int64]chats.View) {
@@ -123,6 +166,7 @@ type chatEnv struct {
 	media     *testMedia
 	chats     *chats.Service
 	authSvc   *auth.Service
+	setup     *setupLog
 }
 
 type flakyMembers struct {
@@ -227,8 +271,10 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	setup := &setupLog{}
 	svc := chats.New(chats.Deps{Store: store, Messages: resolver, Unread: unread, Members: flakyMembers{members, cacheDown, cleared}, Sender: msgs, Directory: dir, Notifier: ev,
-		Moderation: modSvc, Changes: store.Sync(), E2EE: e2eeSvc})
+		Moderation: modSvc, Changes: store.Sync(), E2EE: e2eeSvc, SetupPush: setup})
+	e2eeSvc.OnReady(svc.UserReady)
 	msgs.SetRequestAccepted(svc.RequestAccepted)
 	peersDone := make(chan int64, 8)
 	peersChanged := func(ctx context.Context, userID int64) {
@@ -258,7 +304,7 @@ func newChatEnvWith(t *testing.T, withSearch bool) *chatEnv {
 			API:           api,
 			Authenticator: authSvc,
 		})},
-		store: store, events: ev, index: index, tokens: tokens, cacheDown: cacheDown, cleared: cleared, modCache: modCache, peersDone: peersDone, msgs: msgs, notes: notes, media: media, chats: svc, authSvc: authSvc,
+		store: store, events: ev, index: index, tokens: tokens, cacheDown: cacheDown, cleared: cleared, modCache: modCache, peersDone: peersDone, msgs: msgs, notes: notes, media: media, chats: svc, authSvc: authSvc, setup: setup,
 	}
 }
 

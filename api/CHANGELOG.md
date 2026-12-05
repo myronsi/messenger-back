@@ -2,6 +2,22 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.73
+
+- Encrypted groups (E2EE milestone 4, `docs/e2ee-groups.md`): `CreateGroupRequest.encrypted`, and
+  `POST /chats/{chat_id}/encryption` now also switches a group (owner only, at most 1,000 members, no public name).
+  New `GET /chats/{chat_id}/encryption/preview` (`EncryptionPreview`) and
+  `POST /groups/{chat_id}/encryption/disable`; `Chat.encrypted_until`, system line `encryption_disabled`.
+- `Group.encrypted`, `encrypted_since`, `encrypted_until`, `my_history_pending` and `history_for_link_joins`
+  (also in `UpdateGroupRequest`); `PublicGroup.encrypted` on invite and group cards.
+- History requests: `GET /groups/{chat_id}/history-requests` and
+  `POST /groups/{chat_id}/history-requests/{user_id}/done`; WebSocket events `e2ee_setup_needed` and
+  `group_history_requested`.
+- `GET /groups/{chat_id}/member-ids` (`UserIdList`, `ETag` and `304`).
+- `SystemEvent.invited_by` on `member_added` and `member_joined` of encrypted groups. New error code `chat_public`;
+  adding, accepting and joining an encrypted group answer `409 e2ee_not_ready` or `limit_reached` (1,000); a public
+  name on an encrypted group answers `409 chat_encrypted`.
+
 ## 2.1.0-alpha.72
 
 - Encrypted media (E2EE milestone 3, `docs/e2ee-media.md`): `UploadAttachmentRequest` and

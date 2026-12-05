@@ -938,8 +938,11 @@ func (s *Service) edit(ctx context.Context, userID, chatID, messageID int64, con
 	} else if err != nil {
 		return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	if enc == nil && (chat.EncryptedSince != nil || m.Envelope != nil) {
+	if enc == nil && (chat.Encrypted() || m.Envelope != nil) {
 		return scylla.Message{}, ErrChatEncrypted
+	}
+	if enc != nil && !chat.Encrypted() {
+		return scylla.Message{}, ErrChatNotEncrypted
 	}
 	if enc != nil && m.Envelope == nil {
 		return scylla.Message{}, fmt.Errorf("%w: the message is not encrypted", ErrChatNotEncrypted)

@@ -347,7 +347,7 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	} else if from.EncryptedSince != nil {
+	} else if from.Encrypted() {
 		return nil, ErrChatEncrypted
 	}
 	sources, err := s.forwardSources(ctx, userID, chatID, messageIDs)
@@ -381,7 +381,7 @@ func (s *Service) ForwardMany(ctx context.Context, userID, chatID int64, message
 		if err != nil {
 			return nil, err
 		}
-		if chat.EncryptedSince != nil {
+		if chat.Encrypted() {
 			return nil, ErrChatEncrypted
 		}
 		if err := s.mayPost(ctx, chat, userID); err != nil {

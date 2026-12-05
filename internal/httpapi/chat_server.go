@@ -62,6 +62,10 @@ func PresentChat(v chats.View, basePath string) Chat {
 		since := utc(*c.EncryptedSince)
 		out.EncryptedSince = &since
 	}
+	if c.EncryptedUntil != nil {
+		until := utc(*c.EncryptedUntil)
+		out.EncryptedUntil = &until
+	}
 	if v.Entry.PinnedAt != nil && v.Entry.PinPosition != nil {
 		position := int(*v.Entry.PinPosition)
 		out.PinPosition = &position
@@ -136,6 +140,14 @@ func serviceError(w http.ResponseWriter, r *http.Request, log *slog.Logger, what
 		return
 	}
 	switch {
+	case errors.Is(err, chats.ErrE2EEDisabled):
+		notImplemented(w, r)
+	case errors.Is(err, chats.ErrE2EENotReady):
+		WriteProblem(w, http.StatusConflict, ErrorCodeE2eeNotReady, details()...)
+	case errors.Is(err, chats.ErrChatPublic):
+		WriteProblem(w, http.StatusConflict, ErrorCodeChatPublic, details()...)
+	case errors.Is(err, chats.ErrChatEncrypted):
+		WriteProblem(w, http.StatusConflict, ErrorCodeChatEncrypted, details()...)
 	case errors.Is(err, chats.ErrBadCursor):
 		WriteProblem(w, http.StatusBadRequest, ErrorCodeInvalidRequest, ProblemError{Field: "after", Message: "unknown cursor"})
 	case errors.Is(err, messages.ErrNotFound):

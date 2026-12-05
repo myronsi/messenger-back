@@ -2,7 +2,8 @@
 -- Changes only what is given: the name, and the description when set_description (null clears it).
 UPDATE chats
 SET name = COALESCE(sqlc.narg(name), name),
-    description = CASE WHEN @set_description::bool THEN COALESCE(sqlc.narg(description), '') ELSE description END
+    description = CASE WHEN @set_description::bool THEN COALESCE(sqlc.narg(description), '') ELSE description END,
+    history_for_link_joins = COALESCE(sqlc.narg(history_for_link_joins)::bool, history_for_link_joins)
 WHERE id = @id AND type = 'group'
 RETURNING *;
 
