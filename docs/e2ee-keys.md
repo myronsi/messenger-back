@@ -92,7 +92,7 @@ The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the re
 | Backup keys per upload | 1,000 |
 | Backup keys per page | 1,000 |
 
-Every request body is also capped by `HTTP_MAX_BODY_BYTES` (1 MiB). Limits answer `409 limit_reached`. Every endpoint has its own Redis rate limit per user, except sync, which is limited per session so one device cannot use up another's budget. Reading backup keys allows 120 pages an hour.
+Every request body is also capped by `HTTP_MAX_BODY_BYTES` (1 MiB). Limits answer `409 limit_reached`, except the one-time keys per device: `keys/upload` stores the one-time keys that fit under the cap, ignores the rest, still stores the device and fallback keys of the same request and answers `200` with the real `one_time_key_counts`, so the client sees the count and stops uploading. An ignored key can never be claimed. Every endpoint has its own Redis rate limit per user, except sync, which is limited per session so one device cannot use up another's budget. Reading backup keys allows 120 pages an hour.
 
 ## Retention
 

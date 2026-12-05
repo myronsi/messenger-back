@@ -36,8 +36,10 @@ var _ SessionRepository = sessionRepo{}
 func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) {
 	var out Session
 	var limited bool
-	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+	err := r.s.inRawTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		out = Session{}
 		limited = false
+		q := r.s.q.WithTx(tx)
 		user, err := q.LockUser(ctx, n.UserID)
 		if err != nil {
 			return err
@@ -45,6 +47,9 @@ func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) 
 		sum := sha256.Sum256([]byte(user.PasswordHash))
 		if n.PasswordFingerprint != "" && hex.EncodeToString(sum[:]) != n.PasswordFingerprint {
 			return ErrConflict
+		}
+		if err = lockLoginProof(ctx, tx, n); err != nil {
+			return err
 		}
 		replaced, err := admitSession(ctx, q, n.UserID, n)
 		if err != nil {
@@ -81,6 +86,29 @@ func (r sessionRepo) Create(ctx context.Context, n NewSession) (Session, error) 
 		return Session{}, &SessionLimitError{Replaced: true}
 	}
 	return out, err
+}
+
+func lockLoginProof(ctx context.Context, tx pgx.Tx, n NewSession) error {
+	var one int
+	if n.RecoveryCodeHash != "" {
+		err := tx.QueryRow(ctx, `SELECT 1 FROM user_2fa_recovery_codes WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL FOR UPDATE`, n.UserID, n.RecoveryCodeHash).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if n.Passkey != nil {
+		err := tx.QueryRow(ctx, `SELECT 1 FROM user_passkeys WHERE credential_id=$1 AND user_id=$2 AND credential=$3 FOR UPDATE`, n.Passkey.ID, n.UserID, n.Passkey.ExpectedCredential).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func admitSession(ctx context.Context, q *sqlcdb.Queries, uid int64, n NewSession) (bool, error) {

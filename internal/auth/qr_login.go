@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -109,6 +108,7 @@ func (s *Service) PollQRLogin(ctx context.Context, c Client, id, pollToken strin
 		QR:       &qrCompletion{IDHash: r.IDHash, PollHash: pollHash, ExpiresAt: r.ExpiresAt},
 		Events:   []sessionEvent{{Type: "qr_login", Details: map[string]any{"login_method": "qr"}}},
 		Deadline: deadline,
+		qrPoll:   pollToken,
 	}
 	ts, err := s.completeQRLogin(ctx, c, u, st, nil)
 	if errors.Is(err, ErrInvalidChallenge) {
@@ -136,13 +136,7 @@ func (s *Service) completeQRLogin(ctx context.Context, c Client, u postgres.User
 			s.signedOutForLimit(ctx, c, u.ID, *replace)
 		}
 		if replace == nil {
-			first, err := s.proofs.SetNX(ctx, s.qrLimitKey(st.QR.IDHash), 1, max(st.QR.ExpiresAt.Sub(s.now()), time.Second)).Result()
-			if err != nil {
-				return nil, fmt.Errorf("mark QR session limit: %w", err)
-			}
-			if !first {
-				return nil, ErrInvalidChallenge
-			}
+			return nil, s.qrSessionLimit(ctx, c, st)
 		}
 		return nil, s.sessionLimit(ctx, c, st)
 	case errors.Is(err, postgres.ErrNotFound):

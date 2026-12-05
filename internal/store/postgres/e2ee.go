@@ -220,11 +220,9 @@ func (r e2eeRepo) UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEUploadRe
 			if err != nil {
 				return err
 			}
-			if int(have)+len(u.OneTimeKeys) > u.MaxOneTimeKeys {
-				return ErrLimit
-			}
+			room := min(max(u.MaxOneTimeKeys-int(have), 0), len(u.OneTimeKeys))
 			p := sqlcdb.InsertE2EEOneTimeKeysParams{SessionID: u.SessionID}
-			for _, k := range u.OneTimeKeys {
+			for _, k := range u.OneTimeKeys[:room] {
 				p.KeyIds = append(p.KeyIds, k.KeyID)
 				p.Algorithms = append(p.Algorithms, k.Algorithm)
 				p.KeyJsons = append(p.KeyJsons, k.JSON)

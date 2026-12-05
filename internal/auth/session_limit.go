@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +46,81 @@ type sessionStart struct {
 	DeviceKey        string                      `json:"device_key,omitempty"`
 	Deadline         time.Time                   `json:"deadline"`
 	uncapped         bool
+	qrPoll           string
+}
+
+var errNoQRLimit = errors.New("no QR session limit answer")
+
+func qrLimitSealer(pollToken string) (*Sealer, error) {
+	key, err := hkdf.Key(sha256.New, []byte(pollToken), nil, "qr-session-limit", 32)
+	if err != nil {
+		return nil, err
+	}
+	return NewSealer(key)
+}
+
+func (s *Service) qrSessionLimit(ctx context.Context, c Client, st sessionStart) error {
+	key := s.qrLimitKey(st.QR.IDHash)
+	if err := s.repeatQRSessionLimit(ctx, key, st); !errors.Is(err, errNoQRLimit) {
+		return err
+	}
+	err := s.sessionLimit(ctx, c, st)
+	var limit *SessionLimitError
+	if !errors.As(err, &limit) {
+		return err
+	}
+	sealer, err := qrLimitSealer(st.qrPoll)
+	var sealed string
+	if err == nil {
+		sealed, err = sealer.Seal(limit.PendingLogin, st.QR.IDHash)
+	}
+	first := false
+	if err == nil {
+		first, err = s.proofs.SetNX(ctx, key, sealed, max(limit.ExpiresIn, time.Second)).Result()
+	}
+	if err == nil && first {
+		return limit
+	}
+	if delErr := s.proofs.Del(ctx, s.pendingLoginKey(limit.PendingLogin)).Err(); delErr != nil {
+		s.log.WarnContext(ctx, "unanswered pending login not removed", "err", delErr)
+	}
+	if err != nil {
+		return fmt.Errorf("mark QR session limit: %w", err)
+	}
+	if err = s.repeatQRSessionLimit(ctx, key, st); errors.Is(err, errNoQRLimit) {
+		return ErrInvalidChallenge
+	}
+	return err
+}
+
+func (s *Service) repeatQRSessionLimit(ctx context.Context, key string, st sessionStart) error {
+	sealed, err := s.proofs.Get(ctx, key).Result()
+	if errors.Is(err, goredis.Nil) {
+		return errNoQRLimit
+	}
+	if err != nil {
+		return fmt.Errorf("read QR session limit: %w", err)
+	}
+	sealer, err := qrLimitSealer(st.qrPoll)
+	if err != nil {
+		return err
+	}
+	token, err := sealer.Open(sealed, st.QR.IDHash)
+	if err != nil {
+		return ErrInvalidChallenge
+	}
+	ttl, err := s.proofs.PTTL(ctx, s.pendingLoginKey(token)).Result()
+	if err != nil {
+		return fmt.Errorf("read pending login: %w", err)
+	}
+	if ttl <= 0 {
+		return ErrInvalidChallenge
+	}
+	sessions, err := s.store.Sessions().ListActive(ctx, st.UserID)
+	if err != nil {
+		return err
+	}
+	return &SessionLimitError{PendingLogin: token, ExpiresIn: ttl, Sessions: sessions}
 }
 
 func (s *Service) openSession(ctx context.Context, c Client, u postgres.User, st sessionStart, replace *uuid.UUID) (*TokenSet, error) {

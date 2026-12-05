@@ -267,3 +267,28 @@ func TestRecoverKeepsTheSameDeviceKey(t *testing.T) {
 		}
 	}
 }
+
+func TestReauthGrantLivesInRedis(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ts := e.register(t, "grant_ttl", "correct horse")
+	if _, err := e.svc.Reauthenticate(ctx, ts.User.ID, ts.SessionID, "correct horse", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	key := e.svc.cache.grantKey(ts.SessionID)
+	ttl, err := e.svc.proofs.PTTL(ctx, key).Result()
+	if err != nil || ttl > ReauthGrantTTL || ttl < ReauthGrantTTL-5*time.Second {
+		t.Fatalf("grant TTL in Redis: %v, %v", ttl, err)
+	}
+	e.skip(ReauthGrantTTL + time.Minute)
+	if ok, err := e.svc.ReauthGranted(ctx, ts.User.ID, ts.SessionID); err != nil || !ok {
+		t.Fatalf("the grant follows the service clock instead of Redis: %v, %v", ok, err)
+	}
+	if err = e.svc.proofs.PExpire(ctx, key, 200*time.Millisecond).Err(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if ok, err := e.svc.ReauthGranted(ctx, ts.User.ID, ts.SessionID); err != nil || ok {
+		t.Fatalf("the grant outlived its Redis TTL: %v, %v", ok, err)
+	}
+}

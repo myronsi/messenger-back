@@ -2,6 +2,14 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.69
+
+- Behaviour only, no shape change. The approved QR poll repeats its `409 session_limit_reached` with the same
+  `pending_login` and the remaining `expires_in` for later polls with the same `poll_token`, instead of answering
+  `expired`. `POST /e2ee/keys/upload` over the cap of 100 one-time keys no longer answers `409 limit_reached`: it
+  stores the device and fallback keys and the one-time keys that fit, ignores the rest and answers `200` with the
+  real `one_time_key_counts`.
+
 ## 2.1.0-alpha.68
 
 - E2EE re-auth grant: `POST /e2ee/reauth` takes `password` or `recovery_verifier` plus `code` and opens a 5-minute
