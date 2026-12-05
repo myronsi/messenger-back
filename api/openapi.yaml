@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.68
+  version: 2.1.0-alpha.69
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -5619,8 +5619,10 @@ paths:
         approval signs the device in exactly like a successful `POST /auth/login`: it sets the refresh cookie and
         returns `status: approved` with the token fields. Later polls, unknown requests, a wrong `poll_token` and
         expired requests all answer `expired`. Like a login, the approved poll can answer `409`
-        `session_limit_reached`; stop polling then and resolve it. It does so once per request; later polls answer
-        `expired`. Its `expires_in` never runs past the QR request's own expiry.
+        `session_limit_reached`; stop polling then and resolve it. Later polls with the same `poll_token` repeat that
+        `409` with the same `pending_login` and the remaining `expires_in`, so a device that missed it can poll again;
+        once the `pending_login` is used or gone they answer `expired`. Its `expires_in` never runs past the QR
+        request's own expiry.
       security: []
       requestBody:
         required: true
@@ -7009,7 +7011,9 @@ paths:
         Matrix `POST /keys/upload` shape (see `docs/e2ee-keys.md`). The crypto device is the caller's session: `device_id`
         is the session ID and `user_id` is `@<user id>:<server name>`. `device_keys` must be signed by the device's own
         ed25519 key and cannot change once stored. One-time and fallback keys use the algorithm `signed_curve25519`
-        only. Stores at most 100 one-time keys and one fallback key per device.
+        only. Stores at most 100 one-time keys and one fallback key per device. One-time keys over that cap are ignored,
+        not refused: the device and fallback keys of the same request are still stored, and the answer is `200` with
+        the real `one_time_key_counts`. An ignored key is never handed out by `keys/claim`.
       requestBody:
         required: true
         content:

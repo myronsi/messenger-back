@@ -321,3 +321,20 @@ func TestTickets(t *testing.T) {
 		t.Fatalf("ttl %v", ttl)
 	}
 }
+
+func TestReauthGrantExpiresWithItsTTL(t *testing.T) {
+	rdb, ns := testRedis(t)
+	ctx := context.Background()
+	c := NewSessionCache(rdb, ns, time.Minute)
+	id := uuid.New()
+	if err := c.Grant(ctx, id, 5, 300*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := c.Granted(ctx, id, 5); err != nil || !ok {
+		t.Fatalf("fresh grant: %v, %v", ok, err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if ok, err := c.Granted(ctx, id, 5); err != nil || ok {
+		t.Fatalf("the grant outlived its TTL: %v, %v", ok, err)
+	}
+}

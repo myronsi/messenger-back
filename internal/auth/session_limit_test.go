@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -208,8 +209,20 @@ func TestSessionLimitOnQRLogin(t *testing.T) {
 	if (QRLoginTTL - 90*time.Second - limit.ExpiresIn).Abs() > time.Second {
 		t.Fatalf("pending login outlives the QR request: %v", limit.ExpiresIn)
 	}
-	if got := qrStatus(t, e, newDevice, start); got.Status != "expired" {
-		t.Fatalf("second poll after the limit: %+v", got)
+	e.skip(10 * time.Second)
+	_, err = e.svc.PollQRLogin(ctx, newDevice, start.ID, start.PollToken)
+	repeat := limitOf(t, err)
+	if repeat.PendingLogin != limit.PendingLogin || repeat.ExpiresIn > limit.ExpiresIn || repeat.ExpiresIn < limit.ExpiresIn-5*time.Second || len(repeat.Sessions) != 1 {
+		t.Fatalf("second poll after the limit: %+v", repeat)
+	}
+	wrongPoll := start
+	wrongPoll.PollToken = strings.Repeat("x", 43)
+	if got := qrStatus(t, e, newDevice, wrongPoll); got.Status != "expired" {
+		t.Fatalf("another poll token got the pending login: %+v", got)
+	}
+	sealed, err := e.svc.proofs.Get(ctx, e.svc.qrLimitKey(e.svc.recoveryHash(start.ID))).Result()
+	if err != nil || strings.Contains(sealed, limit.PendingLogin) {
+		t.Fatalf("pending login stored in plain form: %v", err)
 	}
 	if n := countEvents(events, "session_limit_reached"); n != 1 {
 		t.Fatalf("session_limit_reached recorded %d times", n)
@@ -223,5 +236,223 @@ func TestSessionLimitOnQRLogin(t *testing.T) {
 	}
 	if got := qrStatus(t, e, newDevice, start); got.Status != "expired" {
 		t.Fatalf("QR request still usable: %+v", got)
+	}
+}
+
+func approvedQRLogin(t *testing.T, e *env, owner *TokenSet, device Client) QRLoginStart {
+	t.Helper()
+	ctx := context.Background()
+	start, err := e.svc.StartQRLogin(ctx, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.svc.ScanQRLogin(ctx, principal(owner), start.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.svc.ApproveQRLogin(ctx, e.client("10.0.0.1"), principal(owner), start.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	return start
+}
+
+func TestSessionLimitQRParallelPollsShareOnePendingLogin(t *testing.T) {
+	e := newEnv(t)
+	e.svc.maxSessions = 1
+	ctx := context.Background()
+	device := Client{IP: e.client("203.0.113.20").IP, UserAgent: "New Device/1.0"}
+	owner := e.register(t, "qr_parallel", "correct horse")
+	start := approvedQRLogin(t, e, owner, device)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var tokens []string
+	for range 4 {
+		wg.Go(func() {
+			_, err := e.svc.PollQRLogin(ctx, device, start.ID, start.PollToken)
+			var limit *SessionLimitError
+			mu.Lock()
+			defer mu.Unlock()
+			if !errors.As(err, &limit) {
+				t.Errorf("poll: %v", err)
+				return
+			}
+			tokens = append(tokens, limit.PendingLogin)
+		})
+	}
+	wg.Wait()
+	if len(tokens) != 4 {
+		t.Fatalf("limited polls: %d", len(tokens))
+	}
+	for _, token := range tokens {
+		if token != tokens[0] {
+			t.Fatalf("polls got different pending logins: %v", tokens)
+		}
+	}
+	keys, err := e.svc.proofs.Keys(ctx, e.svc.ns+":pendinglogin:*").Result()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("pending logins stored: %v, %v", keys, err)
+	}
+	if _, err = e.svc.ResolveSessionLimit(ctx, device, tokens[0], owner.SessionID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionLimitQRPollAfterPendingLoginIsGone(t *testing.T) {
+	e := newEnv(t)
+	e.svc.maxSessions = 1
+	ctx := context.Background()
+	device := Client{IP: e.client("203.0.113.21").IP, UserAgent: "New Device/1.0"}
+	owner := e.register(t, "qr_gone", "correct horse")
+	start := approvedQRLogin(t, e, owner, device)
+	_, err := e.svc.PollQRLogin(ctx, device, start.ID, start.PollToken)
+	limit := limitOf(t, err)
+	if err = e.svc.proofs.Del(ctx, e.svc.pendingLoginKey(limit.PendingLogin)).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got := qrStatus(t, e, device, start); got.Status != "expired" {
+		t.Fatalf("poll repeated a pending login that is gone: %+v", got)
+	}
+}
+
+func TestSessionLimitStaleBackupCodeSignsNoSessionOut(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.client("10.0.0.104")
+	first := e.register(t, "cap_backup", "correct horse")
+	res, err := e.svc.Login(ctx, c, "cap_backup", "correct horse")
+	if err != nil || res.Tokens == nil {
+		t.Fatalf("second session: %v", err)
+	}
+	second := res.Tokens
+	_, codes := e.enableTwoFactor(t, first, "correct horse")
+	e.svc.maxSessions = 1
+	uid := first.User.ID
+	signIn := func(code string) *SessionLimitError {
+		t.Helper()
+		res, err := e.svc.Login(ctx, c, "cap_backup", "correct horse")
+		if err != nil || res.Challenge == "" {
+			t.Fatalf("login: %+v, %v", res, err)
+		}
+		_, err = e.svc.LoginTwoFactor(ctx, c, res.Challenge, code)
+		return limitOf(t, err)
+	}
+	unused := func() int {
+		t.Helper()
+		n, err := e.store.SecuritySettings().CountRecoveryCodes(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	stale := signIn(codes[0])
+	if _, err = e.store.Pool().Exec(ctx, `UPDATE user_2fa_recovery_codes SET used_at=now() WHERE user_id=$1 AND code_hash=$2`, uid, HashRecoveryCode(codes[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.svc.ResolveSessionLimit(ctx, c, stale.PendingLogin, first.SessionID); !errors.Is(err, ErrInvalidTwoFactorCode) {
+		t.Fatalf("resolve with a used backup code: %v", err)
+	}
+	if _, err = e.svc.Authenticate(ctx, first.AccessToken); err != nil {
+		t.Fatalf("a used backup code signed a session out: %v", err)
+	}
+
+	before := unused()
+	fresh := signIn(codes[1])
+	_, err = e.svc.ResolveSessionLimit(ctx, c, fresh.PendingLogin, first.SessionID)
+	again := limitOf(t, err)
+	if unused() != before {
+		t.Fatal("the backup code was used up while the limit still held")
+	}
+	ts, err := e.svc.ResolveSessionLimit(ctx, c, again.PendingLogin, second.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unused() != before-1 {
+		t.Fatal("the finished sign-in did not use the backup code")
+	}
+	if _, err = e.svc.Authenticate(ctx, ts.AccessToken); err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+}
+
+func TestSessionLimitOnPasskeyLogin(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.client("10.0.0.105")
+	owner := e.register(t, "cap_passkey", "correct horse")
+	var err error
+	if e.svc.passkeys, err = NewPasskeys("localhost", []string{softOrigin}); err != nil {
+		t.Fatal(err)
+	}
+	device := newSoftAuthenticator(t)
+	options, err := e.svc.BeginPasskeyRegistration(ctx, c, principal(owner), "correct horse", "", "Software key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = e.svc.FinishPasskeyRegistration(ctx, c, principal(owner), options.ChallengeID, device.register(options)); err != nil {
+		t.Fatal(err)
+	}
+	var handle []byte
+	if err = e.store.Pool().QueryRow(ctx, `SELECT handle FROM user_webauthn_handles WHERE user_id=$1`, owner.User.ID).Scan(&handle); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.svc.Login(ctx, c, "cap_passkey", "correct horse")
+	if err != nil || res.Tokens == nil {
+		t.Fatalf("second session: %v", err)
+	}
+	second := res.Tokens
+	e.svc.maxSessions = 1
+	var events []string
+	e.svc.onSecurityEvent = func(_ context.Context, _ int64, kind string, _ Client) { events = append(events, kind) }
+	login := func(count uint32) *SessionLimitError {
+		t.Helper()
+		options, err := e.svc.BeginPasskeyLogin(ctx, c, "cap_passkey")
+		if err != nil {
+			t.Fatal(err)
+		}
+		device.count = count
+		_, err = e.svc.FinishPasskeyLogin(ctx, c, options.ChallengeID, device.assert(options, handle))
+		return limitOf(t, err)
+	}
+
+	stale := login(1)
+	fresh := login(2)
+	if len(fresh.Sessions) != 2 || storedSignCount(t, e, owner.User.ID, device.id) != 0 {
+		t.Fatalf("limit: %+v", fresh)
+	}
+	_, err = e.svc.ResolveSessionLimit(ctx, c, fresh.PendingLogin, owner.SessionID)
+	again := limitOf(t, err)
+	if got := storedSignCount(t, e, owner.User.ID, device.id); got != 0 {
+		t.Fatalf("the passkey was used while the limit still held: sign count %d", got)
+	}
+	ts, err := e.svc.ResolveSessionLimit(ctx, c, again.PendingLogin, second.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := storedSignCount(t, e, owner.User.ID, device.id); got != 2 {
+		t.Fatalf("sign count after the finished sign-in: %d", got)
+	}
+	for _, old := range []*TokenSet{owner, second} {
+		if _, err = e.svc.Authenticate(ctx, old.AccessToken); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("a chosen session still works: %v", err)
+		}
+	}
+	if countEvents(events, "passkey_login") != 1 || countEvents(events, "session_revoked") != 2 {
+		t.Fatalf("events: %v", events)
+	}
+
+	e.svc.maxSessions = 0
+	res, err = e.svc.Login(ctx, c, "cap_passkey", "correct horse")
+	if err != nil || res.Tokens == nil {
+		t.Fatalf("third session: %v", err)
+	}
+	third := res.Tokens
+	e.svc.maxSessions = 1
+	if _, err = e.svc.ResolveSessionLimit(ctx, c, stale.PendingLogin, third.SessionID); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("resolve with a stale passkey proof: %v", err)
+	}
+	for _, kept := range []*TokenSet{ts, third} {
+		if _, err = e.svc.Authenticate(ctx, kept.AccessToken); err != nil {
+			t.Fatalf("a stale passkey proof signed a session out: %v", err)
+		}
 	}
 }

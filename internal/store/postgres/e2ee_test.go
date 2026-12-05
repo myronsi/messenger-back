@@ -68,9 +68,58 @@ func TestE2EEUploadKeys(t *testing.T) {
 	for i := range many {
 		many[i] = E2EEKey{KeyID: fmt.Sprintf("more%d", i), Algorithm: "signed_curve25519", JSON: json.RawMessage(`{}`)}
 	}
-	_, err = repo.UploadKeys(ctx, E2EEKeyUpload{SessionID: dev, UserID: a.ID, MaxOneTimeKeys: 100, OneTimeKeys: many})
-	if !errors.Is(err, ErrLimit) {
-		t.Fatalf("over the one-time key limit: err = %v, want ErrLimit", err)
+	counts, err = repo.UploadKeys(ctx, E2EEKeyUpload{SessionID: dev, UserID: a.ID, MaxOneTimeKeys: 100, OneTimeKeys: many})
+	if err != nil || counts.OneTimeKeys["signed_curve25519"] != 100 {
+		t.Fatalf("over the one-time key limit: counts = %+v, err = %v", counts, err)
+	}
+}
+
+func TestE2EEUploadKeysOverTheOneTimeKeyCap(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	a := mustUser(t, s, "anna")
+	sess := newSession(t, s, a.ID, uuid.NewString())
+	repo := s.E2EE()
+	up := E2EEKeyUpload{
+		SessionID: sess.ID, UserID: a.ID, MaxOneTimeKeys: 5,
+		DeviceKeys:   json.RawMessage(fmt.Sprintf(`{"device_id":%q}`, sess.ID)),
+		FallbackKeys: []E2EEKey{{KeyID: "fallback1", Algorithm: "signed_curve25519", JSON: json.RawMessage(`{"key":"fb1","fallback":true}`)}},
+	}
+	for i := range 8 {
+		id := fmt.Sprintf("key%d", i)
+		up.OneTimeKeys = append(up.OneTimeKeys, E2EEKey{KeyID: id, Algorithm: "signed_curve25519", JSON: json.RawMessage(fmt.Sprintf(`{"key":%q}`, id))})
+	}
+	counts, err := repo.UploadKeys(ctx, up)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !counts.DeviceCreated || counts.OneTimeKeys["signed_curve25519"] != 5 || !slices.Equal(counts.UnusedFallback, []string{"signed_curve25519"}) {
+		t.Fatalf("counts = %+v", counts)
+	}
+	var devices int
+	if err = s.Pool().QueryRow(ctx, `SELECT count(*) FROM e2ee_devices WHERE session_id=$1`, sess.ID).Scan(&devices); err != nil || devices != 1 {
+		t.Fatalf("device keys stored: %d, %v", devices, err)
+	}
+	rows, err := s.Pool().Query(ctx, `SELECT key_id FROM e2ee_one_time_keys WHERE session_id=$1 ORDER BY key_id`, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		stored = append(stored, id)
+	}
+	rows.Close()
+	if !slices.Equal(stored, []string{"key0", "key1", "key2", "key3", "key4"}) {
+		t.Fatalf("stored one-time keys: %v", stored)
+	}
+
+	more := E2EEKeyUpload{SessionID: sess.ID, UserID: a.ID, MaxOneTimeKeys: 5, OneTimeKeys: up.OneTimeKeys[5:]}
+	if counts, err = repo.UploadKeys(ctx, more); err != nil || counts.OneTimeKeys["signed_curve25519"] != 5 {
+		t.Fatalf("upload at the cap: counts = %+v, err = %v", counts, err)
 	}
 }
 

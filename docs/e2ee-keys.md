@@ -11,7 +11,7 @@ The front end keeps the setup flow behind a flag until milestone 2, so productio
 | `user_id` | `@<user id>:<E2EE_SERVER_NAME>` |
 | `device_id` | the session UUID |
 
-`E2EE_SERVER_NAME` has no default: while it is empty the `/e2ee` endpoints answer `501` and nothing is stored. Each installation sets its own brand-neutral name once: production `messenger`, staging `messenger-staging`, the development stack `messenger-dev` (`.env.example`). `deploy.sh` prints which name it deploys with and refuses a malformed one. The name is part of every signed key, so **it must never change once keys exist**: a new name makes every stored signature invalid.
+`E2EE_SERVER_NAME` has no default in the app: while it is empty the `/e2ee` endpoints answer `501` and nothing is stored. Each installation sets its own brand-neutral name once: production `messenger`, staging `messenger-staging`, the development stack `messenger-dev` (`.env.example`; `compose.dev.yaml` uses it when `.env` sets no name). `deploy.sh` prints which name it deploys with and refuses a malformed one. The name is part of every signed key, so **it must never change once keys exist**: a new name makes every stored signature invalid.
 
 A device exists from its first `keys/upload` with `device_keys` until its session ends. Revoke, logout, "sign out other sessions" and recovery delete it at once (`SessionsEnded`); the worker also removes devices of expired sessions.
 
@@ -92,7 +92,7 @@ The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the re
 | Backup keys per upload | 1,000 |
 | Backup keys per page | 1,000 |
 
-Every request body is also capped by `HTTP_MAX_BODY_BYTES` (1 MiB). Limits answer `409 limit_reached`. Every endpoint has its own Redis rate limit per user, except sync, which is limited per session so one device cannot use up another's budget. Reading backup keys allows 120 pages an hour.
+Every request body is also capped by `HTTP_MAX_BODY_BYTES` (1 MiB). Limits answer `409 limit_reached`, except the one-time keys per device: `keys/upload` stores the one-time keys that fit under the cap, ignores the rest, still stores the device and fallback keys of the same request and answers `200` with the real `one_time_key_counts`, so the client sees the count and stops uploading. An ignored key can never be claimed. Every endpoint has its own Redis rate limit per user, except sync, which is limited per session so one device cannot use up another's budget. Reading backup keys allows 120 pages an hour.
 
 ## Retention
 
