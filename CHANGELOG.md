@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.47.1](https://github.com/myronsi/messenger-back/compare/v1.47.0...v1.47.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **auth,e2ee:** keep the lowest one-time key ids over the cap, one limit event per QR request ([#304](https://github.com/myronsi/messenger-back/issues/304)) ([bab5373](https://github.com/myronsi/messenger-back/commit/bab53731fc6cb6a2fcb1c694f32afcc128449df1))
+* **auth,e2ee:** session cap follow-ups and one-time key cap (alpha.69) ([#302](https://github.com/myronsi/messenger-back/issues/302)) ([8de003e](https://github.com/myronsi/messenger-back/commit/8de003e3057c0143a0635b9e406bb553c9958ac9))
+
 ## [1.47.0](https://github.com/myronsi/messenger-back/compare/v1.46.1...v1.47.0) (2026-12-05)
 
 
