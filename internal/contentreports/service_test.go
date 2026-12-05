@@ -49,10 +49,10 @@ func newFixture(t *testing.T) *fixture {
 	msgs := messages.New(messages.Deps{
 		Messages: scylla.NewMessages(testenv.Scylla(t), 10*time.Second), Store: pg,
 		Members: redis.NewMembers(rd.Client(), prefix, time.Minute), Unread: redis.NewUnread(rd.Client(), prefix),
-		Dedup: redis.NewDedup(rd.Client(), prefix, 0), IDs: gen,
+		Dedup: redis.NewDedup(rd.Client(), prefix, 0), IDs: gen, Franking: testFranking(t),
 	})
 	f := &fixture{t: t, pg: pg, msgs: msgs, metrics: &counter{}, now: time.Now()}
-	f.svc = contentreports.New(contentreports.Deps{Store: pg, Messages: msgs, Metrics: f.metrics, Now: func() time.Time { return f.now }})
+	f.svc = contentreports.New(contentreports.Deps{Store: pg, Messages: msgs, Metrics: f.metrics, Franking: testFranking(t), Now: func() time.Time { return f.now }})
 	return f
 }
 
@@ -113,7 +113,7 @@ func TestReportMessageCopiesTheMessageAndItsContext(t *testing.T) {
 	for i := range 2 {
 		f.send(group.ID, bob, fmt.Sprint("after ", i))
 	}
-	if err := f.svc.ReportMessage(ctx, bob, group.ID, reported.ID, "scam", str("  sells fake medicine  ")); err != nil {
+	if err := f.svc.ReportMessage(ctx, bob, group.ID, reported.ID, "scam", str("  sells fake medicine  "), nil); err != nil {
 		t.Fatal(err)
 	}
 	r, c := f.copyOf(bob, group.ID, reported.ID)
@@ -136,7 +136,7 @@ func TestReportMessageCopiesTheMessageAndItsContext(t *testing.T) {
 		}
 	}
 	f.send(group.ID, alice, "later")
-	if err := f.svc.ReportMessage(ctx, bob, group.ID, reported.ID, "spam", nil); err != nil {
+	if err := f.svc.ReportMessage(ctx, bob, group.ID, reported.ID, "spam", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	again, againCopy := f.copyOf(bob, group.ID, reported.ID)
@@ -161,28 +161,28 @@ func TestReportMessageRules(t *testing.T) {
 	chat, _, _ := f.pg.Chats().CreateDirect(ctx, alice, bob)
 	m := f.send(chat.ID, alice, "hello")
 	var field *moderation.FieldError
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "illegal", nil); !errors.As(err, &field) || field.Field != "note" {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "illegal", nil, nil); !errors.As(err, &field) || field.Field != "note" {
 		t.Fatalf("illegal without a note: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "illegal", str("   ")); !errors.As(err, &field) || field.Field != "note" {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "illegal", str("   "), nil); !errors.As(err, &field) || field.Field != "note" {
 		t.Fatalf("illegal with a blank note: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "rude", nil); !errors.As(err, &field) || field.Field != "reason" {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "rude", nil, nil); !errors.As(err, &field) || field.Field != "reason" {
 		t.Fatalf("unknown reason: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "other", str(strings.Repeat("x", 1001))); !errors.As(err, &field) {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "other", str(strings.Repeat("x", 1001)), nil); !errors.As(err, &field) {
 		t.Fatalf("long note: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, alice, chat.ID, m.ID, "spam", nil); !errors.As(err, &field) || field.Field != "message_id" {
+	if err := f.svc.ReportMessage(ctx, alice, chat.ID, m.ID, "spam", nil, nil); !errors.As(err, &field) || field.Field != "message_id" {
 		t.Fatalf("own message: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, carol, chat.ID, m.ID, "spam", nil); !errors.Is(err, moderation.ErrNotFound) {
+	if err := f.svc.ReportMessage(ctx, carol, chat.ID, m.ID, "spam", nil, nil); !errors.Is(err, moderation.ErrNotFound) {
 		t.Fatalf("not a member: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID+1, "spam", nil); !errors.Is(err, moderation.ErrNotFound) {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID+1, "spam", nil, nil); !errors.Is(err, moderation.ErrNotFound) {
 		t.Fatalf("unknown message: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "illegal", str("Threatens violence, a crime under section 241 StGB.")); err != nil {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "illegal", str("Threatens violence, a crime under section 241 StGB."), nil); err != nil {
 		t.Fatal(err)
 	}
 	r, c := f.copyOf(bob, chat.ID, m.ID)
@@ -192,7 +192,7 @@ func TestReportMessageRules(t *testing.T) {
 	if err := f.msgs.Delete(ctx, alice, chat.ID, m.ID, messages.ScopeEveryone); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "spam", nil); !errors.Is(err, moderation.ErrNotFound) {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, m.ID, "spam", nil, nil); !errors.Is(err, moderation.ErrNotFound) {
 		t.Fatalf("deleted message: %v", err)
 	}
 }
@@ -237,7 +237,7 @@ func TestReportsShareTheDailyLimitWithUserReports(t *testing.T) {
 		sent = append(sent, f.send(chat.ID, alice, fmt.Sprint("spam ", i)))
 	}
 	for i := range moderation.MaxReportsPerDay - 1 {
-		if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[i].ID, "spam", nil); err != nil {
+		if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[i].ID, "spam", nil, nil); err != nil {
 			t.Fatalf("report %d: %v", i, err)
 		}
 	}
@@ -245,20 +245,20 @@ func TestReportsShareTheDailyLimitWithUserReports(t *testing.T) {
 	if err := mod.Report(ctx, bob, alice, "spam", nil, false); err != nil {
 		t.Fatalf("the 20th report is a user report: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[moderation.MaxReportsPerDay].ID, "spam", nil); !errors.Is(err, moderation.ErrRateLimited) {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[moderation.MaxReportsPerDay].ID, "spam", nil, nil); !errors.Is(err, moderation.ErrRateLimited) {
 		t.Fatalf("21st report: %v", err)
 	}
 	if err := mod.Report(ctx, bob, f.user("carol"), "spam", nil, false); !errors.Is(err, moderation.ErrRateLimited) {
 		t.Fatalf("user report after 19 message reports and 1 user report: %v", err)
 	}
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[0].ID, "scam", nil); err != nil {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[0].ID, "scam", nil, nil); err != nil {
 		t.Fatalf("changing an existing report stays within the limit: %v", err)
 	}
 	if _, err := f.pg.ContentReports().Get(ctx, bob, chat.ID, sent[moderation.MaxReportsPerDay].ID); !errors.Is(err, postgres.ErrNotFound) {
 		t.Fatalf("the refused report was stored: %v", err)
 	}
 	f.now = f.now.Add(25 * time.Hour)
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[moderation.MaxReportsPerDay].ID, "spam", nil); err != nil {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, sent[moderation.MaxReportsPerDay].ID, "spam", nil, nil); err != nil {
 		t.Fatalf("next day: %v", err)
 	}
 }
@@ -271,11 +271,11 @@ func TestPurgeDeletesCopiesAfterSixMonths(t *testing.T) {
 	old, recent := f.send(chat.ID, alice, "old"), f.send(chat.ID, alice, "recent")
 	start := f.now
 	f.now = start.AddDate(0, -6, -1)
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, old.ID, "spam", nil); err != nil {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, old.ID, "spam", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.now = start.AddDate(0, -6, 1)
-	if err := f.svc.ReportMessage(ctx, bob, chat.ID, recent.ID, "spam", nil); err != nil {
+	if err := f.svc.ReportMessage(ctx, bob, chat.ID, recent.ID, "spam", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.now = start

@@ -14,6 +14,7 @@ import (
 	"github.com/myronsi/messenger-back/internal/calls"
 	"github.com/myronsi/messenger-back/internal/emoji"
 	"github.com/myronsi/messenger-back/internal/events"
+	"github.com/myronsi/messenger-back/internal/franking"
 	"github.com/myronsi/messenger-back/internal/ids"
 	"github.com/myronsi/messenger-back/internal/jobs"
 	"github.com/myronsi/messenger-back/internal/maps"
@@ -30,6 +31,7 @@ import (
 
 // realtimeStack is the gateway with everything it runs on.
 type realtimeStack struct {
+	franking  *franking.Keys
 	hub       *realtime.Hub
 	gateway   *realtime.Gateway
 	fanout    *realtime.Fanout
@@ -144,7 +146,11 @@ func startIDs(p *app.Process, rdb redis.Client, instance string, st *realtimeSta
 
 func startRealtime(p *app.Process, pg *postgres.Store, rd *redis.Store, sc *scylla.Store, ticketAuth realtime.TicketRedeemer, mod *moderation.Service) (*realtimeStack, error) {
 	cfg, log := p.Cfg, p.Log
-	st := &realtimeStack{hub: realtime.NewHub(log, p.Metrics)}
+	frank, err := cfg.E2EE.Franking()
+	if err != nil {
+		return nil, err
+	}
+	st := &realtimeStack{hub: realtime.NewHub(log, p.Metrics), franking: frank}
 	st.ctx, st.cancel = context.WithCancel(context.Background())
 	instance := app.InstanceID(cfg.Realtime.InstanceID)
 	rdb := rd.Client()
@@ -190,6 +196,7 @@ func startRealtime(p *app.Process, pg *postgres.Store, rd *redis.Store, sc *scyl
 		Dedup: redis.NewDedup(rdb, "", 0), IDs: idsrc, Notifier: fan, Accepted: p.Metrics.MessageAccepted, Log: log,
 		Events: st.events, QueueNotification: pg.Notifications().Enqueue, NotificationReady: pg.Notifications().Ready, Emoji: emoji.New(pg), Moderation: mod,
 		Counter: counter, Changes: pg.Sync(), Imports: raw, Directory: dir, Maps: maps.NewSigner(maps.DeriveKey(cfg.JWTSecret.Reveal())),
+		Franking: frank,
 	})
 	gw, err = realtime.New(realtime.Options{
 		Auth: ticketAuth, Messages: svc, Fanout: fan, Bus: bus, Presence: presence,

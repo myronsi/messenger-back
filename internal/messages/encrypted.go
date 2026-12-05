@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/myronsi/messenger-back/internal/franking"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
 )
 
@@ -32,26 +34,51 @@ type Envelope struct {
 }
 
 type EncryptedEdit struct {
-	Envelope    Envelope
-	SessionID   uuid.UUID
-	Mentions    []int64
-	MentionsAll bool
+	Envelope           Envelope
+	SessionID          uuid.UUID
+	Mentions           []int64
+	MentionsAll        bool
+	FrankingCommitment string
 }
 
-func ParseEnvelope(raw *string) (Envelope, bool) {
+type StoredEnvelope struct {
+	Envelope
+	Franking *franking.Stamp `json:"franking,omitempty"`
+}
+
+func ParseEnvelope(raw *string) (StoredEnvelope, bool) {
 	if raw == nil {
-		return Envelope{}, false
+		return StoredEnvelope{}, false
 	}
-	var e Envelope
+	var e StoredEnvelope
 	if err := json.Unmarshal([]byte(*raw), &e); err != nil {
-		return Envelope{}, false
+		return StoredEnvelope{}, false
 	}
 	return e, true
 }
 
-func (e Envelope) encode() string {
+func (e StoredEnvelope) encode() string {
 	b, _ := json.Marshal(e)
 	return string(b)
+}
+
+func validCommitment(c string) error {
+	if c == "" {
+		return nil
+	}
+	if _, ok := franking.DecodeCommitment(c); !ok {
+		return invalid("franking_commitment must be 32 bytes of unpadded base64")
+	}
+	return nil
+}
+
+func (s *Service) stamp(e Envelope, commitment string, chatID, senderID, messageID int64, at time.Time) StoredEnvelope {
+	out := StoredEnvelope{Envelope: e}
+	if c, ok := franking.DecodeCommitment(commitment); ok && s.d.Franking != nil {
+		st := s.d.Franking.Stamp(c, chatID, senderID, messageID, at)
+		out.Franking = &st
+	}
+	return out
 }
 
 func (e Envelope) validate(session uuid.UUID) error {
@@ -116,11 +143,17 @@ func validateEncryptedSend(r SendRequest) error {
 	if err := r.Encrypted.validate(r.SessionID); err != nil {
 		return err
 	}
+	if err := validCommitment(r.FrankingCommitment); err != nil {
+		return err
+	}
 	return validateMentionIDs(r.Mentions)
 }
 
 func (e EncryptedEdit) validate() error {
 	if err := e.Envelope.validate(e.SessionID); err != nil {
+		return err
+	}
+	if err := validCommitment(e.FrankingCommitment); err != nil {
 		return err
 	}
 	return validateMentionIDs(e.Mentions)

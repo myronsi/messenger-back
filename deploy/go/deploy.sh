@@ -126,6 +126,12 @@ if [[ -z "$e2ee_name" ]]; then
   echo "e2ee: disabled (E2EE_SERVER_NAME is not set)"
 elif [[ "$e2ee_name" =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]]; then
   echo "e2ee: enabled as $e2ee_name (never change it once keys exist)"
+  franking_key="$(value E2EE_FRANKING_KEY)"
+  if [[ -z "$franking_key" ]]; then
+    echo "e2ee: franking is off (E2EE_FRANKING_KEY is not set): reports of encrypted messages carry no verified text"
+  else
+    echo "e2ee: franking key id ${franking_key%%:*}"
+  fi
 else
   echo "E2EE_SERVER_NAME must be 1 to 63 lowercase letters, digits, dots or hyphens. Nothing was changed." >&2
   exit 1

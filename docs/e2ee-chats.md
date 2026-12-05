@@ -48,6 +48,33 @@ An edit of an encrypted message sends a new envelope (`EditMessageRequest.encryp
 
 Deleting for everyone, and removal by moderation, clear the envelope with the content.
 
+## Franking (reports)
+
+The server cannot read an encrypted message, so a report proves its text with message franking:
+
+1. The sender draws a 32-byte franking key for each message (and each edit), puts it inside the ciphertext, and
+   sends `franking_commitment = HMAC-SHA-256(franking key, text)` as unpadded base64 next to the envelope.
+2. On accept the server stamps it: `tag = HMAC-SHA-256(server key, commitment || chat id || sender id || message id
+   || time)`, the ids as 8-byte big-endian integers and the time as Unix milliseconds (8 bytes). The time is the
+   message's creation time, or the edit time for an edit. The stamp (`commitment`, `tag`, `key_id`, time) is stored
+   with the envelope; `Message.franking` shows `commitment`, `tag` and `key_id` to the recipients.
+3. A report (`POST /chats/{chat_id}/messages/{message_id}/report`) sends `franked`: the text and franking key of
+   the reported message and of up to 5 messages before and after it that the reporter decrypted. For each the
+   server checks that the message is in the report, that its stored tag is valid for this chat, sender, message and
+   time, and that `HMAC-SHA-256(franking key, text)` equals the commitment. Any failure answers `422` (field
+   `franked`), so nothing unverified is saved.
+4. The report copy marks encrypted messages with `encrypted: true`; checked ones carry their text and
+   `verified: true`. messenger-moderation shows them as verified content; an encrypted message without checked
+   text shows no text.
+
+The server key comes from `E2EE_FRANKING_KEY` (`<key id>:<base64 key>`, at least 32 bytes). To rotate, set a new
+key with a new id and move the old one to `E2EE_FRANKING_OLD_KEYS`, so stamps made with it still verify. Without a
+key the server stamps nothing: sending still works, but such messages cannot be reported with verified text. A
+message sent without `franking_commitment` cannot either.
+
+The plaintext the commitment covers is the decrypted text exactly as the sender's client sent it (the `body` of the
+Megolm event). Milestone 2 carries text only.
+
 ## What the server skips
 
 The server cannot read an envelope, so for encrypted messages it skips:
@@ -56,5 +83,6 @@ The server cannot read an envelope, so for encrypted messages it skips:
 - the link index (`chat_links`) and link previews,
 - mention parsing of text (the client sends `mentions` instead),
 - pin snippets in the `message_pinned` system line,
-- push text (milestone 2 sends no text for these messages; text-free push follows in B4),
+- push text: the push carries `encrypted: true` and, for the web, the envelope when it fits
+  ([notifications.md](notifications.md)),
 - the unsent queue: a refused or rate-limited envelope is not kept for a retry.

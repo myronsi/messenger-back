@@ -18,6 +18,8 @@ import (
 	"github.com/gocql/gocql"
 	"github.com/google/uuid"
 
+	"github.com/myronsi/messenger-back/internal/franking"
+
 	"github.com/myronsi/messenger-back/internal/audience"
 	"github.com/myronsi/messenger-back/internal/drawing"
 	"github.com/myronsi/messenger-back/internal/emoji"
@@ -124,6 +126,7 @@ type Deps struct {
 	Maps       MapSigner
 	Imports    ImportStore
 	Audience   audience.Gate
+	Franking   *franking.Keys
 	Log        *slog.Logger
 }
 
@@ -376,6 +379,8 @@ type SendRequest struct {
 	SessionID    uuid.UUID
 	Mentions     []int64
 	MentionsAll  bool
+	// FrankingCommitment goes with Encrypted only (unpadded base64).
+	FrankingCommitment string
 }
 
 // Sent is the result of Send. Duplicate means the client_temp_id was used before; Message then carries the id
@@ -395,8 +400,8 @@ func (s *Service) validateSend(r SendRequest) error {
 	if r.Encrypted != nil {
 		return validateEncryptedSend(r)
 	}
-	if len(r.Mentions) > 0 || r.MentionsAll {
-		return invalid("mentions and mentions_all go only with encrypted")
+	if len(r.Mentions) > 0 || r.MentionsAll || r.FrankingCommitment != "" {
+		return invalid("mentions, mentions_all and franking_commitment go only with encrypted")
 	}
 	if r.Content != nil && !validText(*r.Content, MaxContent) {
 		return invalid("content must be at most %d characters", MaxContent)
@@ -571,7 +576,7 @@ func (s *Service) send(ctx context.Context, r SendRequest) (Sent, error) {
 		m.Mentions, m.MentionsAll = s.resolveMentions(ctx, r.ChatID, r.SenderID, *m.Content)
 	}
 	if r.Encrypted != nil {
-		envelope := r.Encrypted.encode()
+		envelope := s.stamp(*r.Encrypted, r.FrankingCommitment, r.ChatID, r.SenderID, id, m.CreatedAt).encode()
 		m.Envelope = &envelope
 		m.Mentions, m.MentionsAll = s.encryptedMentions(ctx, chat, r.SenderID, members, r.Mentions, r.MentionsAll)
 	}
@@ -940,7 +945,7 @@ func (s *Service) edit(ctx context.Context, userID, chatID, messageID int64, con
 			}
 		}
 		mentioned, mentionsAll = s.encryptedMentions(ctx, chat, userID, members, enc.Mentions, enc.MentionsAll)
-		envelope := enc.Envelope.encode()
+		envelope := s.stamp(enc.Envelope, enc.FrankingCommitment, chatID, userID, messageID, at).encode()
 		if err := s.d.Messages.EditEnvelope(ctx, chatID, messageID, envelope, at, mentioned, mentionsAll); errors.Is(err, scylla.ErrNotFound) {
 			return scylla.Message{}, ErrNotFound
 		} else if err != nil {

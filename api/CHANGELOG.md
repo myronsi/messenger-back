@@ -2,6 +2,17 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.71
+
+- Franking of encrypted messages (`docs/e2ee-chats.md`): `SendMessageRequest`, `EditMessageRequest` and the WebSocket
+  `message` and `edit` events take `franking_commitment` next to `encrypted`; `Message.franking` (`E2EEFranking`)
+  carries the server's stamp.
+- `ContentReportRequest.franked` (`FrankedMessage`, up to 11): the decrypted text and franking key of encrypted
+  messages in a message report; the server verifies them and only verified text reaches moderation (`422` with field
+  `franked` otherwise).
+- Web push for encrypted chats carries no text: `encrypted: true` and, when the payload stays within 3 KiB, the
+  `envelope` for the service worker to decrypt (`docs/notifications.md`).
+
 ## 2.1.0-alpha.70
 
 - Encrypted direct chats (E2EE milestone 2, `docs/e2ee-chats.md`): `POST /chats/{chat_id}/encryption`

@@ -3,6 +3,7 @@ package notifications
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -279,6 +280,11 @@ func (w *Worker) content(ctx context.Context, j postgres.NotificationJob, m scyl
 			}
 		}
 	}
+	var envelope json.RawMessage
+	if e, ok := messages.ParseEnvelope(m.Envelope); ok {
+		base.Encrypted = true
+		envelope, _ = json.Marshal(e.Envelope)
+	}
 	out.groupPic = chat.Type == postgres.ChatGroup && chat.AvatarAttachmentID != nil
 	out.channel = chat.IsChannel()
 	out.image = HasImage(m, kind)
@@ -298,7 +304,7 @@ func (w *Worker) content(ctx context.Context, j postgres.NotificationJob, m scyl
 				p.Body = clip(emoji.Plain(body), bodyRunes)
 			}
 		} else if r.Preferences.Previews {
-			p.Preview, p.SenderID = true, fmt.Sprint(*m.SenderID)
+			p.Preview, p.SenderID, p.Envelope = true, fmt.Sprint(*m.SenderID), envelope
 			p.Title = clip(emoji.Plain(cmp.Or(names[uid], senderName)), titleRunes)
 			if body := pushBody(m); body != "" {
 				p.Body = clip(emoji.Plain(body), bodyRunes)

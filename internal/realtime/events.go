@@ -68,6 +68,7 @@ type messageData struct {
 	Encrypted    *messages.Envelope
 	Mentions     []int64
 	MentionsAll  bool
+	Commitment   string
 }
 
 type targetData struct{ MessageID int64 }
@@ -78,6 +79,7 @@ type editData struct {
 	Encrypted   *messages.Envelope
 	Mentions    []int64
 	MentionsAll bool
+	Commitment  string
 }
 
 type deleteData struct {
@@ -217,14 +219,18 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 			Encrypted    *messages.Envelope `json:"encrypted"`
 			Mentions     *[]string          `json:"mentions"`
 			MentionsAll  *bool              `json:"mentions_all"`
+			Commitment   *string            `json:"franking_commitment"`
 		}
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the message event")
 		}
-		if d.Encrypted == nil && (d.Mentions != nil || d.MentionsAll != nil) {
-			return clientEvent{}, fail("mentions and mentions_all go only with encrypted")
+		if d.Encrypted == nil && (d.Mentions != nil || d.MentionsAll != nil || d.Commitment != nil) {
+			return clientEvent{}, fail("mentions, mentions_all and franking_commitment go only with encrypted")
 		}
 		m := &messageData{Type: d.Type, Content: d.Content, Encrypted: d.Encrypted, MentionsAll: d.MentionsAll != nil && *d.MentionsAll}
+		if d.Commitment != nil {
+			m.Commitment = *d.Commitment
+		}
 		if m.Mentions, err = optionalIDs(d.Mentions, "mentions"); err != nil {
 			return clientEvent{}, fail("%s", err)
 		}
@@ -283,6 +289,7 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 			Encrypted   *messages.Envelope `json:"encrypted"`
 			Mentions    *[]string          `json:"mentions"`
 			MentionsAll *bool              `json:"mentions_all"`
+			Commitment  *string            `json:"franking_commitment"`
 		}
 		if err := decodeStrict(env.Data, &d); err != nil {
 			return clientEvent{}, fail("data does not match the edit event")
@@ -300,10 +307,13 @@ func decodeClientEvent(frame []byte) (clientEvent, error) {
 				return clientEvent{}, fail("%s", err)
 			}
 			ev.Edit = &editData{MessageID: id, Encrypted: d.Encrypted, Mentions: mentions, MentionsAll: d.MentionsAll != nil && *d.MentionsAll}
+			if d.Commitment != nil {
+				ev.Edit.Commitment = *d.Commitment
+			}
 			break
 		}
-		if d.Mentions != nil || d.MentionsAll != nil {
-			return clientEvent{}, fail("mentions and mentions_all go only with encrypted")
+		if d.Mentions != nil || d.MentionsAll != nil || d.Commitment != nil {
+			return clientEvent{}, fail("mentions, mentions_all and franking_commitment go only with encrypted")
 		}
 		if d.Content == nil || utf8.RuneCountInString(*d.Content) > 4096 {
 			return clientEvent{}, fail("content must be at most 4096 characters")

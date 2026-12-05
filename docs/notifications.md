@@ -127,6 +127,11 @@ adding the provider configuration are required before device delivery can be ver
 - `GET /notifications/avatar/{token}` and `POST /notifications/read/{token}`: no session. The service worker uses
   them for the sender's photo and the "Mark as read" action. The tokens come in the push payload.
 
+A message of an encrypted chat ([e2ee-chats.md](e2ee-chats.md)) is pushed without text: `body` stays empty and the
+web push adds `encrypted: true`. With previews on, a web push also carries `envelope` (the `E2EEEnvelope` of the
+message) for the service worker to decrypt, but only while the whole payload stays within 3 KiB; otherwise the
+service worker loads the message by `message_id`. Android and iOS pushes carry only the ids, as for every message.
+
 A message push carries `chat_id`, `message_id`, `user_id`, `sound`, `expires_at`, `content_type` (`text`, `photo`,
 `video`, `audio`, `voice`, `file`, `album`, `sticker`, `poll`, `contact`, `location`), `chat_type` (`direct` or `group`) and `preview` (whether the
 title and body show the sender and text). The server sends no English placeholder text: without previews `title` is

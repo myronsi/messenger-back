@@ -270,6 +270,7 @@ func (c *conn) sendRequest(ev clientEvent) messages.SendRequest {
 		ChatID: ev.ChatID, SenderID: c.userID, ClientTempID: ev.ClientTempID, Type: ev.Message.Type,
 		Content: ev.Message.Content, AttachmentID: ev.Message.AttachmentID, ReplyTo: ev.Message.ReplyTo, ThreadRootID: ev.Message.ThreadRootID,
 		Encrypted: ev.Message.Encrypted, SessionID: c.sessionID, Mentions: ev.Message.Mentions, MentionsAll: ev.Message.MentionsAll,
+		FrankingCommitment: ev.Message.Commitment,
 	}
 }
 
@@ -328,6 +329,7 @@ func (c *conn) handle(ev clientEvent) {
 		if ev.Edit.Encrypted != nil {
 			_, err = svc.EditEncrypted(ctx, c.userID, ev.ChatID, ev.Edit.MessageID, messages.EncryptedEdit{
 				Envelope: *ev.Edit.Encrypted, SessionID: c.sessionID, Mentions: ev.Edit.Mentions, MentionsAll: ev.Edit.MentionsAll,
+				FrankingCommitment: ev.Edit.Commitment,
 			})
 		} else {
 			_, err = svc.Edit(ctx, c.userID, ev.ChatID, ev.Edit.MessageID, ev.Edit.Content)

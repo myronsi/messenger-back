@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/myronsi/messenger-back/internal/franking"
 	"github.com/myronsi/messenger-back/internal/messages"
 	"github.com/myronsi/messenger-back/internal/moderation"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
@@ -52,6 +53,7 @@ type Deps struct {
 	Store    Store
 	Messages Messages
 	Metrics  Metrics
+	Franking *franking.Keys
 	Log      *slog.Logger
 	Now      func() time.Time
 }
@@ -95,6 +97,8 @@ type CopyMessage struct {
 	SentAt            time.Time     `json:"sent_at"`
 	EditedAt          *time.Time    `json:"edited_at,omitempty"`
 	Reported          bool          `json:"reported"`
+	Encrypted         bool          `json:"encrypted,omitempty"`
+	Verified          bool          `json:"verified,omitempty"`
 	Poll              *CopyPoll     `json:"poll,omitempty"`
 	Location          *CopyLocation `json:"location,omitempty"`
 	Contact           *CopyContact  `json:"contact,omitempty"`
@@ -180,7 +184,7 @@ func cleanNote(reason string, note *string) (*string, error) {
 	return &t, nil
 }
 
-func (s *Service) ReportMessage(ctx context.Context, reporter, chatID, messageID int64, reason string, note *string) error {
+func (s *Service) ReportMessage(ctx context.Context, reporter, chatID, messageID int64, reason string, note *string, franked []Franked) error {
 	note, err := cleanNote(reason, note)
 	if err != nil {
 		return err
@@ -206,7 +210,11 @@ func (s *Service) ReportMessage(ctx context.Context, reporter, chatID, messageID
 	all = append(all, w.Before...)
 	all = append(all, w.Target)
 	all = append(all, w.After...)
-	copied, err := s.copyMessages(ctx, all, messageID)
+	verified, err := s.verifyFranked(all, chatID, franked)
+	if err != nil {
+		return err
+	}
+	copied, err := s.copyMessages(ctx, all, messageID, verified)
 	if err != nil {
 		return err
 	}
@@ -292,7 +300,7 @@ func (s *Service) save(ctx context.Context, r postgres.ContentReport, c Copy) er
 	return nil
 }
 
-func (s *Service) copyMessages(ctx context.Context, msgs []scylla.Message, reported int64) ([]CopyMessage, error) {
+func (s *Service) copyMessages(ctx context.Context, msgs []scylla.Message, reported int64, verified map[int64]string) ([]CopyMessage, error) {
 	var senderIDs []int64
 	var files []uuid.UUID
 	for i, m := range msgs {
@@ -330,6 +338,12 @@ func (s *Service) copyMessages(ctx context.Context, msgs []scylla.Message, repor
 		if m.EditedAt != nil {
 			t := m.EditedAt.UTC()
 			c.EditedAt = &t
+		}
+		if m.Envelope != nil {
+			c.Encrypted = true
+			if text, ok := verified[m.ID]; ok {
+				c.Text, c.Verified = &text, true
+			}
 		}
 		if m.SenderID != nil {
 			if u, ok := people[*m.SenderID]; ok {

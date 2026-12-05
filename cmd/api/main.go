@@ -256,7 +256,7 @@ func run() error {
 			PeersChanged: chatSvc.PeerPrivacyChanged, Personal: personal,
 		})).WithModeration(httpapi.NewModerationServer(httpapi.ModerationOptions{
 			Service: modSvc, Log: log,
-			Content: contentreports.New(contentreports.Deps{Store: pg, Messages: rt.messages, Metrics: p.Metrics, Log: log}),
+			Content: contentreports.New(contentreports.Deps{Store: pg, Messages: rt.messages, Metrics: p.Metrics, Franking: rt.franking, Log: log}),
 		})).WithPublic(httpapi.NewPublicServer(httpapi.PublicOptions{
 			Store: pg, Groups: chatSvc, Hidden: modSvc, Media: mediaServer, Limiter: rt.limiter, TrustedProxies: trustedProxies,
 			BasePath: cfg.HTTP.BasePath, WebOrigin: cfg.HTTP.PublicWebOrigin, Log: log,
