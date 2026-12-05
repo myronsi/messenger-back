@@ -49,7 +49,7 @@ func TestSessionLimitAfterTwoFactor(t *testing.T) {
 	}
 
 	limit := signIn()
-	if len(limit.Sessions) != 1 || limit.Sessions[0].ID != ts.SessionID || limit.ExpiresIn != PendingLoginTTL {
+	if len(limit.Sessions) != 1 || limit.Sessions[0].ID != ts.SessionID || (PendingLoginTTL-limit.ExpiresIn).Abs() > time.Second {
 		t.Fatalf("limit: %+v", limit)
 	}
 	other := c

@@ -244,3 +244,26 @@ func TestRevokeEndsTheGrant(t *testing.T) {
 		t.Fatalf("grant after revoke: %v, %v", ok, err)
 	}
 }
+
+func TestRecoverKeepsTheSameDeviceKey(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.client("10.0.0.96")
+	verifier := newVerifier(t)
+	if _, err := e.svc.Register(ctx, c, "same_device_key", "Same Key", "correct horse", nil, Consent{}, verifier); err != nil {
+		t.Fatal(err)
+	}
+	for i, password := range []string{"first new password", "second new password"} {
+		ts, err := e.svc.RecoverWithKey(ctx, c, "same_device_key", verifier, password, "", verifier)
+		if err != nil {
+			t.Fatalf("recovery %d: %v", i+1, err)
+		}
+		if ts.RecoveryKey != "" {
+			t.Fatalf("recovery %d returned a server key", i+1)
+		}
+		status, err := e.svc.RecoveryKeyStatus(ctx, principal(ts))
+		if err != nil || status.Kind == nil || *status.Kind != postgres.RecoveryKeyDevice {
+			t.Fatalf("kind after recovery %d: %+v, %v", i+1, status, err)
+		}
+	}
+}

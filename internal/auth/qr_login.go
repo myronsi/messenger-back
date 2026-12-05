@@ -136,7 +136,7 @@ func (s *Service) completeQRLogin(ctx context.Context, c Client, u postgres.User
 			s.signedOutForLimit(ctx, c, u.ID, *replace)
 		}
 		if replace == nil {
-			first, err := s.proofs.SetNX(ctx, s.qrLimitKey(st.QR.IDHash), 1, st.QR.ExpiresAt.Sub(s.now())).Result()
+			first, err := s.proofs.SetNX(ctx, s.qrLimitKey(st.QR.IDHash), 1, max(st.QR.ExpiresAt.Sub(s.now()), time.Second)).Result()
 			if err != nil {
 				return nil, fmt.Errorf("mark QR session limit: %w", err)
 			}

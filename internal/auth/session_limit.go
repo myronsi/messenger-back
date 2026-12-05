@@ -117,10 +117,11 @@ func (s *Service) sessionLimit(ctx context.Context, c Client, st sessionStart) e
 	if err != nil {
 		return err
 	}
+	now := s.now()
 	if st.Deadline.IsZero() {
-		st.Deadline = s.now().Add(PendingLoginTTL)
+		st.Deadline = now.Add(PendingLoginTTL)
 	}
-	ttl := st.Deadline.Sub(s.now())
+	ttl := st.Deadline.Sub(now)
 	if ttl <= 0 {
 		return ErrInvalidChallenge
 	}
