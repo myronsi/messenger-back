@@ -57,6 +57,12 @@ make docker            # distroless, non-root image from go.Dockerfile
 - Authentication, sessions and 2FA are described in [auth.md](auth.md). Every route except a short allowlist needs a bearer token.
 - `POST /api/v2/calls/media-webhook` (LiveKit) is mounted outside the contract and authenticated by its signed body hash, not a bearer token ([calls.md](calls.md#implementation)).
 
+## Session limit
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AUTH_MAX_SESSIONS` | `0` | the most active sessions one user may have (at most 1000); `0` means no cap. Over it, a sign-in answers `409 session_limit_reached` and the user signs one session out to finish ([auth.md](auth.md)). Keep it `0` until the web app that handles the answer is in production |
+
 ## End-to-end encryption key server
 
 | Variable | Default | Meaning |

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -339,6 +340,7 @@ func (s *Service) parseKeys(in map[string]json.RawMessage, field string) ([]post
 		}
 		out = append(out, postgres.E2EEKey{KeyID: id, Algorithm: alg, JSON: stored})
 	}
+	slices.SortFunc(out, func(a, b postgres.E2EEKey) int { return strings.Compare(a.KeyID, b.KeyID) })
 	return out, nil
 }
 
