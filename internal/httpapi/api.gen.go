@@ -3910,6 +3910,8 @@ type Message struct {
 	Attachment *Attachment `json:"attachment"`
 
 	// Attachments Ordered images and videos of an album. The first item is also returned as attachment for older clients.
+	// For an encrypted message (`encrypted`) with more than one upload: its files in order, then their
+	// thumbnails and display copies (`Attachment.part`), at most 30.
 	Attachments *[]Attachment `json:"attachments,omitempty"`
 
 	// ChatId Decimal ID as a string (Snowflake IDs exceed 2^53).

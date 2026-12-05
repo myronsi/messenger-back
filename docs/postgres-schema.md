@@ -57,6 +57,9 @@ Changes compared to v1:
 - `last_read_message_id` is a plain `BIGINT` without a foreign key: messages live in ScyllaDB.
 - Every timestamp is `TIMESTAMPTZ` with a `now()` default; `updated_at` columns are kept by a trigger.
 - Attachments store a storage key and metadata only. `duration` is in seconds, `waveform` a `SMALLINT[]`.
+- Encrypted media (migration 000076): `attachments.encrypted` and `attachments.part` (only on encrypted rows, which
+  may have an empty `filename`), the same two columns on `upload_sessions`, and `content_report_files`, the wrapped
+  keys of reported encrypted files, removed with their report ([e2ee-media.md](e2ee-media.md#reported-files)).
 
 ## Foreign keys and account deletion
 

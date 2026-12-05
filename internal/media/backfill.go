@@ -37,11 +37,11 @@ func (s *Service) BackfillPage(ctx context.Context, k BackfillKind, after uuid.U
 }
 
 func (s *Service) EnqueueJob(ctx context.Context, a postgres.Attachment, kind string) (bool, error) {
-	if s.o.Jobs == nil {
-		return false, ErrUnsupported
-	}
 	if a.Encrypted {
 		return false, nil
+	}
+	if s.o.Jobs == nil {
+		return false, ErrUnsupported
 	}
 	queued, err := s.o.Jobs.Enqueue(ctx, a.ID, kind)
 	if err != nil || !queued {

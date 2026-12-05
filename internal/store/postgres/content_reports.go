@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -99,8 +100,12 @@ func (r contentReportRepo) Save(ctx context.Context, rep ContentReport, rateSinc
 			return err
 		}
 		for _, f := range rep.Files {
+			n, err := reportFileNumber(f.N)
+			if err != nil {
+				return err
+			}
 			if err := q.InsertContentReportFile(ctx, sqlcdb.InsertContentReportFileParams{
-				ReportID: id, N: int16(f.N), AttachmentID: f.AttachmentID, Kind: f.Kind, Filename: f.Filename,
+				ReportID: id, N: n, AttachmentID: f.AttachmentID, Kind: f.Kind, Filename: f.Filename,
 				ContentType: f.ContentType, KeyID: f.KeyID, WrappedKey: f.WrappedKey, Sha256: f.SHA256,
 			}); err != nil {
 				return err
@@ -193,9 +198,20 @@ func (r contentReportRepo) CheckingFiles(ctx context.Context, limit int) ([]Cont
 }
 
 func (r contentReportRepo) SetFileState(ctx context.Context, reportID int64, n int, state string, at time.Time) error {
+	num, err := reportFileNumber(n)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
 	return mapError(r.s.q.SetContentReportFileState(ctx, sqlcdb.SetContentReportFileStateParams{
-		ReportID: reportID, N: int16(n), State: state, CheckedAt: &at,
+		ReportID: reportID, N: num, State: state, CheckedAt: &at,
 	}))
+}
+
+func reportFileNumber(n int) (int16, error) {
+	if n < 0 || n > 9 {
+		return 0, fmt.Errorf("postgres: report file number %d is out of range", n)
+	}
+	return int16(n), nil
 }

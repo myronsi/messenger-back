@@ -2,7 +2,9 @@ ALTER TABLE attachments
     ADD COLUMN encrypted BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN part      TEXT,
     ADD CONSTRAINT attachments_encrypted_part CHECK (part IS NULL OR (encrypted AND part IN ('thumbnail', 'display'))),
-    ADD CONSTRAINT attachments_encrypted_message CHECK (NOT encrypted OR purpose = 'message');
+    ADD CONSTRAINT attachments_encrypted_message CHECK (NOT encrypted OR purpose = 'message'),
+    DROP CONSTRAINT attachments_filename_check,
+    ADD CONSTRAINT attachments_filename_check CHECK (char_length(filename) <= 255 AND (encrypted OR char_length(filename) >= 1));
 
 ALTER TABLE upload_sessions
     ADD COLUMN encrypted BOOLEAN NOT NULL DEFAULT false,

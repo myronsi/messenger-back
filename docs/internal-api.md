@@ -37,6 +37,9 @@ All routes start with `/internal/v1`.
 | `DELETE /channel-tag-blocklist/{tag}` | Allow a tag again → `{"tag", "removed"}` | channels |
 | `GET /channels/{chat_id}` | A channel as staff see it and its last 100 staff actions, see below | channels |
 | `POST /channels/{chat_id}/actions` | A staff action on a whole channel, see below | channels |
+| `GET /content-reports/{report_id}/files` | The kept files of a reported encrypted media message, see below | E2EE M3 |
+| `GET /content-reports/{report_id}/files/{n}` | One of them, decrypted while it streams | E2EE M3 |
+| `DELETE /content-reports/{report_id}/files` | Release them after the decision → `{"released"}` | E2EE M3 |
 
 Rules and effects of the M2 actions (staff decisions, reporter notices): [moderation.md](moderation.md#staff-decisions).
 IDs are decimal strings in paths and bodies. Errors are JSON `{"error", "field"?, "message"?}`:
@@ -49,6 +52,23 @@ IDs are decimal strings in paths and bodies. Errors are JSON `{"error", "field"?
 | `503` | `unavailable` | A database did not answer; retry after `Retry-After` seconds |
 
 Later milestones of the moderation plan add more actions here (send an in-app notice).
+
+### Reported files
+
+A report of an encrypted media message keeps the files of the reported message for moderators while the report is
+open ([e2ee-media.md](e2ee-media.md#reported-files)).
+
+- `GET /internal/v1/content-reports/{report_id}/files` → `{"files": [{"n", "attachment_id", "kind", "filename",
+  "content_type", "size", "state", "checked_at"}]}`, `n` from 0 to 9 in the order of the message. `state` is
+  `checking` until the worker compared the hash, then `verified` or `failed`.
+- `GET /internal/v1/content-reports/{report_id}/files/{n}` streams the decrypted file of a `verified` row. Images,
+  audio and video in the types the API serves inline are sent `inline` with their type; anything else as an
+  `application/octet-stream` download. Always with `X-Content-Type-Options: nosniff`, a sandbox
+  `Content-Security-Policy`, `Cache-Control: no-store`. Nothing decrypted is written to disk or cached. `409`
+  `not_verified` for a row that is not verified or whose wrapping key is gone; `404` for an unknown row or a file
+  that is no longer stored.
+- `DELETE /internal/v1/content-reports/{report_id}/files` drops the rows and their wrapped keys. The moderation
+  service calls it when it decides or closes the report; the 6-month purge drops what is left.
 
 ### Remove a message
 
