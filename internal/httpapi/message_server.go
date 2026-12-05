@@ -410,7 +410,11 @@ func (m *MessageServer) EditMessage(w http.ResponseWriter, r *http.Request, mess
 		serviceError(w, r, m.o.Log, "locate message", err)
 		return
 	}
-	edited, err := m.o.Service.Edit(r.Context(), p.UserID, chat, id, body.Content)
+	if body.Content == nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "content", Message: "required"})
+		return
+	}
+	edited, err := m.o.Service.Edit(r.Context(), p.UserID, chat, id, *body.Content)
 	if err != nil {
 		serviceError(w, r, m.o.Log, "edit message", err)
 		return

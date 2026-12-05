@@ -755,6 +755,21 @@ func (e DrawingItemType) Valid() bool {
 	}
 }
 
+// Defines values for E2EEEnvelopeAlgorithm.
+const (
+	MMegolmV1AesSha2 E2EEEnvelopeAlgorithm = "m.megolm.v1.aes-sha2"
+)
+
+// Valid indicates whether the value is a known member of the E2EEEnvelopeAlgorithm enum.
+func (e E2EEEnvelopeAlgorithm) Valid() bool {
+	switch e {
+	case MMegolmV1AesSha2:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeAccountRestricted        ErrorCode = "account_restricted"
@@ -767,9 +782,12 @@ const (
 	ErrorCodeCallIdentityRequired     ErrorCode = "call_identity_required"
 	ErrorCodeCallsNotAllowed          ErrorCode = "calls_not_allowed"
 	ErrorCodeCallsUnavailable         ErrorCode = "calls_unavailable"
+	ErrorCodeChatEncrypted            ErrorCode = "chat_encrypted"
+	ErrorCodeChatNotEncrypted         ErrorCode = "chat_not_encrypted"
 	ErrorCodeClientOutdated           ErrorCode = "client_outdated"
 	ErrorCodeConflict                 ErrorCode = "conflict"
 	ErrorCodeDeviceProofStale         ErrorCode = "device_proof_stale"
+	ErrorCodeE2eeNotReady             ErrorCode = "e2ee_not_ready"
 	ErrorCodeForbidden                ErrorCode = "forbidden"
 	ErrorCodeInternalError            ErrorCode = "internal_error"
 	ErrorCodeInvalidClientVersion     ErrorCode = "invalid_client_version"
@@ -817,11 +835,17 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeCallsUnavailable:
 		return true
+	case ErrorCodeChatEncrypted:
+		return true
+	case ErrorCodeChatNotEncrypted:
+		return true
 	case ErrorCodeClientOutdated:
 		return true
 	case ErrorCodeConflict:
 		return true
 	case ErrorCodeDeviceProofStale:
+		return true
+	case ErrorCodeE2eeNotReady:
 		return true
 	case ErrorCodeForbidden:
 		return true
@@ -1674,6 +1698,7 @@ func (e SyncChangeType) Valid() bool {
 const (
 	SystemEventKindCall               SystemEventKind = "call"
 	SystemEventKindChatWallpaperSet   SystemEventKind = "chat_wallpaper_set"
+	SystemEventKindEncryptionEnabled  SystemEventKind = "encryption_enabled"
 	SystemEventKindGroupAvatarChanged SystemEventKind = "group_avatar_changed"
 	SystemEventKindGroupCreated       SystemEventKind = "group_created"
 	SystemEventKindGroupRenamed       SystemEventKind = "group_renamed"
@@ -1695,6 +1720,8 @@ func (e SystemEventKind) Valid() bool {
 	case SystemEventKindCall:
 		return true
 	case SystemEventKindChatWallpaperSet:
+		return true
+	case SystemEventKindEncryptionEnabled:
 		return true
 	case SystemEventKindGroupAvatarChanged:
 		return true
@@ -2527,6 +2554,10 @@ type Chat struct {
 	AvatarUrl *string   `json:"avatar_url"`
 	CreatedAt Timestamp `json:"created_at"`
 
+	// EncryptedSince When the chat switched to end-to-end encryption (`POST /chats/{chat_id}/encryption`); `null` or absent
+	// for a chat without it. Messages after this time are envelopes.
+	EncryptedSince *time.Time `json:"encrypted_since,omitempty"`
+
 	// FirstUnreadMessageId The oldest message the caller has not read (the same messages `unread_count` counts: not their own,
 	// not system messages, not deleted); `null` when nothing is unread. Clients open the chat around it and
 	// show the "new messages" divider above it.
@@ -3080,6 +3111,26 @@ type E2EEBackupVersionRequest struct {
 // E2EEEmpty defines model for E2EEEmpty.
 type E2EEEmpty = map[string]interface{}
 
+// E2EEEnvelope In a chat with end-to-end encryption (`Chat.encrypted_since` set) a text message is sent as this envelope
+// instead of `content`: a Megolm event of the Matrix room `!<chat id>:<E2EE_SERVER_NAME>`. The server stores
+// and delivers it without reading it.
+type E2EEEnvelope struct {
+	Algorithm E2EEEnvelopeAlgorithm `json:"algorithm"`
+
+	// Ciphertext Unpadded base64
+	Ciphertext string `json:"ciphertext"`
+
+	// DeviceId The sending device, which is the sender's session. Must be the session that sends.
+	DeviceId openapi_types.UUID `json:"device_id"`
+
+	// SenderKey The sending device's Curve25519 key
+	SenderKey string `json:"sender_key"`
+	SessionId string `json:"session_id"`
+}
+
+// E2EEEnvelopeAlgorithm defines model for E2EEEnvelope.Algorithm.
+type E2EEEnvelopeAlgorithm string
+
 // E2EEKeyBackupData defines model for E2EEKeyBackupData.
 type E2EEKeyBackupData struct {
 	FirstMessageIndex int  `json:"first_message_index"`
@@ -3226,10 +3277,20 @@ type E2EEToDeviceRequest struct {
 	Messages map[string]map[string]E2EEObject `json:"messages"`
 }
 
-// EditMessageRequest defines model for EditMessageRequest.
+// EditMessageRequest Either `content` or, for an encrypted message, `encrypted`.
 type EditMessageRequest struct {
 	// Content New text, or the new caption of a file. Empty removes a file's caption; a text message rejects it.
-	Content string `json:"content"`
+	Content *string `json:"content,omitempty"`
+
+	// Encrypted The new envelope of your own encrypted message. It replaces the stored envelope, as `content` replaces
+	// text. Plain `content` for a message in an encrypted chat answers `409 chat_encrypted`.
+	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
+
+	// Mentions With `encrypted` only; replaces the message's mentions.
+	Mentions *[]Id `json:"mentions,omitempty"`
+
+	// MentionsAll With `encrypted` only.
+	MentionsAll *bool `json:"mentions_all,omitempty"`
 }
 
 // EmailResetAccepted defines model for EmailResetAccepted.
@@ -3766,12 +3827,16 @@ type Message struct {
 	Contact *ContactCard `json:"contact,omitempty"`
 
 	// Content Text, the caption of a file, the emoji of a sticker, or the plain-text summary of a poll, contact or
-	// location (see `MessageType`); `null` when deleted.
+	// location (see `MessageType`); `null` when deleted and for encrypted messages.
 	Content *string `json:"content"`
 
 	// CreatedAt When the message was sent; for an imported message, when it was sent in the other messenger.
-	CreatedAt     Timestamp      `json:"created_at"`
-	EditedAt      *Timestamp     `json:"edited_at"`
+	CreatedAt Timestamp  `json:"created_at"`
+	EditedAt  *Timestamp `json:"edited_at"`
+
+	// Encrypted The envelope of an encrypted message (a `text` message in a chat with `encrypted_since`); absent for
+	// other messages and when deleted. Chat-list previews and events carry it too: the client decrypts.
+	Encrypted     *E2EEEnvelope  `json:"encrypted,omitempty"`
 	ForwardedFrom *ForwardedFrom `json:"forwarded_from"`
 
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
@@ -4714,6 +4779,9 @@ type ReplyPreview struct {
 	// Content The first 100 characters of the text or caption; `null` when deleted or empty.
 	Content *string `json:"content"`
 
+	// Encrypted The envelope of an encrypted message, which the client decrypts for the quote; absent otherwise.
+	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
+
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
 	// Examples: 7217400317439950848
@@ -4846,8 +4914,20 @@ type SendMessageRequest struct {
 	// instead of the sender's own upload: that is how a member draws on an image someone sent.
 	Drawings *[]AttachmentDrawing `json:"drawings,omitempty"`
 
+	// Encrypted The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. Only
+	// with `type: text` and without `content`, attachments, sticker, drawings, poll, contact or location;
+	// `reply_to` works as usual. In an encrypted chat a request without it answers `409 chat_encrypted`.
+	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
+
 	// Location The place of a `location` message.
 	Location *LocationCreate `json:"location,omitempty"`
+
+	// Mentions With `encrypted` only: the user ids the text mentions, which the server cannot read. Each must be a
+	// member of the chat.
+	Mentions *[]Id `json:"mentions,omitempty"`
+
+	// MentionsAll With `encrypted` only, in groups only, and only for owners and admins, as `@all` in text.
+	MentionsAll *bool `json:"mentions_all,omitempty"`
 
 	// Poll The poll of a `poll` message. Poll, contact and location messages have no content, attachment, sticker or
 	// drawings; the server writes a plain-text summary into `content` for older clients. Send them with this
@@ -6503,6 +6583,15 @@ type StartChatCallParams struct {
 
 // ClearChatHistoryParams defines parameters for ClearChatHistory.
 type ClearChatHistoryParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
+// EncryptChatParams defines parameters for EncryptChat.
+type EncryptChatParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -9630,6 +9719,9 @@ type ServerInterface interface {
 	// ClearChatHistory Clear the history of a chat
 	// (POST /chats/{chat_id}/clear)
 	ClearChatHistory(w http.ResponseWriter, r *http.Request, chatId ChatId, params ClearChatHistoryParams)
+	// EncryptChat Switch a direct chat to end-to-end encryption
+	// (POST /chats/{chat_id}/encryption)
+	EncryptChat(w http.ResponseWriter, r *http.Request, chatId ChatId, params EncryptChatParams)
 	// ListChatImports The imported histories of a chat
 	// (GET /chats/{chat_id}/imports)
 	ListChatImports(w http.ResponseWriter, r *http.Request, chatId ChatId, params ListChatImportsParams)
@@ -14098,6 +14190,75 @@ func (siw *ServerInterfaceWrapper) ClearChatHistory(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClearChatHistory(w, r, chatId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EncryptChat operation middleware
+func (siw *ServerInterfaceWrapper) EncryptChat(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "chat_id" -------------
+	var chatId ChatId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "chat_id", r.PathValue("chat_id"), &chatId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "chat_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EncryptChatParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EncryptChat(w, r, chatId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -29101,6 +29262,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/accept", wrapper.AcceptChatRequest)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/chats/pins/order", wrapper.ReorderPinnedChats)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/read", wrapper.MarkChatRead)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/encryption", wrapper.EncryptChat)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/messages", wrapper.ListMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/chats/{chat_id}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/chats/{chat_id}/unsent", wrapper.ListUnsentMessages)
@@ -35796,6 +35958,124 @@ func (response ClearChatHistory426ApplicationProblemPlusJSONResponse) VisitClear
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EncryptChatRequestObject struct {
+	ChatId ChatId `json:"chat_id"`
+	Params EncryptChatParams
+}
+
+type EncryptChatResponseObject interface {
+	VisitEncryptChatResponse(w http.ResponseWriter) error
+}
+
+type EncryptChat200JSONResponse Chat
+
+func (response EncryptChat200JSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EncryptChat401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response EncryptChat401ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EncryptChat404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response EncryptChat404ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EncryptChat409ApplicationProblemPlusJSONResponse Problem
+
+func (response EncryptChat409ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EncryptChat426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response EncryptChat426ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EncryptChat429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response EncryptChat429ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EncryptChat501ApplicationProblemPlusJSONResponse Problem
+
+func (response EncryptChat501ApplicationProblemPlusJSONResponse) VisitEncryptChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(501)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -57133,6 +57413,9 @@ type StrictServerInterface interface {
 	// ClearChatHistory Clear the history of a chat
 	// (POST /chats/{chat_id}/clear)
 	ClearChatHistory(ctx context.Context, request ClearChatHistoryRequestObject) (ClearChatHistoryResponseObject, error)
+	// EncryptChat Switch a direct chat to end-to-end encryption
+	// (POST /chats/{chat_id}/encryption)
+	EncryptChat(ctx context.Context, request EncryptChatRequestObject) (EncryptChatResponseObject, error)
 	// ListChatImports The imported histories of a chat
 	// (GET /chats/{chat_id}/imports)
 	ListChatImports(ctx context.Context, request ListChatImportsRequestObject) (ListChatImportsResponseObject, error)
@@ -59464,6 +59747,33 @@ func (sh *strictHandler) ClearChatHistory(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ClearChatHistoryResponseObject); ok {
 		if err := validResponse.VisitClearChatHistoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EncryptChat operation middleware
+func (sh *strictHandler) EncryptChat(w http.ResponseWriter, r *http.Request, chatId ChatId, params EncryptChatParams) {
+	var request EncryptChatRequestObject
+
+	request.ChatId = chatId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EncryptChat(ctx, request.(EncryptChatRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EncryptChat")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EncryptChatResponseObject); ok {
+		if err := validResponse.VisitEncryptChatResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
