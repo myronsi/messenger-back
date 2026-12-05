@@ -211,7 +211,7 @@ const createE2EEBackupVersion = `-- name: CreateE2EEBackupVersion :one
 INSERT INTO e2ee_backup_versions (user_id, version, algorithm, auth_data)
 SELECT $1, COALESCE(max(v.version), 0) + 1, $2, $3
 FROM e2ee_backup_versions v WHERE v.user_id = $1
-RETURNING user_id, version, algorithm, auth_data, etag, created_at, deleted_at
+RETURNING version, user_id, algorithm, auth_data, etag, created_at, deleted_at
 `
 
 type CreateE2EEBackupVersionParams struct {
@@ -224,8 +224,8 @@ func (q *Queries) CreateE2EEBackupVersion(ctx context.Context, arg CreateE2EEBac
 	row := q.db.QueryRow(ctx, createE2EEBackupVersion, arg.UserID, arg.Algorithm, arg.AuthData)
 	var i E2eeBackupVersion
 	err := row.Scan(
-		&i.UserID,
 		&i.Version,
+		&i.UserID,
 		&i.Algorithm,
 		&i.AuthData,
 		&i.Etag,
@@ -236,15 +236,15 @@ func (q *Queries) CreateE2EEBackupVersion(ctx context.Context, arg CreateE2EEBac
 }
 
 const currentE2EEBackupVersion = `-- name: CurrentE2EEBackupVersion :one
-SELECT user_id, version, algorithm, auth_data, etag, created_at, deleted_at FROM e2ee_backup_versions WHERE user_id = $1 AND deleted_at IS NULL
+SELECT version, user_id, algorithm, auth_data, etag, created_at, deleted_at FROM e2ee_backup_versions WHERE user_id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) CurrentE2EEBackupVersion(ctx context.Context, userID int64) (E2eeBackupVersion, error) {
 	row := q.db.QueryRow(ctx, currentE2EEBackupVersion, userID)
 	var i E2eeBackupVersion
 	err := row.Scan(
-		&i.UserID,
 		&i.Version,
+		&i.UserID,
 		&i.Algorithm,
 		&i.AuthData,
 		&i.Etag,
@@ -255,15 +255,15 @@ func (q *Queries) CurrentE2EEBackupVersion(ctx context.Context, userID int64) (E
 }
 
 const currentE2EEBackupVersionForUpdate = `-- name: CurrentE2EEBackupVersionForUpdate :one
-SELECT user_id, version, algorithm, auth_data, etag, created_at, deleted_at FROM e2ee_backup_versions WHERE user_id = $1 AND deleted_at IS NULL FOR UPDATE
+SELECT version, user_id, algorithm, auth_data, etag, created_at, deleted_at FROM e2ee_backup_versions WHERE user_id = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 func (q *Queries) CurrentE2EEBackupVersionForUpdate(ctx context.Context, userID int64) (E2eeBackupVersion, error) {
 	row := q.db.QueryRow(ctx, currentE2EEBackupVersionForUpdate, userID)
 	var i E2eeBackupVersion
 	err := row.Scan(
-		&i.UserID,
 		&i.Version,
+		&i.UserID,
 		&i.Algorithm,
 		&i.AuthData,
 		&i.Etag,
@@ -600,7 +600,7 @@ func (q *Queries) GetE2EEAccountData(ctx context.Context, arg GetE2EEAccountData
 }
 
 const getE2EEBackupVersion = `-- name: GetE2EEBackupVersion :one
-SELECT user_id, version, algorithm, auth_data, etag, created_at, deleted_at FROM e2ee_backup_versions WHERE user_id = $1 AND version = $2 AND deleted_at IS NULL
+SELECT version, user_id, algorithm, auth_data, etag, created_at, deleted_at FROM e2ee_backup_versions WHERE user_id = $1 AND version = $2 AND deleted_at IS NULL
 `
 
 type GetE2EEBackupVersionParams struct {
@@ -612,8 +612,8 @@ func (q *Queries) GetE2EEBackupVersion(ctx context.Context, arg GetE2EEBackupVer
 	row := q.db.QueryRow(ctx, getE2EEBackupVersion, arg.UserID, arg.Version)
 	var i E2eeBackupVersion
 	err := row.Scan(
-		&i.UserID,
 		&i.Version,
+		&i.UserID,
 		&i.Algorithm,
 		&i.AuthData,
 		&i.Etag,
@@ -624,7 +624,7 @@ func (q *Queries) GetE2EEBackupVersion(ctx context.Context, arg GetE2EEBackupVer
 }
 
 const getE2EEDeviceForUpdate = `-- name: GetE2EEDeviceForUpdate :one
-SELECT session_id, user_id, device_keys, to_device_seq, created_at, updated_at FROM e2ee_devices WHERE session_id = $1 FOR UPDATE
+SELECT session_id, user_id, device_keys, created_at, updated_at, to_device_seq FROM e2ee_devices WHERE session_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetE2EEDeviceForUpdate(ctx context.Context, sessionID uuid.UUID) (E2eeDevice, error) {
@@ -634,9 +634,9 @@ func (q *Queries) GetE2EEDeviceForUpdate(ctx context.Context, sessionID uuid.UUI
 		&i.SessionID,
 		&i.UserID,
 		&i.DeviceKeys,
-		&i.ToDeviceSeq,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ToDeviceSeq,
 	)
 	return i, err
 }

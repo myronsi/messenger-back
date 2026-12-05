@@ -95,7 +95,7 @@ The worker deletes, each maintenance run and in batches of 1,000: devices of end
 
 ## Stored data
 
-All in PostgreSQL (migrations 000071 and 000072):
+All in PostgreSQL (migrations 000071 and 000072; 000073 makes positions commit-ordered and backup versions per user):
 
 | Table | Holds |
 |---|---|

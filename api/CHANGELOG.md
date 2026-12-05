@@ -2,6 +2,15 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.67
+
+- E2EE key server, review changes to alpha.66: `GET /e2ee/sync` reports `to_device.more` (required) when more events
+  wait. `GET /e2ee/room-keys/keys` is paged: query `from` and `limit` (at most 1,000), response `next_batch`.
+  `keys/upload` takes one-time and fallback keys of algorithm `signed_curve25519` only and at most one fallback key.
+  Changing a backup's `auth_data` needs `auth`. Account data is capped at 32 types and 256 KiB per user; a device
+  inbox takes at most 200 messages from one other user. Backup versions count from 1 per user. The endpoints answer
+  `501` until the installation sets `E2EE_SERVER_NAME`.
+
 ## 2.1.0-alpha.66
 
 - End-to-end encryption, milestone 1 (key infrastructure, `docs/e2ee-keys.md`): new `e2ee` endpoints in the shapes of
@@ -10,11 +19,9 @@ Contract changes only. The backend changelog is `CHANGELOG.md` in the repository
   `GET /e2ee/sync`; `GET`/`PUT /e2ee/account-data/{type}` for secret storage; and the key backup under
   `/e2ee/room-keys/...`. The crypto device is the session (`device_id` = session ID). Keys of other users are only
   reachable through a shared direct chat. Replacing cross-signing keys or secret-storage entries and replacing or
-  deleting a backup, and changing a backup's `auth_data` need `auth` (password and two-factor code). New error code
-  `reauth_required`. `GET /e2ee/sync` reports `to_device.more` when more events wait; `GET /e2ee/room-keys/keys` is
-  paged (`from`, `limit`, `next_batch`). New WebSocket event `e2ee_sync` (no data) for one session or all sessions of a
-  user: call `GET /e2ee/sync`. The endpoints answer `501` until the installation sets `E2EE_SERVER_NAME`; nothing else
-  changes, and they stay unused until the web app turns encryption on.
+  deleting a backup need `auth` (password and two-factor code). New error code `reauth_required`. New WebSocket event
+  `e2ee_sync` (no data) for one session or all sessions of a user: call `GET /e2ee/sync`. Nothing else changes; the
+  endpoints stay unused until the web app turns encryption on.
 
 ## 2.1.0-alpha.65
 
