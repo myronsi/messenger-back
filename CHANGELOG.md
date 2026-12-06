@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.0](https://github.com/myronsi/messenger-back/compare/v1.50.0...v1.51.0) (2026-12-05)
+
+
+### Features
+
+* **e2ee:** sealed polls in encrypted chats (milestone 5, B10) ([#314](https://github.com/myronsi/messenger-back/issues/314)) ([cfb6cca](https://github.com/myronsi/messenger-back/commit/cfb6cca9ea4cc4b6fa3448d414413d37e2ccdfaf))
+
 ## [1.50.0](https://github.com/myronsi/messenger-back/compare/v1.49.0...v1.50.0) (2026-12-05)
 
 
