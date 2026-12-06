@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.83
+  version: 2.1.0-alpha.84
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -103,6 +103,11 @@ paths:
       tags: [auth]
       operationId: register
       summary: Create an account
+      description: |
+        With `recovery_verifier` the device made the recovery key (the same key also unlocks history protection) and
+        the response has no `recovery_key`; without it the server makes one and returns it once. The new session gets
+        the 5-minute E2EE re-auth grant (`POST /e2ee/reauth`), so history protection can be set up right after signup
+        without asking for the password again.
       security: []
       requestBody:
         required: true
@@ -131,7 +136,10 @@ paths:
       tags: [auth]
       operationId: login
       summary: Sign in with username and password
-      description: Answers with a login challenge instead of tokens when two-factor authentication is enabled.
+      description: |
+        Answers with a login challenge instead of tokens when two-factor authentication is enabled. A sign-in that
+        returns tokens opens the 5-minute E2EE re-auth grant (`POST /e2ee/reauth`) for the new session; a challenge
+        opens nothing.
       security: []
       requestBody:
         required: true
@@ -160,6 +168,7 @@ paths:
       tags: [auth]
       operationId: loginTwoFactor
       summary: Finish a login with a two-factor code
+      description: Opens the 5-minute E2EE re-auth grant (`POST /e2ee/reauth`) for the new session.
       security: []
       requestBody:
         required: true
@@ -197,6 +206,7 @@ paths:
         session was already gone), the chosen session stays signed out and the answer is `409` `session_limit_reached`
         again with a new `pending_login`, the original deadline and the remaining sessions: pick another one.
         An unknown, used or expired `pending_login` answers `401` `unauthenticated`: sign in again.
+        Opens the E2EE re-auth grant when the original sign-in would have (password, passkey, two-factor; not QR).
       security: []
       requestBody:
         required: true
@@ -6507,6 +6517,7 @@ paths:
         - auth
       operationId: verifyPasskeyLogin
       summary: Verify a passkey and create a session
+      description: Opens the 5-minute E2EE re-auth grant (`POST /e2ee/reauth`) for the new session.
       security: []
       requestBody:
         required: true
@@ -7344,8 +7355,10 @@ paths:
         code) when two-factor is on. On success this session may send the protected E2EE writes (replacing cross-signing
         keys, changing secret storage, creating, replacing or deleting a backup version, changing its `auth_data`) without
         `auth` for `expires_in` seconds. The grant belongs to this session only and ends with it; it is not extended by
-        use. A successful `auth` in one of those writes opens the same grant. Not allowed for 24 hours after an account
-        recovery (`409` `conflict`).
+        use. A successful `auth` in one of those writes opens the same grant, and so do registration and every
+        completed password, passkey or two-factor sign-in, for the new session (not a QR sign-in, an account recovery
+        or a sign-in during the 24 hours after one). Not allowed for 24 hours after an account recovery (`409`
+        `conflict`).
       requestBody:
         required: true
         content:
