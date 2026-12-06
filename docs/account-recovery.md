@@ -15,6 +15,18 @@ Enabled two-factor authentication still requires a current code or unused backup
 a code answers `401` `two_factor_required` once the other credentials are proven, without consuming them; see
 [Missing second factor on other operations](auth.md#missing-second-factor-on-other-operations).
 
+### One recovery key from signup
+
+`POST /auth/register` makes a server key and returns `recovery_key` once, unless the request has
+`recovery_verifier`. Then the device made the key, with the same scheme as `POST /me/recovery-key` for a device
+key ([E2EE keys](e2ee-keys.md)): the server stores only the verifier's keyed hash as `kind: device`, and the response
+has no `recovery_key`. That one key recovers the account and unlocks history protection (secret storage), so the
+client never shows a second key. Clients that send no verifier keep the server key.
+
+Registration opens the 5-minute E2EE re-auth grant for its session, so history protection can be set up right after
+signup without a second password prompt. Every completed sign-in (password, passkey, two-factor) does the same,
+except during the 24-hour delay after a recovery.
+
 Device requests expire after ten minutes. An eligible logged-in session must select the matching
 number from three choices, prove that its user is present (see [Trusted-device approval](#trusted-device-approval))
 and give any enabled second factor; the requesting browser displays that number. The current password is

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/myronsi/messenger-back/internal/auth"
 	"github.com/myronsi/messenger-back/internal/config"
@@ -25,6 +26,22 @@ type e2eeEnv struct {
 	*authEnv
 	ended chan []uuid.UUID
 	svc   *e2ee.Service
+	rdb   *goredis.Client
+	ns    string
+}
+
+func (e *e2eeEnv) endGrants(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	keys, err := e.rdb.Keys(ctx, e.ns+":reauth:*").Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) > 0 {
+		if err = e.rdb.Del(ctx, keys...).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func newE2EEEnv(t *testing.T) *e2eeEnv { return newE2EEEnvWith(t, false) }
@@ -39,9 +56,10 @@ func newE2EEEnvWith(t *testing.T, limited bool) *e2eeEnv {
 		svc.SessionsEnded(ctx, sessions)
 		ended <- sessions
 	}
+	ns := "t" + uuid.NewString()
 	authSvc, err := auth.NewService(store, rdb, auth.Config{
 		JWTSecret: bytes.Repeat([]byte("j"), 40), EncryptionKey: bytes.Repeat([]byte("k"), 32),
-		RecoveryPepper: bytes.Repeat([]byte("p"), 32), Namespace: "t" + uuid.NewString(),
+		RecoveryPepper: bytes.Repeat([]byte("p"), 32), Namespace: ns,
 		OnRevoked: sessionsEnded, OnRecovery: sessionsEnded,
 	}, log)
 	if err != nil {
@@ -57,7 +75,7 @@ func newE2EEEnvWith(t *testing.T, limited bool) *e2eeEnv {
 	}
 	api := NewServer(NewAuthServer(AuthOptions{Service: authSvc, Log: log, BasePath: apiBase, CookieSecure: true}), nil).
 		WithE2EE(NewE2EEServer(E2EEOptions{Service: svc, Log: log, Limiter: limiter, MaxBodyBytes: 1 << 16}))
-	return &e2eeEnv{ended: ended, svc: svc, authEnv: &authEnv{store: store, router: NewRouter(Options{
+	return &e2eeEnv{ended: ended, svc: svc, rdb: rdb, ns: ns, authEnv: &authEnv{store: store, router: NewRouter(Options{
 		HTTP:    config.HTTP{BasePath: apiBase, RequestTimeout: 10 * time.Second, ReadinessTimeout: time.Second, MaxBodyBytes: 1 << 16},
 		Log:     log,
 		Metrics: observability.NewMetrics(),
@@ -234,6 +252,7 @@ func TestE2EEOverHTTP(t *testing.T) {
 		t.Fatalf("first cross-signing keys: %d %s", r.Code, r.Body)
 	}
 	replace := crossSigningBody(t, user)
+	e.endGrants(t)
 	if r := e.do(t, request{method: http.MethodPost, path: "/e2ee/keys/device-signing/upload", token: anna.access, body: replace}); r.Code != http.StatusForbidden || r.code() != "reauth_required" {
 		t.Fatalf("replace without password: %d %s", r.Code, r.Body)
 	}

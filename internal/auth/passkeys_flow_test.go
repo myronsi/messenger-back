@@ -178,6 +178,9 @@ func TestPasskeyRegistrationAndLoginEndToEnd(t *testing.T) {
 	if _, err = e.svc.Authenticate(ctx, tokens.AccessToken); err != nil {
 		t.Fatal("passkey session rejected", err)
 	}
+	if !e.granted(t, tokens) {
+		t.Fatal("no re-auth grant after passkey sign-in")
+	}
 	if got := storedSignCount(t, e, owner.User.ID, device.id); got != 1 {
 		t.Fatal("sign count not updated", got)
 	}

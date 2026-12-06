@@ -116,6 +116,7 @@ func TestReplaceRecoveryKeyOpensTheGrant(t *testing.T) {
 	if err != nil || login.Tokens == nil {
 		t.Fatalf("second session: %v", err)
 	}
+	e.endGrant(t, ts.SessionID, login.Tokens.SessionID)
 	if ok, _ := e.svc.ReauthGranted(ctx, ts.User.ID, ts.SessionID); ok {
 		t.Fatal("grant before any re-auth")
 	}
@@ -151,6 +152,7 @@ func TestReauthGrantBelongsToOneSession(t *testing.T) {
 	}
 	other := login.Tokens
 	uid := ts.User.ID
+	e.endGrant(t, ts.SessionID, other.SessionID)
 	if _, err = e.svc.Reauthenticate(ctx, uid, ts.SessionID, "wrong password", "", ""); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("wrong password: %v", err)
 	}

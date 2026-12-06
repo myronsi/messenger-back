@@ -2,6 +2,16 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.84
+
+- Registration and every completed sign-in open the 5-minute E2EE re-auth grant (`POST /e2ee/reauth`) for the new
+  session: `POST /auth/register`, `POST /auth/login` when it returns tokens, `POST /auth/login/2fa`,
+  `POST /auth/passkeys/login/verify`, and `POST /auth/session-limit/resolve` for one of those. A two-factor challenge,
+  a QR sign-in, an account recovery and a sign-in during the 24 hours after a recovery open none. Protected E2EE
+  writes right after signup or sign-in therefore need no `auth`. Descriptions only.
+- `POST /auth/register` describes `recovery_verifier` as the one recovery key for account recovery and history
+  protection; without it the server still makes and returns a key.
+
 ## 2.1.0-alpha.82
 
 - `PUT /e2ee/to-device/{event_type}/{txn_id}` accepts `Content-Encoding: gzip`. The server inflates the body only up

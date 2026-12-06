@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/base64"
 	"net/http"
 	"strings"
 	"testing"
@@ -43,5 +45,40 @@ func TestRecoverWithBothProofsOverHTTP(t *testing.T) {
 	}
 	if r := e.post(t, "/auth/recover/key", map[string]any{"username": "both_proofs", "recovery_key": key, "new_password": "a new password"}); r.Code != http.StatusOK {
 		t.Fatalf("the key was used up by the refused request: %d %s", r.Code, r.Body)
+	}
+}
+
+func TestSignupWithAVerifierNeedsNoPasswordForE2EESetup(t *testing.T) {
+	e := newE2EEEnv(t)
+	verifier := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	rec := e.post(t, "/auth/register", map[string]any{"username": "signup_setup", "display_name": "Signup Setup", "password": password, "recovery_verifier": verifier})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body)
+	}
+	if _, ok := rec.json()["recovery_key"]; ok {
+		t.Fatalf("the server made a recovery key although the device sent a verifier: %s", rec.Body)
+	}
+	token := rec.json()["access_token"].(string)
+	user, _ := e.do(t, request{method: http.MethodGet, path: "/e2ee/sync", token: token}).json()["user_id"].(string)
+	upload := func() reply {
+		return e.do(t, request{method: http.MethodPost, path: "/e2ee/keys/device-signing/upload", token: token, body: crossSigningBody(t, user)})
+	}
+	if r := upload(); r.Code != http.StatusOK {
+		t.Fatalf("first cross-signing keys: %d %s", r.Code, r.Body)
+	}
+	if r := upload(); r.Code != http.StatusOK {
+		t.Fatalf("replacing the keys right after signup asked for the password: %d %s", r.Code, r.Body)
+	}
+	login := e.login(t, "signup_setup")
+	if login.Code != http.StatusOK {
+		t.Fatalf("login: %d %s", login.Code, login.Body)
+	}
+	token = login.json()["access_token"].(string)
+	if r := upload(); r.Code != http.StatusOK {
+		t.Fatalf("replacing the keys right after sign-in asked for the password: %d %s", r.Code, r.Body)
+	}
+	e.endGrants(t)
+	if r := upload(); r.Code != http.StatusForbidden || r.code() != "reauth_required" {
+		t.Fatalf("after the grant ended: %d %s", r.Code, r.Body)
 	}
 }
