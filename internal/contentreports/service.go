@@ -43,6 +43,7 @@ type Store interface {
 	Attachments() postgres.AttachmentRepository
 	Chats() postgres.ChatRepository
 	Polls() postgres.PollRepository
+	Approvals() postgres.ApprovalRepository
 }
 
 type Metrics interface {
@@ -77,6 +78,7 @@ type Copy struct {
 	Chat     CopyChat      `json:"chat"`
 	Messages []CopyMessage `json:"messages,omitempty"`
 	Group    *CopyGroup    `json:"group,omitempty"`
+	Request  *CopyRequest  `json:"request,omitempty"`
 }
 
 type CopyChat struct {

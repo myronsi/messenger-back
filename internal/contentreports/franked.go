@@ -3,8 +3,6 @@ package contentreports
 import (
 	"context"
 	"fmt"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -91,7 +89,7 @@ func (s *Service) verifyOne(m scylla.Message, chatID int64, f Franked, attachmen
 	var plaintext string
 	switch {
 	case m.Type == scylla.TypeText && f.Content == nil:
-		if !utf8.ValidString(f.Text) || strings.ContainsRune(f.Text, 0) || utf8.RuneCountInString(f.Text) > MaxFrankedText {
+		if !validFrankedText(f.Text) {
 			return verifiedContent{}, frankedError("the text of message %d must be at most %d characters", f.MessageID, MaxFrankedText)
 		}
 		plaintext = f.Text

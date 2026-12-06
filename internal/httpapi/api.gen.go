@@ -3683,6 +3683,16 @@ type FrankedMessage1 struct {
 	Text interface{} `json:"text,omitempty"`
 }
 
+// FrankedRequest The decrypted first message of an encrypted request and its franking key. The first message of a request is
+// always text.
+type FrankedRequest struct {
+	// FrankingKey The 32-byte franking key from inside the ciphertext, unpadded base64.
+	FrankingKey string `json:"franking_key"`
+
+	// Text The decrypted text, exactly as the requester committed to it.
+	Text string `json:"text"`
+}
+
 // Group defines model for Group.
 type Group struct {
 	AvatarUrl *string `json:"avatar_url"`
@@ -5224,6 +5234,23 @@ type ReportUserRequest struct {
 	// Note Optional details for the report. Never shown to the reported user.
 	Note   *string      `json:"note,omitempty"`
 	Reason ReportReason `json:"reason"`
+}
+
+// RequestReportRequest defines model for RequestReportRequest.
+type RequestReportRequest struct {
+	// Franked The decrypted first message of an encrypted request and its franking key. The first message of a request is
+	// always text.
+	Franked *FrankedRequest `json:"franked,omitempty"`
+
+	// Note Details for moderation, never shown to the requester. Required for `illegal`: why the content is illegal,
+	// for example which law it breaks.
+	Note *string `json:"note,omitempty"`
+
+	// Reason The reasons of `ReportReason` plus `illegal`, a notice of illegal content.
+	Reason ContentReportReason `json:"reason"`
+
+	// Reject Also reject the request once the report is saved.
+	Reject *bool `json:"reject,omitempty"`
 }
 
 // SealedPoll A poll of an encrypted chat as the requesting user sees it. `total_voters` and `reveal_key` are `null` until
@@ -8837,6 +8864,15 @@ type RejectRequestParams struct {
 	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
 }
 
+// ReportRequestParams defines parameters for ReportRequest.
+type ReportRequestParams struct {
+	// XClientVersion Version of the client app, for logs and the per-client metric.
+	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
+
+	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
+	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
+}
+
 // SearchAllMessagesParams defines parameters for SearchAllMessages.
 type SearchAllMessagesParams struct {
 	// Q Words to find; optional with `kind`
@@ -9504,6 +9540,9 @@ type EditMessageJSONRequestBody = EditMessageRequest
 
 // ForwardMessageJSONRequestBody defines body for ForwardMessage for application/json ContentType.
 type ForwardMessageJSONRequestBody = ForwardMessageRequest
+
+// ReportRequestJSONRequestBody defines body for ReportRequest for application/json ContentType.
+type ReportRequestJSONRequestBody = RequestReportRequest
 
 // CreateStickerPackJSONRequestBody defines body for CreateStickerPack for application/json ContentType.
 type CreateStickerPackJSONRequestBody = CreateStickerPackRequest
@@ -11020,6 +11059,9 @@ type ServerInterface interface {
 	// RejectRequest Reject a request
 	// (POST /requests/{request_id}/reject)
 	RejectRequest(w http.ResponseWriter, r *http.Request, requestId RequestId, params RejectRequestParams)
+	// ReportRequest Report a message request
+	// (POST /requests/{request_id}/report)
+	ReportRequest(w http.ResponseWriter, r *http.Request, requestId RequestId, params ReportRequestParams)
 	// SearchAllMessages Search messages in all my chats
 	// (GET /search/messages)
 	SearchAllMessages(w http.ResponseWriter, r *http.Request, params SearchAllMessagesParams)
@@ -27882,6 +27924,75 @@ func (siw *ServerInterfaceWrapper) RejectRequest(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ReportRequest operation middleware
+func (siw *ServerInterfaceWrapper) ReportRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "request_id" -------------
+	var requestId RequestId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "request_id", r.PathValue("request_id"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReportRequestParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Client-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
+		var XClientVersion ClientVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Version", valueList[0], &XClientVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Version", Err: err})
+			return
+		}
+
+		params.XClientVersion = &XClientVersion
+
+	}
+
+	// ------------- Optional header parameter "X-Client-Api-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Api-Version")]; found {
+		var XClientApiVersion ClientApiVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Client-Api-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Client-Api-Version", valueList[0], &XClientApiVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Client-Api-Version", Err: err})
+			return
+		}
+
+		params.XClientApiVersion = &XClientApiVersion
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReportRequest(w, r, requestId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchAllMessages operation middleware
 func (siw *ServerInterfaceWrapper) SearchAllMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -30683,6 +30794,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/requests", wrapper.ListApprovalRequests)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/requests/{request_id}/approve", wrapper.ApproveRequest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/requests/{request_id}/reject", wrapper.RejectRequest)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/requests/{request_id}/report", wrapper.ReportRequest)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups", wrapper.ListGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups", wrapper.CreateGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{chat_id}", wrapper.DeleteGroup)
@@ -56287,6 +56399,139 @@ func (response RejectRequest426ApplicationProblemPlusJSONResponse) VisitRejectRe
 	return err
 }
 
+type ReportRequestRequestObject struct {
+	RequestId RequestId `json:"request_id"`
+	Params    ReportRequestParams
+	Body      *ReportRequestJSONRequestBody
+}
+
+type ReportRequestResponseObject interface {
+	VisitReportRequestResponse(w http.ResponseWriter) error
+}
+
+type ReportRequest204Response struct {
+}
+
+func (response ReportRequest204Response) VisitReportRequestResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReportRequest400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ReportRequest400ApplicationProblemPlusJSONResponse) VisitReportRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportRequest401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ReportRequest401ApplicationProblemPlusJSONResponse) VisitReportRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportRequest404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ReportRequest404ApplicationProblemPlusJSONResponse) VisitReportRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportRequest409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ReportRequest409ApplicationProblemPlusJSONResponse) VisitReportRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportRequest422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ReportRequest422ApplicationProblemPlusJSONResponse) VisitReportRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportRequest426ApplicationProblemPlusJSONResponse struct {
+	ClientOutdatedApplicationProblemPlusJSONResponse
+}
+
+func (response ReportRequest426ApplicationProblemPlusJSONResponse) VisitReportRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportRequest429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ReportRequest429ApplicationProblemPlusJSONResponse) VisitReportRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchAllMessagesRequestObject struct {
 	Params SearchAllMessagesParams
 }
@@ -60423,6 +60668,9 @@ type StrictServerInterface interface {
 	// RejectRequest Reject a request
 	// (POST /requests/{request_id}/reject)
 	RejectRequest(ctx context.Context, request RejectRequestRequestObject) (RejectRequestResponseObject, error)
+	// ReportRequest Report a message request
+	// (POST /requests/{request_id}/report)
+	ReportRequest(ctx context.Context, request ReportRequestRequestObject) (ReportRequestResponseObject, error)
 	// SearchAllMessages Search messages in all my chats
 	// (GET /search/messages)
 	SearchAllMessages(ctx context.Context, request SearchAllMessagesRequestObject) (SearchAllMessagesResponseObject, error)
@@ -67792,6 +68040,40 @@ func (sh *strictHandler) RejectRequest(w http.ResponseWriter, r *http.Request, r
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RejectRequestResponseObject); ok {
 		if err := validResponse.VisitRejectRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReportRequest operation middleware
+func (sh *strictHandler) ReportRequest(w http.ResponseWriter, r *http.Request, requestId RequestId, params ReportRequestParams) {
+	var request ReportRequestRequestObject
+
+	request.RequestId = requestId
+	request.Params = params
+
+	var body ReportRequestJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReportRequest(ctx, request.(ReportRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReportRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReportRequestResponseObject); ok {
+		if err := validResponse.VisitReportRequestResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

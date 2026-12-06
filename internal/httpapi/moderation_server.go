@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/myronsi/messenger-back/internal/contentreports"
 	"github.com/myronsi/messenger-back/internal/moderation"
 )
 
@@ -99,7 +100,7 @@ func (s *ModerationServer) fail(w http.ResponseWriter, r *http.Request, what str
 	case errors.Is(err, moderation.ErrRateLimited):
 		w.Header().Set("Retry-After", "3600")
 		WriteProblem(w, http.StatusTooManyRequests, ErrorCodeRateLimited)
-	case errors.Is(err, moderation.ErrAppealTooEarly), errors.Is(err, moderation.ErrReviewNotAllowed):
+	case errors.Is(err, moderation.ErrAppealTooEarly), errors.Is(err, moderation.ErrReviewNotAllowed), errors.Is(err, contentreports.ErrAnswered):
 		WriteProblem(w, http.StatusConflict, ErrorCodeConflict)
 	case errors.Is(err, moderation.ErrUnavailable):
 		s.o.Log.WarnContext(r.Context(), what, "error", err)

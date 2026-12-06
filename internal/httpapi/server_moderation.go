@@ -102,3 +102,11 @@ func (s *Server) UnreportGroup(w http.ResponseWriter, r *http.Request, chatID Ch
 	}
 	s.moderation.UnreportGroup(w, r, chatID, params)
 }
+
+func (s *Server) ReportRequest(w http.ResponseWriter, r *http.Request, requestID RequestId, params ReportRequestParams) {
+	if s.moderation == nil {
+		s.AuthServer.ReportRequest(w, r, requestID, params)
+		return
+	}
+	s.moderation.ReportRequest(w, r, requestID, params)
+}

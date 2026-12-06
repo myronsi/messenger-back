@@ -891,3 +891,7 @@ func (Unimplemented) ListGroupMemberIds(w http.ResponseWriter, r *http.Request, 
 func (Unimplemented) EncryptChat(w http.ResponseWriter, r *http.Request, chatId ChatId, params EncryptChatParams) {
 	notImplemented(w, r)
 }
+
+func (Unimplemented) ReportRequest(w http.ResponseWriter, r *http.Request, _ RequestId, _ ReportRequestParams) {
+	notImplemented(w, r)
+}
