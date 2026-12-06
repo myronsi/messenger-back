@@ -2,6 +2,12 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.81
+
+- End-to-end encrypted groups hold at most 500 members (was 1,000): create, add, accept an invitation, join by
+  link and `POST /chats/{chat_id}/encryption` answer `409` `limit_reached` above it. Descriptions only; a group
+  that already has more members keeps them, and nobody new joins until it is below the cap.
+
 ## 2.1.0-alpha.80
 
 - `POST /requests/{request_id}/report` (`RequestReportRequest`): the recipient reports a pending direct-message
