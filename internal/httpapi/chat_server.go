@@ -128,6 +128,15 @@ func PresentRequest(r chats.RequestView) ApprovalRequest {
 	}
 	if r.Request.Type == postgres.RequestDirectMessage {
 		out.Preview = r.Request.MessageText
+		if r.Request.ReservedChatID != nil {
+			id := FormatID(*r.Request.ReservedChatID)
+			out.ChatId = &id
+		}
+		if env, _, ok := chats.RequestEnvelope(r.Request); ok {
+			out.PreviewEncrypted = &E2EEEnvelope{
+				Algorithm: E2EEEnvelopeAlgorithm(env.Algorithm), Ciphertext: env.Ciphertext, SessionId: env.SessionID, SenderKey: env.SenderKey, DeviceId: env.DeviceID,
+			}
+		}
 	}
 	return out
 }
@@ -183,6 +192,8 @@ func serviceError(w http.ResponseWriter, r *http.Request, log *slog.Logger, what
 		WriteProblem(w, http.StatusConflict, ErrorCodeConflict, details()...)
 	case errors.Is(err, messages.ErrInvalid):
 		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, details()...)
+	case errors.Is(err, messages.ErrTooLarge):
+		WriteProblem(w, http.StatusRequestEntityTooLarge, ErrorCodePayloadTooLarge, details()...)
 	case errors.Is(err, messages.ErrRateLimited):
 		WriteProblem(w, http.StatusTooManyRequests, ErrorCodeRateLimited, details()...)
 	case errors.Is(err, messages.ErrUnavailable):
@@ -284,7 +295,13 @@ func (c *ChatServer) CreateChat(w http.ResponseWriter, r *http.Request, _ Create
 	if !allow(w, r, c.o.Limiter, RateCreateChat, strconv.FormatInt(p.UserID, 10), c.o.Log) {
 		return
 	}
-	res, err := c.o.Service.CreateDirect(r.Context(), p.UserID, other, body.InitialMessage)
+	var enc *chats.InitialEncrypted
+	if body.InitialEncrypted != nil {
+		enc = &chats.InitialEncrypted{
+			Envelope: envelopeFrom(body.InitialEncrypted.Encrypted), FrankingCommitment: body.InitialEncrypted.FrankingCommitment, SessionID: p.SessionID,
+		}
+	}
+	res, err := c.o.Service.CreateDirectWith(r.Context(), p.UserID, other, body.InitialMessage, enc)
 	if err != nil {
 		serviceError(w, r, c.o.Log, "create chat", err)
 		return

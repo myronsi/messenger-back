@@ -56,7 +56,7 @@ INSERT INTO approval_requests (type, requester_id, recipient_id, chat_id)
 VALUES ('group_invite', $1, $2, $3)
 ON CONFLICT (requester_id, recipient_id, chat_id) WHERE status = 'pending' AND type = 'group_invite'
 DO UPDATE SET created_at = approval_requests.created_at
-RETURNING id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, (xmax = 0) AS created
+RETURNING id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope, (xmax = 0) AS created
 `
 
 type CreateGroupInviteParams struct {
@@ -66,16 +66,18 @@ type CreateGroupInviteParams struct {
 }
 
 type CreateGroupInviteRow struct {
-	ID          int64
-	Type        string
-	RequesterID int64
-	RecipientID int64
-	Status      string
-	MessageText *string
-	ChatID      *int64
-	CreatedAt   time.Time
-	RespondedAt *time.Time
-	Created     bool
+	ID             int64
+	Type           string
+	RequesterID    int64
+	RecipientID    int64
+	Status         string
+	MessageText    *string
+	ChatID         *int64
+	CreatedAt      time.Time
+	RespondedAt    *time.Time
+	ReservedChatID *int64
+	Envelope       *string
+	Created        bool
 }
 
 // A pending invitation of the same requester, recipient and group is reused.
@@ -92,6 +94,8 @@ func (q *Queries) CreateGroupInvite(ctx context.Context, arg CreateGroupInvitePa
 		&i.ChatID,
 		&i.CreatedAt,
 		&i.RespondedAt,
+		&i.ReservedChatID,
+		&i.Envelope,
 		&i.Created,
 	)
 	return i, err

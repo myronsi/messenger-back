@@ -1,7 +1,8 @@
 -- name: InsertDirectChat :one
 -- Does nothing (and returns no row) when the pair already has a chat.
-INSERT INTO chats (type, direct_key, created_by)
-VALUES ('direct', @direct_key, @created_by)
+INSERT INTO chats (id, type, direct_key, created_by, encrypted_since)
+VALUES (COALESCE(sqlc.narg(id)::bigint, nextval(pg_get_serial_sequence('chats', 'id'))), 'direct', @direct_key, @created_by,
+        CASE WHEN @encrypted::boolean THEN now() END)
 ON CONFLICT (direct_key) DO NOTHING
 RETURNING *;
 

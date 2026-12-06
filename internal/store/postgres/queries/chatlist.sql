@@ -84,10 +84,13 @@ DELETE FROM user_chat_pins WHERE user_id = @user_id AND chat_id = @chat_id;
 
 -- name: CreateDirectRequest :one
 -- A pending request of the same pair is reused (the unique index allows one), so asking twice is harmless.
-INSERT INTO approval_requests (type, requester_id, recipient_id, message_text)
-VALUES ('direct_message', @requester_id, @recipient_id, sqlc.narg(message_text))
+INSERT INTO approval_requests (type, requester_id, recipient_id, message_text, envelope, reserved_chat_id)
+VALUES ('direct_message', @requester_id, @recipient_id, sqlc.narg(message_text), sqlc.narg(envelope),
+        CASE WHEN @reserve::boolean THEN nextval(pg_get_serial_sequence('chats', 'id')) END)
 ON CONFLICT (requester_id, recipient_id) WHERE status = 'pending' AND type = 'direct_message'
-DO UPDATE SET message_text = COALESCE(approval_requests.message_text, EXCLUDED.message_text)
+DO UPDATE SET message_text = COALESCE(approval_requests.message_text, EXCLUDED.message_text),
+              envelope = COALESCE(approval_requests.envelope, EXCLUDED.envelope),
+              reserved_chat_id = COALESCE(approval_requests.reserved_chat_id, EXCLUDED.reserved_chat_id)
 RETURNING *, (xmax = 0) AS created;
 
 -- name: GetApprovalRequest :one
@@ -105,20 +108,32 @@ ORDER BY id DESC
 LIMIT @max_rows;
 
 -- name: RespondToRequest :execrows
-UPDATE approval_requests SET status = @status, responded_at = now() WHERE id = @id AND status = 'pending';
+UPDATE approval_requests SET status = @status, responded_at = now(), envelope = NULL WHERE id = @id AND status = 'pending';
 
 -- name: LockDirectPair :exec
 -- Serializes everything that opens a direct chat of a pair or asks for one (key: the direct_key), so a
 -- request cannot be made while the chat is being opened.
 SELECT pg_advisory_xact_lock(hashtextextended(@direct_key::text, 0));
 
--- name: CloseDirectRequests :many
--- The pair has a chat now: pending direct-message requests between them, in either direction, are done.
-UPDATE approval_requests
-SET status = 'approved', responded_at = now()
+-- name: ListPendingDirectRequests :many
+SELECT * FROM approval_requests
 WHERE type = 'direct_message' AND status = 'pending'
   AND ((requester_id = @a AND recipient_id = @b) OR (requester_id = @b AND recipient_id = @a))
-RETURNING *;
+ORDER BY id;
+
+-- name: LockPendingDirectRequests :many
+SELECT * FROM approval_requests
+WHERE type = 'direct_message' AND status = 'pending'
+  AND ((requester_id = @a AND recipient_id = @b) OR (requester_id = @b AND recipient_id = @a))
+ORDER BY id
+FOR UPDATE;
+
+-- name: CloseDirectRequests :exec
+-- The pair has a chat now: pending direct-message requests between them, in either direction, are done.
+UPDATE approval_requests
+SET status = 'approved', responded_at = now(), envelope = NULL
+WHERE type = 'direct_message' AND status = 'pending'
+  AND ((requester_id = @a AND recipient_id = @b) OR (requester_id = @b AND recipient_id = @a));
 
 -- name: ListChatIDsAfter :many
 -- Every chat, in id order, for jobs that walk all of them (rebuilding the search index).

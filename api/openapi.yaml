@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.76
+  version: 2.1.0-alpha.77
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2039,6 +2039,13 @@ paths:
         When the other user does not count the caller as a contact (no shared chat they took
         part in, no allow exception), the new chat lands in their Requests folder
         (`is_request: true` for them only) and its messages send them no push notification.
+
+        When both people finished end-to-end encryption setup (for "Saved Messages": the caller), a new chat
+        starts encrypted (`encrypted_since` set at creation, no system line), and so does the chat a request
+        between them opens: the request reserves its id at once (`ApprovalRequest.chat_id`). The first message
+        then goes in `initial_encrypted`; a plain `initial_message` answers `409 chat_encrypted`, and
+        `initial_encrypted` when either person has no setup, or while a plain request of the pair waits (the chat
+        then starts plain), answers `409 chat_not_encrypted`; nothing is written then (`docs/e2ee-chats.md`).
       requestBody:
         required: true
         content:
@@ -2065,6 +2072,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /chats/{chat_id}:
@@ -3066,6 +3074,10 @@ paths:
         `senders` lists every name of the export. `me: true` marks the caller's own messages. `user_id` suggests a
         member of the chat for a name; that member confirms it after the import is finished. Every other name is
         shown as text.
+
+        In a chat with end-to-end encryption the import is encrypted (`encrypted: true`): `senders` carry opaque
+        keys and no names (a name there is `422`), and suggesting, confirming and declining work on the keys
+        (`docs/chat-import.md`).
       requestBody:
         required: true
         content:
@@ -3129,6 +3141,10 @@ paths:
         Only the importer. `from_index` must be the import's `next_index`; a batch that was stored already answers
         with the current `next_index`, so a retry after a lost answer is safe. Another `from_index` is `409`.
         Attachments must be the importer's own uploads. Imported messages send no push and count as read.
+
+        In an encrypted import every message is an envelope with a franking commitment, and its files are encrypted
+        uploads made with `import_id`. A plain message there, or an envelope in a plain import, is `422`. The
+        envelopes of one batch may have at most 900 KB of ciphertext (`413`), besides the 500-message limit.
       requestBody:
         required: true
         content:
@@ -3146,6 +3162,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /imports/{import_id}/finish:
     parameters:
@@ -11254,7 +11271,11 @@ components:
       required: [key, name, message_count, state, user_id]
       properties:
         key: { $ref: "#/components/schemas/ImportSenderKey" }
-        name: { type: string, minLength: 1, maxLength: 128 }
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 128
+          description: "`null` in an encrypted import: the key is opaque and the name is inside the envelopes."
         message_count: { type: integer, minimum: 0 }
         state: { $ref: "#/components/schemas/ImportSenderState" }
         user_id:
@@ -11263,10 +11284,13 @@ components:
             - type: "null"
     ChatImport:
       type: object
-      required: [id, chat_id, source, state, message_count, file_count, first_at, last_at, next_index, imported_by, created_at, finished_at, senders]
+      required: [id, chat_id, encrypted, source, state, message_count, file_count, first_at, last_at, next_index, imported_by, created_at, finished_at, senders]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         chat_id: { $ref: "#/components/schemas/Id" }
+        encrypted:
+          type: boolean
+          description: The import of an end-to-end encrypted chat; its messages are envelopes.
         source: { $ref: "#/components/schemas/ImportSource" }
         state: { $ref: "#/components/schemas/ChatImportState" }
         message_count: { type: integer, minimum: 1, maximum: 500000 }
@@ -11298,10 +11322,14 @@ components:
           items: { $ref: "#/components/schemas/ChatImport" }
     StartChatImportSender:
       type: object
-      required: [key, name, message_count]
+      required: [key, message_count]
       properties:
         key: { $ref: "#/components/schemas/ImportSenderKey" }
-        name: { type: string, minLength: 1, maxLength: 128 }
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Required in a plain chat. In an encrypted chat it must be absent and `key` is opaque.
         message_count: { type: integer, minimum: 0 }
         me:
           type: boolean
@@ -11362,6 +11390,21 @@ components:
           type: integer
           minimum: 0
           description: "`index` of an earlier message of the import that this one answers."
+        encrypted:
+          description: |
+            Encrypted imports only, and there on every message: the envelope instead of `content` (`type` `text`,
+            `file` or `voice`; no `note` or `sticker`). `device_id` is the importing session.
+          $ref: "#/components/schemas/E2EEEnvelope"
+        franking_commitment:
+          type: string
+          pattern: "^[A-Za-z0-9+/]{43}$"
+          description: Required with `encrypted`; stamped like a sent message.
+        attachment_parts:
+          type: array
+          description: With `encrypted`, the encrypted thumbnails and display copies of the files (`docs/e2ee-media.md`).
+          maxItems: 20
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/AttachmentRef" }
     AddImportedMessagesRequest:
       type: object
       required: [from_index, messages]
@@ -11400,9 +11443,12 @@ components:
         import_id: { $ref: "#/components/schemas/Id" }
         source: { $ref: "#/components/schemas/ImportSource" }
         original_at: { $ref: "#/components/schemas/Timestamp" }
+        sender_key:
+          type: string
+          description: The sender's key in the import (opaque in an encrypted import); absent on system messages.
         sender_name:
           type: string
-          description: The name in the export; absent on system messages.
+          description: The name in the export; absent on system messages and in encrypted imports.
         sender_state:
           type: string
           description: |
@@ -11427,6 +11473,23 @@ components:
         initial_message:
           type: [string, "null"]
           maxLength: 4096
+          description: The first message of a plain chat; `409 chat_encrypted` when the chat starts encrypted.
+        initial_encrypted:
+          $ref: "#/components/schemas/InitialEncrypted"
+    InitialEncrypted:
+      type: object
+      description: |
+        The first message of a direct chat or request between two people who both finished end-to-end encryption
+        setup: an envelope for the room of the chat (`!<chat id>:<E2EE_SERVER_NAME>`, with the id of the chat or of
+        `ApprovalRequest.chat_id`) and its franking commitment. It becomes the requester's first message, stamped
+        (`Message.franking`) when it is stored.
+      required: [encrypted, franking_commitment]
+      properties:
+        encrypted: { $ref: "#/components/schemas/E2EEEnvelope" }
+        franking_commitment:
+          type: string
+          pattern: "^[A-Za-z0-9+/]{43}$"
+          description: "`HMAC-SHA-256(franking key, text)` as unpadded base64, as on `POST /chats/{chat_id}/messages`."
     GroupMemberPage:
       type: object
       required: [items, next_cursor, total]
@@ -11897,6 +11960,16 @@ components:
         preview:
           type: [string, "null"]
           description: First message of a direct-message request
+        preview_encrypted:
+          description: |
+            The encrypted first message of a direct-message request between two set-up people. The server deletes
+            it when the request is approved (it becomes the first message), rejected, or either account is deleted.
+          $ref: "#/components/schemas/E2EEEnvelope"
+        chat_id:
+          description: |
+            Direct-message requests between two set-up people: the id the chat gets when the request is approved,
+            reserved when the request was made. The chat is encrypted from the start.
+          $ref: "#/components/schemas/Id"
         created_at: { $ref: "#/components/schemas/Timestamp" }
 
     DeviceRecoveryStart:

@@ -15,7 +15,7 @@ func TestRequestRecipientGetsNoPushUntilTheyReply(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	alice, bob := f.user("alice"), f.user("bob")
-	chat, _, _, err := f.pg.Chats().OpenDirect(ctx, alice, bob, true)
+	chat, _, _, err := f.pg.Chats().OpenDirect(ctx, alice, bob, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestRequestReadsStayPrivateUntilAccepted(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	alice, bob := f.user("alice"), f.user("bob")
-	chat, _, _, err := f.pg.Chats().OpenDirect(ctx, alice, bob, true)
+	chat, _, _, err := f.pg.Chats().OpenDirect(ctx, alice, bob, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
