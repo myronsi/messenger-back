@@ -2834,6 +2834,10 @@ type ClearHistoryRequestUpTo string
 type ClientSettings struct {
 	Appearance *AppearanceSettings `json:"appearance"`
 
+	// E2eeSetupPromptedAt When a device first showed the history-protection setup prompt to this account; `null` until one did. The
+	// server keeps the first value written, so every device counts the same 7 days from it.
+	E2eeSetupPromptedAt *Timestamp `json:"e2ee_setup_prompted_at"`
+
 	// RecentEmoji Newest first.
 	RecentEmoji []RecentEmoji `json:"recent_emoji"`
 
@@ -5179,8 +5183,10 @@ type ReplacePlaylistTracksRequest struct {
 
 // ReplaceRecoveryKeyRequest defines model for ReplaceRecoveryKeyRequest.
 type ReplaceRecoveryKeyRequest struct {
-	Code     *string `json:"code,omitempty"`
-	Password string  `json:"password"`
+	Code *string `json:"code,omitempty"`
+
+	// Password Required unless the session holds the grant of a completed sign-in (see `replaceRecoveryKey`).
+	Password *string `json:"password,omitempty"`
 
 	// RecoveryVerifier Sets a recovery key made on the device instead of a server-made one; the response then has no `recovery_key`.
 	RecoveryVerifier *RecoveryVerifier `json:"recovery_verifier,omitempty"`
@@ -5970,9 +5976,14 @@ type UnsentMessageType string
 type UpdateClientSettingsRequest struct {
 	// Appearance The look of the app shared by the user's devices. A device may keep its own value for any field ("only on
 	// this device"); that choice is stored on the device, not here.
-	Appearance      *AppearanceSettings `json:"appearance,omitempty"`
-	RecentEmoji     *[]RecentEmoji      `json:"recent_emoji,omitempty"`
-	RecentReactions *[]RecentEmoji      `json:"recent_reactions,omitempty"`
+	Appearance *AppearanceSettings `json:"appearance,omitempty"`
+
+	// E2eeSetupPromptedAt Set once, when a device first shows the history-protection setup prompt. Only the first value is stored:
+	// later values are ignored and it cannot be cleared. A time in the future is stored as the server's current
+	// time.
+	E2eeSetupPromptedAt *Timestamp     `json:"e2ee_setup_prompted_at,omitempty"`
+	RecentEmoji         *[]RecentEmoji `json:"recent_emoji,omitempty"`
+	RecentReactions     *[]RecentEmoji `json:"recent_reactions,omitempty"`
 }
 
 // UpdateCustomEmojiRequest defines model for UpdateCustomEmojiRequest.
