@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.53.0](https://github.com/myronsi/messenger-back/compare/v1.52.0...v1.53.0) (2026-12-06)
+
+
+### Features
+
+* **auth,e2ee:** open the re-auth grant at signup and sign-in (S1, S4, alpha.84) ([#329](https://github.com/myronsi/messenger-back/issues/329)) ([98002ce](https://github.com/myronsi/messenger-back/commit/98002ce3e5e9f88132d5cde317cb7c002bb572a0))
+* **e2ee:** accept gzip request bodies on PUT /e2ee/to-device ([#325](https://github.com/myronsi/messenger-back/issues/325)) ([06395ea](https://github.com/myronsi/messenger-back/commit/06395ea70cf092fe0ba2272f3f4ed63a0b4eb74b))
+* **e2ee:** cap encrypted groups at 500 members (B15) ([#323](https://github.com/myronsi/messenger-back/issues/323)) ([c421aa5](https://github.com/myronsi/messenger-back/commit/c421aa54dfd83f50f1d222837322e3b541dedf33))
+
+
+### Bug Fixes
+
+* **e2ee:** claim one-time and fallback keys set-based (B16) ([#327](https://github.com/myronsi/messenger-back/issues/327)) ([c3a6a96](https://github.com/myronsi/messenger-back/commit/c3a6a96c69b4c28a347ab029ffc9ad69d12ae549))
+* **imports:** accept encrypted import uploads (B11 bug), header message id and import_id on upload sessions (L124, L125) ([#326](https://github.com/myronsi/messenger-back/issues/326)) ([e0e72c9](https://github.com/myronsi/messenger-back/commit/e0e72c98d98fdf6ac824af5f066c5b7125fa99b9))
+
 ## [1.52.0](https://github.com/myronsi/messenger-back/compare/v1.51.0...v1.52.0) (2026-12-06)
 
 
