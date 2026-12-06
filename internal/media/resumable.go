@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,11 +14,10 @@ import (
 )
 
 const (
-	ChunkSize          = 8 << 20
-	MaxOpenUploads     = 5
-	UploadSessionTTL   = 24 * time.Hour
-	UploadSessionIdle  = 15 * time.Minute
-	uploadChunksPrefix = "uploads/"
+	ChunkSize         = 8 << 20
+	MaxOpenUploads    = 5
+	UploadSessionTTL  = 24 * time.Hour
+	UploadSessionIdle = 15 * time.Minute
 )
 
 var (
@@ -40,7 +38,7 @@ type NewSession struct {
 }
 
 func chunkKey(id uuid.UUID, index int) string {
-	return uploadChunksPrefix + id.String() + "/" + strconv.Itoa(index)
+	return postgres.UploadChunkKey(id, index)
 }
 
 func (s *Service) sessions() (postgres.UploadSessionRepository, error) {

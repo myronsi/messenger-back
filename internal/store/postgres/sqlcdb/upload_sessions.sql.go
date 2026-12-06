@@ -146,6 +146,35 @@ func (q *Queries) DeleteUploadSession(ctx context.Context, id uuid.UUID) (Upload
 	return i, err
 }
 
+const deleteUploadSessionsOfUser = `-- name: DeleteUploadSessionsOfUser :many
+DELETE FROM upload_sessions WHERE uploader_id = $1 RETURNING id, chunks
+`
+
+type DeleteUploadSessionsOfUserRow struct {
+	ID     uuid.UUID
+	Chunks int32
+}
+
+func (q *Queries) DeleteUploadSessionsOfUser(ctx context.Context, uploaderID int64) ([]DeleteUploadSessionsOfUserRow, error) {
+	rows, err := q.db.Query(ctx, deleteUploadSessionsOfUser, uploaderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteUploadSessionsOfUserRow{}
+	for rows.Next() {
+		var i DeleteUploadSessionsOfUserRow
+		if err := rows.Scan(&i.ID, &i.Chunks); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getUploadSession = `-- name: GetUploadSession :one
 SELECT id, uploader_id, purpose, kind, filename, size, chunk_size, received, chunks, created_at, updated_at, encrypted, part, chat_id, recipient_id FROM upload_sessions WHERE id = $1 AND uploader_id = $2
 `
