@@ -132,9 +132,12 @@ func PresentRequest(r chats.RequestView) ApprovalRequest {
 			id := FormatID(*r.Request.ReservedChatID)
 			out.ChatId = &id
 		}
-		if env, _, ok := chats.RequestEnvelope(r.Request); ok {
+		if env, commitment, ok := chats.RequestEnvelope(r.Request); ok {
 			out.PreviewEncrypted = &E2EEEnvelope{
 				Algorithm: E2EEEnvelopeAlgorithm(env.Algorithm), Ciphertext: env.Ciphertext, SessionId: env.SessionID, SenderKey: env.SenderKey, DeviceId: env.DeviceID,
+			}
+			if commitment != "" {
+				out.PreviewFranking = &E2EERequestFranking{Commitment: commitment}
 			}
 		}
 	}

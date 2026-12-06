@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.83
+  version: 2.1.0-alpha.85
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -10279,6 +10279,14 @@ components:
         commitment: { type: string, description: "The sender's commitment, unpadded base64" }
         tag: { type: string, description: "The server's tag, unpadded base64" }
         key_id: { type: string, description: Which server key made the tag }
+    E2EERequestFranking:
+      type: object
+      description: |
+        The franking commitment of an encrypted request's first message. A request has no server stamp (`tag`,
+        `key_id`): the first message is stamped when the request is approved and it becomes a message.
+      required: [commitment]
+      properties:
+        commitment: { type: string, description: "`HMAC-SHA-256(franking key, text)`, unpadded base64" }
     RequestReportRequest:
       type: object
       required: [reason]
@@ -12087,6 +12095,11 @@ components:
             The encrypted first message of a direct-message request between two set-up people. The server deletes
             it when the request is approved (it becomes the first message), rejected, or either account is deleted.
           $ref: "#/components/schemas/E2EEEnvelope"
+        preview_franking:
+          description: |
+            With `preview_encrypted`: the franking commitment the requester sent with it. The client checks it against
+            the decrypted text and franking key before it offers to report the request.
+          $ref: "#/components/schemas/E2EERequestFranking"
         chat_id:
           description: |
             Direct-message requests between two set-up people: the id the chat gets when the request is approved,

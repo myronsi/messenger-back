@@ -92,7 +92,7 @@ ordinary chat.
 - `POST /requests/{id}/approve` on a direct-message request opens the direct chat. Its first message is the request's message, sent by the requester. The answer is the chat as the caller sees it; both users get `chat_created`.
 - `POST /requests/{id}/reject` turns the request down; the requester is not told.
 - Answering a request twice is `409`, and someone else's request is `404`. The request is locked while it is answered, so two answers cannot both win.
-- The recipient gets `approval_request_created` for a new request.
+- The recipient gets `approval_request_created` for a new request, and again when the requester attaches the first message to a pending request that had none.
 
 ## Groups
 

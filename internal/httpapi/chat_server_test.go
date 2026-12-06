@@ -616,6 +616,28 @@ func TestDirectMessageAndSearchExceptions(t *testing.T) {
 	}
 }
 
+func TestAttachingTheFirstMessageAnnouncesTheRequest(t *testing.T) {
+	e := newChatEnv(t)
+	alice, dave := e.register(t, "alice_fa"), e.register(t, "dave_fa")
+	e.do(t, request{method: http.MethodPatch, path: "/me/privacy", token: dave.access, body: map[string]any{"direct_messages": "wait_approval"}})
+	steps := []struct {
+		text   string
+		events int
+	}{{"", 1}, {"", 1}, {"Hello", 2}, {"Other", 2}}
+	for _, st := range steps {
+		if r := e.create(t, alice, e.uid(t, dave), st.text); r.Code != http.StatusAccepted {
+			t.Fatalf("request %q: %d %s", st.text, r.Code, r.Body)
+		}
+		if got := len(e.events.requests); got != st.events {
+			t.Fatalf("after %q approval_request_created sent %d times, want %d", st.text, got, st.events)
+		}
+	}
+	inbox := items(t, e.do(t, request{method: http.MethodGet, path: "/requests", token: dave.access}))
+	if len(inbox) != 1 || inbox[0]["preview"] != "Hello" || inbox[0]["preview_franking"] != nil {
+		t.Fatalf("inbox %v", inbox)
+	}
+}
+
 func TestDirectMessagePrivacyAndRequests(t *testing.T) {
 	e := newChatEnv(t)
 	alice, dave, erin, frank := e.register(t, "alice"), e.register(t, "dave"), e.register(t, "erin"), e.register(t, "frank")

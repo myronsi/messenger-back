@@ -865,7 +865,7 @@ func (s *Service) CreateDirectWith(ctx context.Context, requester, otherID int64
 		if err != nil {
 			return Created{}, err
 		}
-		if isNew {
+		if isNew || firstAttached(req, d) {
 			if theirs, err := s.requestView(ctx, otherID, req); err == nil {
 				s.d.Notifier.RequestCreated(ctx, theirs)
 			}

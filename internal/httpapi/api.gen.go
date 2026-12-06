@@ -2335,6 +2335,10 @@ type ApprovalRequest struct {
 	// it when the request is approved (it becomes the first message), rejected, or either account is deleted.
 	PreviewEncrypted *E2EEEnvelope `json:"preview_encrypted,omitempty"`
 
+	// PreviewFranking With `preview_encrypted`: the franking commitment the requester sent with it. The client checks it against
+	// the decrypted text and franking key before it offers to report the request.
+	PreviewFranking *E2EERequestFranking `json:"preview_franking,omitempty"`
+
 	// Requester A user as visible to the requesting user; hidden fields are `null`.
 	Requester User                  `json:"requester"`
 	Status    ApprovalRequestStatus `json:"status"`
@@ -3420,6 +3424,13 @@ type E2EEReauth struct {
 type E2EEReauthGrant struct {
 	// ExpiresIn Seconds the grant lasts
 	ExpiresIn int `json:"expires_in"`
+}
+
+// E2EERequestFranking The franking commitment of an encrypted request's first message. A request has no server stamp (`tag`,
+// `key_id`): the first message is stamped when the request is approved and it becomes a message.
+type E2EERequestFranking struct {
+	// Commitment `HMAC-SHA-256(franking key, text)`, unpadded base64
+	Commitment string `json:"commitment"`
 }
 
 // E2EESignaturesUploadRequest Matrix user ID → key ID (device ID or master public key) → the signed key object.
