@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.52.0](https://github.com/myronsi/messenger-back/compare/v1.51.0...v1.52.0) (2026-12-06)
+
+
+### Features
+
+* **e2ee:** encrypted new chats, Saved Messages, requests and imports (B11) ([#316](https://github.com/myronsi/messenger-back/issues/316)) ([e173e75](https://github.com/myronsi/messenger-back/commit/e173e75bddfb7df1bfa0f06fc8076021067fc7e5))
+* **e2ee:** old history clear, search clean-up, emergency stop and server pin (milestone 6, B12) ([#320](https://github.com/myronsi/messenger-back/issues/320)) ([771c7a6](https://github.com/myronsi/messenger-back/commit/771c7a6c2df95372d69ea645d9eb2e5a408d4631))
+* **e2ee:** report a pending message request (B14) ([#322](https://github.com/myronsi/messenger-back/issues/322)) ([ef11a46](https://github.com/myronsi/messenger-back/commit/ef11a46711ea64a66c7ea8f4318fbd06d2afd16e))
+* **groups:** mark link joins on member_joined (alpha.79, B13) ([#321](https://github.com/myronsi/messenger-back/issues/321)) ([ccb0a50](https://github.com/myronsi/messenger-back/commit/ccb0a5059cdce4ce04aec18fdaecece785c9f7d1))
+
+
+### Bug Fixes
+
+* **api:** keep the fields of oneOf WebSocket events in ws-events.d.ts ([#318](https://github.com/myronsi/messenger-back/issues/318)) ([4fb1da8](https://github.com/myronsi/messenger-back/commit/4fb1da8ac23d395bb8759458a0ffbf6076d4406d))
+
 ## [1.51.0](https://github.com/myronsi/messenger-back/compare/v1.50.0...v1.51.0) (2026-12-05)
 
 
