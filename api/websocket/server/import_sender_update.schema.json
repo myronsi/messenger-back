@@ -26,7 +26,11 @@
               "$ref": "../../openapi.yaml#/components/schemas/ImportSenderKey"
             },
             "name": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "null in an encrypted import (opaque key)"
             },
             "message_count": {
               "type": "integer",

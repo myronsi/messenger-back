@@ -104,6 +104,16 @@ func (e Envelope) validate(session uuid.UUID) error {
 	return nil
 }
 
+func (e Envelope) CheckFirst(session uuid.UUID, commitment string) error {
+	if err := e.validate(session); err != nil {
+		return err
+	}
+	if commitment == "" {
+		return invalid("franking_commitment is required with an encrypted first message")
+	}
+	return validCommitment(commitment)
+}
+
 func validEnvelopeID(s string) bool {
 	if s == "" || len(s) > MaxEnvelopeID {
 		return false

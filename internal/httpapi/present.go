@@ -404,8 +404,8 @@ func PresentMessage(m scylla.Message, p MessageParts) Message {
 		out.CreatedAt = utc(im.OriginalAt)
 		out.Import = &MessageImport{ImportId: FormatID(im.ID), Source: ImportSource(im.Source), OriginalAt: utc(im.OriginalAt)}
 		if m.Type != scylla.TypeSystem {
-			name, state := im.SenderName, MessageImportSenderState(im.SenderState)
-			out.Import.SenderName, out.Import.SenderState = &name, &state
+			key, state := im.SenderKey, MessageImportSenderState(im.SenderState)
+			out.Import.SenderKey, out.Import.SenderName, out.Import.SenderState = &key, optionalName(im.SenderName), &state
 		}
 	}
 	return out

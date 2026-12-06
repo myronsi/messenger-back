@@ -2273,6 +2273,12 @@ type AppearanceSettingsDensity string
 
 // ApprovalRequest defines model for ApprovalRequest.
 type ApprovalRequest struct {
+	// ChatId Direct-message requests between two set-up people: the id the chat gets when the request is approved,
+	// reserved when the request was made. The chat is encrypted from the start.
+	//
+	//
+	// Examples: 7217400317439950848
+	ChatId    *Id       `json:"chat_id,omitempty"`
 	CreatedAt Timestamp `json:"created_at"`
 
 	// GroupName Only for `group_invite`
@@ -2285,6 +2291,10 @@ type ApprovalRequest struct {
 
 	// Preview First message of a direct-message request
 	Preview *string `json:"preview,omitempty"`
+
+	// PreviewEncrypted The encrypted first message of a direct-message request between two set-up people. The server deletes
+	// it when the request is approved (it becomes the first message), rejected, or either account is deleted.
+	PreviewEncrypted *E2EEEnvelope `json:"preview_encrypted,omitempty"`
 
 	// Requester A user as visible to the requesting user; hidden fields are `null`.
 	Requester User                  `json:"requester"`
@@ -2684,8 +2694,11 @@ type ChatImport struct {
 	// ChatId Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
 	// Examples: 7217400317439950848
-	ChatId     Id         `json:"chat_id"`
-	CreatedAt  Timestamp  `json:"created_at"`
+	ChatId    Id        `json:"chat_id"`
+	CreatedAt Timestamp `json:"created_at"`
+
+	// Encrypted The import of an end-to-end encrypted chat; its messages are envelopes.
+	Encrypted  bool       `json:"encrypted"`
 	FileCount  int        `json:"file_count"`
 	FinishedAt *Timestamp `json:"finished_at"`
 	FirstAt    Timestamp  `json:"first_at"`
@@ -2717,7 +2730,9 @@ type ChatImportSender struct {
 	// Key The client's key for one name of the export.
 	Key          ImportSenderKey `json:"key"`
 	MessageCount int             `json:"message_count"`
-	Name         string          `json:"name"`
+
+	// Name `null` in an encrypted import: the key is opaque and the name is inside the envelopes.
+	Name *string `json:"name"`
 
 	// State `me`: the importer's own messages. `unassigned`: shown as text. `pending`: suggested for `user_id`, who has
 	// not answered. `confirmed`: `user_id` confirmed; the messages show their account. `declined`: the suggested
@@ -2898,6 +2913,13 @@ type ContentReportRequest struct {
 
 // CreateChatRequest defines model for CreateChatRequest.
 type CreateChatRequest struct {
+	// InitialEncrypted The first message of a direct chat or request between two people who both finished end-to-end encryption
+	// setup: an envelope for the room of the chat (`!<chat id>:<E2EE_SERVER_NAME>`, with the id of the chat or of
+	// `ApprovalRequest.chat_id`) and its franking commitment. It becomes the requester's first message, stamped
+	// (`Message.franking`) when it is stored.
+	InitialEncrypted *InitialEncrypted `json:"initial_encrypted,omitempty"`
+
+	// InitialMessage The first message of a plain chat; `409 chat_encrypted` when the chat starts encrypted.
 	InitialMessage *string `json:"initial_message,omitempty"`
 
 	// UserId Decimal ID as a string (Snowflake IDs exceed 2^53).
@@ -3830,7 +3852,17 @@ type ImportSummary struct {
 type ImportedMessage struct {
 	// AttachmentIds The importer's uploads; two to ten images or videos make an album.
 	AttachmentIds *[]AttachmentRef `json:"attachment_ids,omitempty"`
-	Content       *string          `json:"content,omitempty"`
+
+	// AttachmentParts With `encrypted`, the encrypted thumbnails and display copies of the files (`docs/e2ee-media.md`).
+	AttachmentParts *[]AttachmentRef `json:"attachment_parts,omitempty"`
+	Content         *string          `json:"content,omitempty"`
+
+	// Encrypted Encrypted imports only, and there on every message: the envelope instead of `content` (`type` `text`,
+	// `file` or `voice`; no `note` or `sticker`). `device_id` is the importing session.
+	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
+
+	// FrankingCommitment Required with `encrypted`; stamped like a sent message.
+	FrankingCommitment *string `json:"franking_commitment,omitempty"`
 
 	// Index Position in the import, counting from 0 without gaps.
 	Index int `json:"index"`
@@ -3859,6 +3891,20 @@ type ImportedMessage struct {
 // `sticker`: a sticker the importer may send (usually from a pack the importer made from the export's stickers),
 // with `sticker_id` and no `content` or `attachment_ids`.
 type ImportedMessageType string
+
+// InitialEncrypted The first message of a direct chat or request between two people who both finished end-to-end encryption
+// setup: an envelope for the room of the chat (`!<chat id>:<E2EE_SERVER_NAME>`, with the id of the chat or of
+// `ApprovalRequest.chat_id`) and its franking commitment. It becomes the requester's first message, stamped
+// (`Message.franking`) when it is stored.
+type InitialEncrypted struct {
+	// Encrypted In a chat with end-to-end encryption (`Chat.encrypted_since` set) a text message is sent as this envelope
+	// instead of `content`: a Megolm event of the Matrix room `!<chat id>:<E2EE_SERVER_NAME>`. The server stores
+	// and delivers it without reading it.
+	Encrypted E2EEEnvelope `json:"encrypted"`
+
+	// FrankingCommitment `HMAC-SHA-256(franking key, text)` as unpadded base64, as on `POST /chats/{chat_id}/messages`.
+	FrankingCommitment string `json:"franking_commitment"`
+}
 
 // InviteLink defines model for InviteLink.
 type InviteLink struct {
@@ -4192,7 +4238,10 @@ type MessageImport struct {
 	ImportId   Id        `json:"import_id"`
 	OriginalAt Timestamp `json:"original_at"`
 
-	// SenderName The name in the export; absent on system messages.
+	// SenderKey The sender's key in the import (opaque in an encrypted import); absent on system messages.
+	SenderKey *string `json:"sender_key,omitempty"`
+
+	// SenderName The name in the export; absent on system messages and in encrypted imports.
 	SenderName *string `json:"sender_name,omitempty"`
 
 	// SenderState `me`: the importer's own message, `sender` is the importer. `confirmed`: the member confirmed the name,
@@ -5500,9 +5549,11 @@ type StartChatImportSender struct {
 	Key ImportSenderKey `json:"key"`
 
 	// Me The caller's own messages; at most one sender.
-	Me           *bool  `json:"me,omitempty"`
-	MessageCount int    `json:"message_count"`
-	Name         string `json:"name"`
+	Me           *bool `json:"me,omitempty"`
+	MessageCount int   `json:"message_count"`
+
+	// Name Required in a plain chat. In an encrypted chat it must be absent and `key` is opaque.
+	Name *string `json:"name,omitempty"`
 
 	// UserId A member of the chat suggested for this name; not with `me`.
 	UserId *Id `json:"user_id,omitempty"`
@@ -36169,6 +36220,22 @@ func (response CreateChat404ApplicationProblemPlusJSONResponse) VisitCreateChatR
 	return err
 }
 
+type CreateChat409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateChat409ApplicationProblemPlusJSONResponse) VisitCreateChatResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateChat422ApplicationProblemPlusJSONResponse struct {
 	ValidationFailedApplicationProblemPlusJSONResponse
 }
@@ -47802,6 +47869,22 @@ func (response AddImportedMessages409ApplicationProblemPlusJSONResponse) VisitAd
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddImportedMessages413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response AddImportedMessages413ApplicationProblemPlusJSONResponse) VisitAddImportedMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
 	_, err := buf.WriteTo(w)
 	return err
 }
