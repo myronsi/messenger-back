@@ -192,26 +192,17 @@ INSERT INTO e2ee_to_device_txns (sender_session_id, txn_id) VALUES (@sender_sess
 ON CONFLICT (sender_session_id, txn_id) DO NOTHING;
 
 -- name: LockE2EEInboxes :many
-SELECT session_id, to_device_seq FROM e2ee_devices
+SELECT session_id, to_device_seq, to_device_entries, to_device_bytes FROM e2ee_devices
 WHERE session_id = ANY(@session_ids::UUID[]) ORDER BY session_id FOR UPDATE;
 
 -- name: E2EEInboxSenderUsage :many
 SELECT session_id, count(*)::INT AS entries
 FROM e2ee_to_device WHERE session_id = ANY(@session_ids::UUID[]) AND sender_user_id = @sender_user_id GROUP BY session_id;
 
--- name: E2EEInboxUsage :many
-SELECT session_id, count(*)::INT AS entries, COALESCE(sum(size_bytes), 0)::BIGINT AS bytes
-FROM e2ee_to_device WHERE session_id = ANY(@session_ids::UUID[]) GROUP BY session_id;
-
 -- name: InsertE2EEToDevice :execrows
 INSERT INTO e2ee_to_device (session_id, seq, sender_user_id, sender_session_id, event_type, content, size_bytes)
 SELECT unnest(@session_ids::UUID[]), unnest(@seqs::BIGINT[]), @sender_user_id::BIGINT, @sender_session_id::UUID, @event_type::TEXT,
        unnest(@contents::JSONB[]), unnest(@sizes::INT[]);
-
--- name: SetE2EEInboxSeqs :exec
-UPDATE e2ee_devices d SET to_device_seq = v.seq
-FROM (SELECT unnest(@session_ids::UUID[]) AS session_id, unnest(@seqs::BIGINT[]) AS seq) v
-WHERE d.session_id = v.session_id;
 
 -- name: AckE2EEToDevice :execrows
 DELETE FROM e2ee_to_device WHERE session_id = @session_id AND seq <= @upto;

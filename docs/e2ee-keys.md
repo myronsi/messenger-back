@@ -87,7 +87,7 @@ The realtime event `e2ee_sync` (no data) tells a session to sync: sent to the re
 | Users per query | 1,000 |
 | To-device messages per request | 1,000 |
 | Size of one to-device message | 64 KiB |
-| Inbox per device | 10,000 entries / 64 MiB, at most 200 from one other user (messages over it are dropped and logged as `e2ee to-device inbox full`); `Config.InboxEntries` and `InboxBytes` can lower it |
+| Inbox per device | 10,000 entries / 64 MiB, at most 200 from one other user (messages over it are dropped and logged as `e2ee to-device inbox full`); `Config.InboxEntries` and `InboxBytes` can lower it. The entry and byte counts are kept on the device row (`e2ee_devices.to_device_entries`, `to_device_bytes`) by triggers on every insert and delete, so a send reads them from the rows it locks instead of counting the inboxes; the per-sender count is read before the lock and may run over by the number of that sender's sends in flight |
 | To-device requests | 120 per minute per user, burst 120 (`429` with `Retry-After`) |
 | Key bundle | 100 MiB; 30 uploads per hour per user, burst 10 |
 | Events per sync | 100 |

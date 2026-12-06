@@ -400,12 +400,14 @@ type E2eeCrossSigningKey struct {
 }
 
 type E2eeDevice struct {
-	SessionID   uuid.UUID
-	UserID      int64
-	DeviceKeys  []byte
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	ToDeviceSeq int64
+	SessionID       uuid.UUID
+	UserID          int64
+	DeviceKeys      []byte
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ToDeviceSeq     int64
+	ToDeviceEntries int32
+	ToDeviceBytes   int64
 }
 
 type E2eeDeviceListChange struct {
