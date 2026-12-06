@@ -12,6 +12,16 @@ Contract changes only. The backend changelog is `CHANGELOG.md` in the repository
 - `POST /auth/register` describes `recovery_verifier` as the one recovery key for account recovery and history
   protection; without it the server still makes and returns a key.
 
+## 2.1.0-alpha.83
+
+- `ChatImport.header_message_id`: in an encrypted import, the id of its first message (`index` 0), once stored.
+  Apps keep the sender names of the import there, so a new device reads them with
+  `GET /chats/{chat_id}/messages?around=<id>&limit=1` without loading the imported history.
+- `CreateUploadSessionRequest.import_id`: resumable uploads of a running import use the import upload limit, as
+  `import_id` on `POST /attachments` does, so large files of an import no longer count against the normal one.
+- Encrypted uploads with `import_id` (`POST /attachments`) were refused with `422`; they are accepted now, as
+  `docs/chat-import.md` describes.
+
 ## 2.1.0-alpha.82
 
 - `PUT /e2ee/to-device/{event_type}/{txn_id}` accepts `Content-Encoding: gzip`. The server inflates the body only up

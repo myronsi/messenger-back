@@ -2742,6 +2742,15 @@ type ChatImport struct {
 	FinishedAt *Timestamp `json:"finished_at"`
 	FirstAt    Timestamp  `json:"first_at"`
 
+	// HeaderMessageId Encrypted imports only, once the first message is stored, and not while the import is being removed: the
+	// id of the import's first message (`index` 0). Apps put the sender names of an encrypted import there,
+	// inside the envelope, so a new device reads them with `GET /chats/{chat_id}/messages?around=<id>&limit=1`
+	// without loading the imported history.
+	//
+	//
+	// Examples: 7217400317439950848
+	HeaderMessageId *Id `json:"header_message_id,omitempty"`
+
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
 	// Examples: 7217400317439950848
@@ -3027,6 +3036,14 @@ type CreateUploadSessionRequest struct {
 
 	// Filename Ignored with `encrypted`; send a neutral name.
 	Filename string `json:"filename"`
+
+	// ImportId `message` uploads of a history import: the id of the caller's own running import, as `import_id` on
+	// `POST /attachments`. The session is created under the import upload limit (1,200 per minute) instead of
+	// the normal one. Other ids are ignored.
+	//
+	//
+	// Examples: 7217400317439950848
+	ImportId *Id `json:"import_id,omitempty"`
 
 	// Kind Required with `encrypted`; `voice` only with `encrypted`.
 	Kind *CreateUploadSessionRequestKind `json:"kind,omitempty"`

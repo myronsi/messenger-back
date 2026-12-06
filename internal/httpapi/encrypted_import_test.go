@@ -31,6 +31,9 @@ func TestEncryptedImportOverHTTP(t *testing.T) {
 		t.Fatalf("opaque sender %v", s)
 	}
 	id := started.json()["id"].(string)
+	if started.json()["header_message_id"] != nil {
+		t.Fatalf("header id before the first batch: %s", started.Body)
+	}
 	put := func(messages ...map[string]any) reply {
 		return e.do(t, request{method: http.MethodPut, path: "/imports/" + id + "/messages", token: alice.access, body: map[string]any{"from_index": 0, "messages": messages}})
 	}
@@ -61,6 +64,14 @@ func TestEncryptedImportOverHTTP(t *testing.T) {
 	}
 	if len(imported) != 2 {
 		t.Fatalf("imported messages: %v", history)
+	}
+	header := e.do(t, request{method: http.MethodGet, path: "/imports/" + id, token: bob.access})
+	if header.Code != http.StatusOK || header.json()["header_message_id"] != imported[0]["id"] {
+		t.Fatalf("header id: %d %s, first imported message %v", header.Code, header.Body, imported[0]["id"])
+	}
+	one := e.do(t, request{method: http.MethodGet, path: "/chats/" + chat + "/messages?around=" + imported[0]["id"].(string) + "&limit=1", token: bob.access})
+	if items, _ := one.json()["items"].([]any); one.Code != http.StatusOK || len(items) != 1 || items[0].(map[string]any)["id"] != imported[0]["id"] {
+		t.Fatalf("header message alone: %d %s", one.Code, one.Body)
 	}
 	pic := imported[1]
 	info := pic["import"].(map[string]any)
