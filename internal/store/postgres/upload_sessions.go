@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -147,4 +148,16 @@ func (r uploadSessionRepo) Stale(ctx context.Context, updatedBefore time.Time, l
 		out[i] = uploadSessionFrom(row)
 	}
 	return out, nil
+}
+
+func UploadChunkKey(id uuid.UUID, index int) string {
+	return "uploads/" + id.String() + "/" + strconv.Itoa(index)
+}
+
+func uploadChunkKeys(id uuid.UUID, chunks int32) []string {
+	keys := make([]string, 0, chunks+1)
+	for i := range int(chunks) + 1 {
+		keys = append(keys, UploadChunkKey(id, i))
+	}
+	return keys
 }
