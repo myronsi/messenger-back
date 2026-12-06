@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.54.0](https://github.com/myronsi/messenger-back/compare/v1.53.0...v1.54.0) (2026-12-06)
+
+
+### Features
+
+* **requests:** franking commitment on encrypted requests and a live event when the first message is attached (L131, L123) ([#330](https://github.com/myronsi/messenger-back/issues/330)) ([6b16137](https://github.com/myronsi/messenger-back/commit/6b161373c32de2b6cdfd5ea24d18f25b674ae73d))
+
+
+### Bug Fixes
+
+* **config:** require E2EE_FRANKING_KEY in production and set AUTH_MAX_SESSIONS=20 in the example (D14) ([#332](https://github.com/myronsi/messenger-back/issues/332)) ([f028e7b](https://github.com/myronsi/messenger-back/commit/f028e7bca3e6f00518b13fff86b06c10444bb585))
+* **contentreports:** verify franked content of every sealed kind (G11, alpha.86) ([#333](https://github.com/myronsi/messenger-back/issues/333)) ([cdb630e](https://github.com/myronsi/messenger-back/commit/cdb630e739daf2b1c29ae87e99350553995e3636))
+* **privacy:** delete-for-me by both purges the chat, account deletion removes open upload chunks, pin reported files (D14) ([#334](https://github.com/myronsi/messenger-back/issues/334)) ([15b4b0f](https://github.com/myronsi/messenger-back/commit/15b4b0f9ee1fa6b0af9b560416ab00cd84fc97f4))
+
+
+### Performance Improvements
+
+* **e2ee:** parallel PUT /to-device without whole-table inbox counts or one publish per device (M4) ([#335](https://github.com/myronsi/messenger-back/issues/335)) ([323ce62](https://github.com/myronsi/messenger-back/commit/323ce6224fe5808a17af4857d2cc55e9ce4d961f))
+
 ## [1.53.0](https://github.com/myronsi/messenger-back/compare/v1.52.0...v1.53.0) (2026-12-06)
 
 
