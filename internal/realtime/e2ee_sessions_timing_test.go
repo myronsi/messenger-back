@@ -11,7 +11,7 @@ import (
 	"github.com/myronsi/messenger-back/internal/testenv"
 )
 
-func TestProbeE2EESessionsOverRedis(t *testing.T) {
+func TestE2EESessionsTimingOverRedis(t *testing.T) {
 	rs, prefix := testenv.Redis(t)
 	bus, err := redis.NewBus(rs.Client(), redis.BusOptions{Prefix: prefix, Handler: func(int64, []byte) {}})
 	if err != nil {
