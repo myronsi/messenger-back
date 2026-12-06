@@ -258,6 +258,61 @@ func TestClearedByEveryMemberIsDeleted(t *testing.T) {
 	}
 }
 
+func TestDeletedForMeByBothIsDeleted(t *testing.T) {
+	e := newChatEnv(t)
+	ctx := context.Background()
+	alice, bob := e.register(t, "alice_r1d"), e.register(t, "bob_r1d")
+	chat := e.create(t, alice, e.uid(t, bob), "").json()["id"].(string)
+	chatID := idOf(t, chat)
+	e.send(t, alice, chat, "one", "first")
+	e.send(t, bob, chat, "two", "second")
+	all := historyIDs(t, e, bob, chat)
+	newest := idOf(t, all[len(all)-1])
+	deleteForMe := func(s session) {
+		t.Helper()
+		if r := e.do(t, request{method: http.MethodDelete, path: "/chats/" + chat + "?scope=me", token: s.access}); r.Code != http.StatusNoContent {
+			t.Fatalf("delete for me: %d %s", r.Code, r.Body)
+		}
+	}
+
+	deleteForMe(alice)
+	if evs := e.emitted.of(events.HistoryCleared, chatID); len(evs) != 0 {
+		t.Fatalf("deleted after one side: %+v", evs)
+	}
+	deleteForMe(bob)
+	c, err := e.store.Chats().Get(ctx, chatID)
+	if err != nil || c.ClearedBeforeMessageID == nil || *c.ClearedBeforeMessageID != newest {
+		t.Fatalf("floor: %v %v, want %d", derefID(c.ClearedBeforeMessageID), err, newest)
+	}
+	if evs := e.emitted.of(events.HistoryCleared, chatID); len(evs) != 1 || evs[0].MessageID != newest {
+		t.Fatalf("internal history_cleared: %+v", evs)
+	}
+}
+
+func TestDeletedForMeAfterTheOtherClearedIsDeleted(t *testing.T) {
+	e := newChatEnv(t)
+	ctx := context.Background()
+	alice, bob := e.register(t, "alice_r1m"), e.register(t, "bob_r1m")
+	chat := e.create(t, alice, e.uid(t, bob), "").json()["id"].(string)
+	chatID := idOf(t, chat)
+	e.send(t, alice, chat, "one", "first")
+	all := historyIDs(t, e, bob, chat)
+	newest := idOf(t, all[len(all)-1])
+
+	if r := e.clear(t, bob, chat, "me", ""); r.Code != http.StatusNoContent {
+		t.Fatalf("bob clears: %d %s", r.Code, r.Body)
+	}
+	if r := e.do(t, request{method: http.MethodDelete, path: "/chats/" + chat + "?scope=me", token: alice.access}); r.Code != http.StatusNoContent {
+		t.Fatalf("alice deletes for me: %d %s", r.Code, r.Body)
+	}
+	if c, err := e.store.Chats().Get(ctx, chatID); err != nil || c.ClearedBeforeMessageID == nil || *c.ClearedBeforeMessageID != newest {
+		t.Fatalf("floor: %v %v, want %d", derefID(c.ClearedBeforeMessageID), err, newest)
+	}
+	if evs := e.emitted.of(events.HistoryCleared, chatID); len(evs) != 1 {
+		t.Fatalf("internal history_cleared: %+v", evs)
+	}
+}
+
 func TestOnboardingStop(t *testing.T) {
 	e := newChatEnv(t)
 	alice, bob, carol := e.register(t, "alice_stop"), e.register(t, "bob_stop"), e.register(t, "carol_stop")

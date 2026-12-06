@@ -387,6 +387,13 @@ func (s *Store) deleteAccount(ctx context.Context, id int64, stillDue func(ctx c
 			return err
 		}
 		out.AttachmentKeys = append(out.AttachmentKeys, bundleKeys...)
+		uploads, err := q.DeleteUploadSessionsOfUser(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, u := range uploads {
+			out.AttachmentKeys = append(out.AttachmentKeys, uploadChunkKeys(u.ID, u.Chunks)...)
+		}
 		all, err := q.ListChatIDsOfUser(ctx, id)
 		if err != nil {
 			return err

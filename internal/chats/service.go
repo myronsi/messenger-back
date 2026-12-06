@@ -1027,6 +1027,7 @@ func (s *Service) DeleteForMe(ctx context.Context, userID, chatID int64) error {
 	if err := s.d.Store.Chats().ClearForUser(ctx, chatID, userID, bound, true); err != nil {
 		return notFoundOr(err)
 	}
+	s.purgeClearedByAll(context.WithoutCancel(ctx), chatID)
 	if err := s.d.Store.Chats().Unpin(ctx, userID, chatID); err != nil {
 		s.d.Log.WarnContext(ctx, "unpin a chat deleted for the user", "error", err)
 	}
