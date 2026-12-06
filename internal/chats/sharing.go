@@ -257,11 +257,11 @@ func (s *Service) PublicGroupPreview(ctx context.Context, userID int64, name str
 	return s.preview(ctx, userID, card, err)
 }
 
-func (s *Service) joined(ctx context.Context, userID, chatID int64, joined bool, invitedBy *int64) (View, error) {
+func (s *Service) joined(ctx context.Context, userID, chatID int64, joined bool, by memberSource) (View, error) {
 	if joined {
 		_ = s.membership(ctx, chatID, userID, []int64{userID}, nil)
 		s.membersChanged(ctx, chatID, userID)
-		s.logMembersBy(ctx, chatID, messages.SystemMemberJoined, userID, invitedBy)
+		s.logMembersBy(ctx, chatID, messages.SystemMemberJoined, userID, by)
 	}
 	return s.Get(ctx, userID, chatID)
 }
@@ -277,7 +277,7 @@ func (s *Service) JoinByLink(ctx context.Context, userID int64, token string) (V
 	if err != nil {
 		return View{}, sharingError(err)
 	}
-	return s.joined(ctx, userID, chatID, joined, creator)
+	return s.joined(ctx, userID, chatID, joined, memberSource{invitedBy: creator, byLink: true})
 }
 
 func (s *Service) JoinPublic(ctx context.Context, userID int64, name string) (View, error) {
@@ -291,7 +291,7 @@ func (s *Service) JoinPublic(ctx context.Context, userID int64, name string) (Vi
 	if err != nil {
 		return View{}, sharingError(err)
 	}
-	return s.joined(ctx, userID, chatID, joined, nil)
+	return s.joined(ctx, userID, chatID, joined, memberSource{})
 }
 
 func (s *Service) SetPublicName(ctx context.Context, userID, chatID int64, name *string) (GroupView, error) {

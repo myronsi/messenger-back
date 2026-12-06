@@ -2,6 +2,11 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.79
+
+- `SystemEvent.joined_by_link`: `true` on a `member_joined` line when the member joined through an invite link, so
+  apps can tell a link join from an accepted invitation (both carry `invited_by`). Absent otherwise.
+
 ## 2.1.0-alpha.78
 
 - `ClearHistoryRequest.up_to` (`newest`, the default, or `encryption`): `encryption` clears only the plain history

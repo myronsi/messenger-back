@@ -77,7 +77,7 @@ func TestCreateEncryptedGroupOverHTTP(t *testing.T) {
 	if r := accept(); r.Code != http.StatusOK {
 		t.Fatalf("accept after setup: %d %s", r.Code, r.Body)
 	}
-	if joined := e.systemLines(t, owner, gid, "member_joined"); len(joined) != 1 || joined[0]["invited_by"] != e.uid(t, owner) || joined[0]["actor_id"] != e.uid(t, unready) {
+	if joined := e.systemLines(t, owner, gid, "member_joined"); len(joined) != 1 || joined[0]["invited_by"] != e.uid(t, owner) || joined[0]["actor_id"] != e.uid(t, unready) || joined[0]["joined_by_link"] != nil {
 		t.Fatalf("member_joined of the accepted invitation: %v", joined)
 	}
 
@@ -140,7 +140,7 @@ func TestInviteLinkJoinOfAnEncryptedGroup(t *testing.T) {
 		t.Fatalf("join: %d %s", r.Code, r.Body)
 	}
 	joined := e.systemLines(t, owner, gid, "member_joined")
-	if len(joined) != 1 || joined[0]["invited_by"] != e.uid(t, admin) {
+	if len(joined) != 1 || joined[0]["invited_by"] != e.uid(t, admin) || joined[0]["joined_by_link"] != true {
 		t.Fatalf("member_joined: %v", joined)
 	}
 
