@@ -24,6 +24,7 @@ import (
 type e2eeEnv struct {
 	*authEnv
 	ended chan []uuid.UUID
+	svc   *e2ee.Service
 }
 
 func newE2EEEnv(t *testing.T) *e2eeEnv { return newE2EEEnvWith(t, false) }
@@ -56,7 +57,7 @@ func newE2EEEnvWith(t *testing.T, limited bool) *e2eeEnv {
 	}
 	api := NewServer(NewAuthServer(AuthOptions{Service: authSvc, Log: log, BasePath: apiBase, CookieSecure: true}), nil).
 		WithE2EE(NewE2EEServer(E2EEOptions{Service: svc, Log: log, Limiter: limiter}))
-	return &e2eeEnv{ended: ended, authEnv: &authEnv{store: store, router: NewRouter(Options{
+	return &e2eeEnv{ended: ended, svc: svc, authEnv: &authEnv{store: store, router: NewRouter(Options{
 		HTTP:    config.HTTP{BasePath: apiBase, RequestTimeout: 10 * time.Second, ReadinessTimeout: time.Second, MaxBodyBytes: 1 << 16},
 		Log:     log,
 		Metrics: observability.NewMetrics(),

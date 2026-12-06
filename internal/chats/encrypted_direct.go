@@ -41,7 +41,7 @@ func RequestEnvelope(r postgres.ApprovalRequest) (*messages.Envelope, string, bo
 }
 
 func (s *Service) pairReady(ctx context.Context, a, b int64) (bool, error) {
-	if s.d.E2EE == nil {
+	if s.d.E2EE == nil || s.onboardingStopped() {
 		return false, nil
 	}
 	ready, err := s.d.E2EE.Ready(ctx, []int64{a, b})

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,12 +20,13 @@ import (
 )
 
 var (
-	ErrInvalid        = errors.New("invalid request")
-	ErrForbidden      = errors.New("forbidden")
-	ErrNotFound       = errors.New("not found")
-	ErrConflict       = errors.New("conflict")
-	ErrLimit          = errors.New("limit reached")
-	ErrReauthRequired = errors.New("reauthentication required")
+	ErrInvalid          = errors.New("invalid request")
+	ErrForbidden        = errors.New("forbidden")
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("conflict")
+	ErrLimit            = errors.New("limit reached")
+	ErrReauthRequired   = errors.New("reauthentication required")
+	ErrOnboardingClosed = errors.New("end-to-end encryption onboarding is stopped on this server")
 )
 
 func invalid(format string, args ...any) error {
@@ -33,6 +35,7 @@ func invalid(format string, args ...any) error {
 
 type Config struct {
 	ServerName          string
+	OnboardingStopped   bool
 	MaxOneTimeKeys      int
 	MaxUploadKeys       int
 	MaxKeyBytes         int
@@ -128,6 +131,7 @@ type Service struct {
 	notify  Notifier
 	log     *slog.Logger
 	onReady func(ctx context.Context, userID int64)
+	stopped atomic.Bool
 }
 
 func New(cfg Config, repo postgres.E2EERepository, reauth Reauthenticator, notify Notifier, log *slog.Logger) (*Service, error) {
@@ -137,8 +141,14 @@ func New(cfg Config, repo postgres.E2EERepository, reauth Reauthenticator, notif
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{cfg: cfg.withDefaults(), repo: repo, reauth: reauth, notify: notify, log: log}, nil
+	s := &Service{cfg: cfg.withDefaults(), repo: repo, reauth: reauth, notify: notify, log: log}
+	s.stopped.Store(cfg.OnboardingStopped)
+	return s, nil
 }
+
+func (s *Service) OnboardingStopped() bool { return s.stopped.Load() }
+
+func (s *Service) SetOnboardingStopped(stopped bool) { s.stopped.Store(stopped) }
 
 func (s *Service) Config() Config { return s.cfg }
 
@@ -657,6 +667,9 @@ func (s *Service) UploadSigningKeys(ctx context.Context, p Principal, req Signin
 		current[k.Usage] = k.PublicKey
 	}
 	master := current["master"]
+	if master == "" && s.OnboardingStopped() {
+		return ErrOnboardingClosed
+	}
 	if k, ok := parsed["master"]; ok {
 		master = k.public
 		if current["master"] != "" && current["master"] != master {

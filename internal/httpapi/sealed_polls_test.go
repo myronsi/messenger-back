@@ -17,7 +17,7 @@ func TestSealedPollsOverHTTP(t *testing.T) {
 	key := strings.Repeat("Q", 43)
 	poll := func(temp string, sealed map[string]any) reply {
 		return e.do(t, request{method: http.MethodPost, path: "/chats/" + chatID + "/messages", token: alice.access, body: map[string]any{
-			"client_temp_id": temp, "type": "poll", "encrypted": env, "sealed_poll": sealed,
+			"client_temp_id": temp, "type": "poll", "encrypted": env, "sealed_poll": sealed, "franking_commitment": testCommitment,
 		}})
 	}
 	quiz := poll("quiz", map[string]any{"quiz": true, "reveal_key": key, "close_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})

@@ -22,12 +22,12 @@ func TestEncryptedReactionsAndPreviewsOverHTTP(t *testing.T) {
 	send := func(body map[string]any) reply {
 		return e.do(t, request{method: http.MethodPost, path: "/chats/" + chatID + "/messages", token: alice.access, body: body})
 	}
-	first := send(map[string]any{"client_temp_id": "first", "type": "text", "encrypted": env("aGVsbG8")})
+	first := send(map[string]any{"client_temp_id": "first", "type": "text", "encrypted": env("aGVsbG8"), "franking_commitment": testCommitment})
 	if first.Code != http.StatusCreated {
 		t.Fatalf("send: %d %s", first.Code, first.Body)
 	}
 	msgID := first.json()["id"].(string)
-	reply := send(map[string]any{"client_temp_id": "reply", "type": "text", "encrypted": env("cmVwbHk"), "reply_to": msgID})
+	reply := send(map[string]any{"client_temp_id": "reply", "type": "text", "encrypted": env("cmVwbHk"), "franking_commitment": testCommitment, "reply_to": msgID})
 	if reply.Code != http.StatusCreated {
 		t.Fatalf("reply: %d %s", reply.Code, reply.Body)
 	}
@@ -37,7 +37,7 @@ func TestEncryptedReactionsAndPreviewsOverHTTP(t *testing.T) {
 	}
 
 	dev := uuid.MustParse(device)
-	rx := messages.EncryptedReaction{SessionID: dev, Envelope: messages.Envelope{
+	rx := messages.EncryptedReaction{SessionID: dev, FrankingCommitment: testCommitment, Envelope: messages.Envelope{
 		Algorithm: messages.MegolmAlgorithm, Ciphertext: "cmVhY3Q", SessionID: "s1", SenderKey: "k1", DeviceID: dev,
 	}}
 	reactionID, err := e.msgs.ReactEncrypted(context.Background(), idOf(t, e.uid(t, alice)), idOf(t, chatID), idOf(t, msgID), rx)
@@ -79,7 +79,7 @@ func TestEncryptedReactionsAndPreviewsOverHTTP(t *testing.T) {
 	if m := lastMessage(); m["encrypted"] == nil || m["encrypted_truncated"] != nil {
 		t.Fatalf("small preview %v", m)
 	}
-	if r := send(map[string]any{"client_temp_id": "big", "type": "text", "encrypted": env(strings.Repeat("A", 3500))}); r.Code != http.StatusCreated {
+	if r := send(map[string]any{"client_temp_id": "big", "type": "text", "encrypted": env(strings.Repeat("A", 3500)), "franking_commitment": testCommitment}); r.Code != http.StatusCreated {
 		t.Fatalf("big: %d %s", r.Code, r.Body)
 	}
 	if m := lastMessage(); m["encrypted"] != nil || m["franking"] != nil || m["encrypted_truncated"] != true {

@@ -2,6 +2,19 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.78
+
+- `ClearHistoryRequest.up_to` (`newest`, the default, or `encryption`): `encryption` clears only the plain history
+  from before the chat switched to end-to-end encryption; `422` `chat_not_encrypted` for a chat that never switched
+  (E2EE milestone 6, `docs/chats.md`).
+- `franking_commitment` is required with every encrypted send, edit and reaction (HTTP and WebSocket); without it
+  the request answers `422` (WebSocket: a validation error). `Message.franking` and `EncryptedReaction.franking`
+  are absent only on items stored before.
+- Emergency stop for end-to-end encryption onboarding: new error code `e2ee_onboarding_closed` (`403`) on
+  `POST /e2ee/keys/device-signing/upload` (first upload only), `POST /chats/{chat_id}/encryption` and
+  `POST /groups` with `encrypted`; `Me.e2ee_onboarding` (`open` or `stopped`, absent without end-to-end
+  encryption). New direct chats start plain while it is stopped.
+
 ## 2.1.0-alpha.77
 
 - New direct chats between two people who finished end-to-end encryption setup start encrypted (E2EE milestone 5,

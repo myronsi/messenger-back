@@ -41,6 +41,10 @@ The worker's consumer group `search-indexer` reads `events:messages` and `events
 - **`message.deleted`:** the document is removed.
 - **`message.hidden`** (deleted for one user): the user is added to `hidden_for`. If the document is not there yet, a stub holding only `hidden_for` is written, which the created event then fills.
 - **`chat.deleted`:** the chat's documents are removed (`_delete_by_query`).
+- **`chat.encryption_enabled`** (internal, emitted by the switch of a direct chat or a group, [e2ee-chats.md](e2ee-chats.md#search)): the chat's documents are removed, and once more after the grace period (`scylla.DeleteGracePeriod`, the entry is retried later) for plain messages whose index write was in flight. The chat's plain history must not stay searchable once its members expect privacy.
+- **`chat.history_cleared`:** the chat's documents up to the bound are removed, also when every member cleared the history for themselves ([chats.md](chats.md#pins-and-reading)).
+
+**Encrypted chats backfill:** at start the worker drops the documents of every chat with `encrypted_since` once (500 chats per page), for chats that switched before the event existed. The Redis key `search:encrypted-dropped:v1` (no expiry) marks it done; a failed run leaves it unset, so the next start tries again.
 
 Changes are searchable within about a second (the index refresh interval). Messages hidden as "not delivered" are not in `hidden_for`; the ScyllaDB check at query time leaves them out. A stub left by a hide whose message is gone has no `chat_id` and matches no search.
 

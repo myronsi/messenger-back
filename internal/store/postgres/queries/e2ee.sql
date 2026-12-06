@@ -1,6 +1,9 @@
 -- name: GetE2EEDeviceForUpdate :one
 SELECT * FROM e2ee_devices WHERE session_id = @session_id FOR UPDATE;
 
+-- name: AnyE2EEDeviceUserID :one
+SELECT COALESCE(device_keys->>'user_id', '')::text AS user_id FROM e2ee_devices LIMIT 1;
+
 -- name: InsertE2EEDevice :exec
 INSERT INTO e2ee_devices (session_id, user_id, device_keys) VALUES (@session_id, @user_id, @device_keys);
 

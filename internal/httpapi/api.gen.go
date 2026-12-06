@@ -503,6 +503,24 @@ func (e ClearHistoryRequestScope) Valid() bool {
 	}
 }
 
+// Defines values for ClearHistoryRequestUpTo.
+const (
+	Encryption ClearHistoryRequestUpTo = "encryption"
+	Newest     ClearHistoryRequestUpTo = "newest"
+)
+
+// Valid indicates whether the value is a known member of the ClearHistoryRequestUpTo enum.
+func (e ClearHistoryRequestUpTo) Valid() bool {
+	switch e {
+	case Encryption:
+		return true
+	case Newest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CommentSlowMode.
 const (
 	N0    CommentSlowMode = 0
@@ -834,6 +852,7 @@ const (
 	ErrorCodeConflict                 ErrorCode = "conflict"
 	ErrorCodeDeviceProofStale         ErrorCode = "device_proof_stale"
 	ErrorCodeE2eeNotReady             ErrorCode = "e2ee_not_ready"
+	ErrorCodeE2eeOnboardingClosed     ErrorCode = "e2ee_onboarding_closed"
 	ErrorCodeForbidden                ErrorCode = "forbidden"
 	ErrorCodeInternalError            ErrorCode = "internal_error"
 	ErrorCodeInvalidClientVersion     ErrorCode = "invalid_client_version"
@@ -894,6 +913,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeDeviceProofStale:
 		return true
 	case ErrorCodeE2eeNotReady:
+		return true
+	case ErrorCodeE2eeOnboardingClosed:
 		return true
 	case ErrorCodeForbidden:
 		return true
@@ -1103,6 +1124,24 @@ func (e ImportedMessageType) Valid() bool {
 	case ImportedMessageTypeText:
 		return true
 	case ImportedMessageTypeVoice:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MeE2eeOnboarding.
+const (
+	MeE2eeOnboardingOpen    MeE2eeOnboarding = "open"
+	MeE2eeOnboardingStopped MeE2eeOnboarding = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the MeE2eeOnboarding enum.
+func (e MeE2eeOnboarding) Valid() bool {
+	switch e {
+	case MeE2eeOnboardingOpen:
+		return true
+	case MeE2eeOnboardingStopped:
 		return true
 	default:
 		return false
@@ -2763,10 +2802,20 @@ type ChatType string
 // ClearHistoryRequest defines model for ClearHistoryRequest.
 type ClearHistoryRequest struct {
 	Scope ClearHistoryRequestScope `json:"scope"`
+
+	// UpTo `newest` clears up to the newest message now. `encryption` clears only the history from before the chat
+	// switched to end-to-end encryption (the plain messages); the `encryption_enabled` line and everything after
+	// it stay. `422 chat_not_encrypted` for a chat that never switched.
+	UpTo *ClearHistoryRequestUpTo `json:"up_to,omitempty"`
 }
 
 // ClearHistoryRequestScope defines model for ClearHistoryRequest.Scope.
 type ClearHistoryRequestScope string
+
+// ClearHistoryRequestUpTo `newest` clears up to the newest message now. `encryption` clears only the history from before the chat
+// switched to end-to-end encryption (the plain messages); the `encryption_enabled` line and everything after
+// it stay. `422 chat_not_encrypted` for a chat that never switched.
+type ClearHistoryRequestUpTo string
 
 // ClientSettings defines model for ClientSettings.
 type ClientSettings struct {
@@ -3433,8 +3482,8 @@ type EditMessageRequest struct {
 
 	// FrankingCommitment With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
 	// 32-byte franking key for this version of the message and put it inside the ciphertext. The server stamps it
-	// (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
-	// verified text.
+	// (`Message.franking`) so a report can later prove the text. Required with `encrypted`: without it the edit
+	// answers `422`.
 	FrankingCommitment *string `json:"franking_commitment,omitempty"`
 
 	// Mentions With `encrypted` only; replaces the message's mentions.
@@ -3519,7 +3568,7 @@ type EncryptedReaction struct {
 	// and delivers it without reading it.
 	Encrypted E2EEEnvelope `json:"encrypted"`
 
-	// Franking The server's stamp when the reaction was sent with `franking_commitment`; absent otherwise.
+	// Franking The server's stamp of the reaction's `franking_commitment`; absent only on reactions stored before it became required.
 	Franking *E2EEFranking `json:"franking,omitempty"`
 
 	// ReactionId Decimal ID as a string (Snowflake IDs exceed 2^53).
@@ -4046,6 +4095,12 @@ type Me struct {
 	CreatedAt   Timestamp `json:"created_at"`
 	DisplayName string    `json:"display_name"`
 
+	// E2eeOnboarding Whether new end-to-end encryption setups are accepted. `stopped` is the operator's emergency stop
+	// (`E2EE_ONBOARDING`): the first cross-signing upload, switching a chat, and creating an encrypted group
+	// answer `403 e2ee_onboarding_closed`, and new direct chats start plain; everything for users who already
+	// set up keeps working. Absent while the server has no end-to-end encryption.
+	E2eeOnboarding *MeE2eeOnboarding `json:"e2ee_onboarding,omitempty"`
+
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
 	//
 	// Examples: 7217400317439950848
@@ -4075,6 +4130,12 @@ type Me struct {
 	TimeZone TimeZone `json:"time_zone"`
 	Username Username `json:"username"`
 }
+
+// MeE2eeOnboarding Whether new end-to-end encryption setups are accepted. `stopped` is the operator's emergency stop
+// (`E2EE_ONBOARDING`): the first cross-signing upload, switching a chat, and creating an encrypted group
+// answer `403 e2ee_onboarding_closed`, and new direct chats start plain; everything for users who already
+// set up keeps working. Absent while the server has no end-to-end encryption.
+type MeE2eeOnboarding string
 
 // MediaKind `image` photos, `visual` photos and videos, `audio` audio files and voice messages, `voice` voice messages only,
 // `file` other files (documents, archives), `link` messages whose text or caption contains a web link.
@@ -4137,7 +4198,7 @@ type Message struct {
 	EncryptedTruncated *bool          `json:"encrypted_truncated,omitempty"`
 	ForwardedFrom      *ForwardedFrom `json:"forwarded_from"`
 
-	// Franking The server's stamp of an encrypted message sent with `franking_commitment`; absent otherwise.
+	// Franking The server's stamp of an encrypted message's `franking_commitment`; absent only on messages stored before it became required.
 	Franking *E2EEFranking `json:"franking,omitempty"`
 
 	// Id Decimal ID as a string (Snowflake IDs exceed 2^53).
@@ -5323,7 +5384,8 @@ type SendMessageRequest struct {
 	// 32-byte franking key for this message and put it inside the ciphertext. For `file` and `voice` messages
 	// the HMAC covers the Matrix canonical JSON of the whole decrypted content (caption, file names, file keys
 	// and hashes) instead of the text. The server stamps it (`Message.franking`) so a report can later prove the
-	// content. Without it the message cannot be reported with verified content.
+	// content. Required with `encrypted`: without it the send answers `422`. Messages stored before this rule
+	// may have no stamp; they cannot be reported with verified content.
 	FrankingCommitment *string `json:"franking_commitment,omitempty"`
 
 	// Location The place of a `location` message.

@@ -53,6 +53,10 @@ Groups are deleted or left with the group endpoints (`422` here).
 
 - `PUT`/`DELETE /chats/{id}/pin`. At most 10 pinned chats per user, counting only chats the user is still in (`409`); pinning twice and unpinning an unpinned chat are fine. The caller's devices get `chat_list_update`. New messages and reads do not send `chat_list_update`: `message_new` and `read` carry what a client needs to reorder its list and update the counts.
 - `POST /chats/{id}/read` with `message_id` moves the read marker forward (never back) and answers the unread count that is left. Read receipts go out as for the WebSocket `read` event, and `participants.last_read_at` is the `read_at` of the receipts.
+- **Clearing the history:** `POST /chats/{id}/clear` with `scope` (`me` or `everyone`) and `up_to` (`newest`, the default, or `encryption`).
+  - `scope: me` works for any member and moves only the caller's bound (`participants.cleared_before_message_id`). `scope: everyone` works for either member of a direct chat and for the owner and admins of a group; it moves the chat's bound (`chats.cleared_before_message_id`), removes pins and polls up to it, sends `history_cleared` to every member and deletes the messages for good (the worker's `chat-cleanup`; files are unlinked and gone after 24 h).
+  - `up_to: newest` clears up to the newest message. `up_to: encryption` clears only the plain history from before the end-to-end encryption switch: the bound is the last message id below `encrypted_since`, derived from the time (Snowflake ids hold their time). The `encryption_enabled` line and everything after it stay. A chat that never switched answers `422 chat_not_encrypted`.
+  - **Cleared by everyone (R1):** after a `scope: me` clear, the server takes the lowest bound over all members and the chat's own bound. When that floor rises above the chat's bound, the chat's bound moves up to it and the same physical clean-up runs (pins, polls, ScyllaDB rows, files, search documents) without a `history_cleared` event, since every member already stopped seeing those messages. It is one query over `participants` and applies to every chat.
 
 ## Requests folder
 

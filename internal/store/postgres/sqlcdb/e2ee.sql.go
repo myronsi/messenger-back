@@ -29,6 +29,17 @@ func (q *Queries) AckE2EEToDevice(ctx context.Context, arg AckE2EEToDeviceParams
 	return result.RowsAffected(), nil
 }
 
+const anyE2EEDeviceUserID = `-- name: AnyE2EEDeviceUserID :one
+SELECT COALESCE(device_keys->>'user_id', '')::text AS user_id FROM e2ee_devices LIMIT 1
+`
+
+func (q *Queries) AnyE2EEDeviceUserID(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, anyE2EEDeviceUserID)
+	var user_id string
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
 const bumpE2EEBackupEtag = `-- name: BumpE2EEBackupEtag :one
 UPDATE e2ee_backup_versions SET etag = etag + 1 WHERE user_id = $1 AND version = $2 RETURNING etag
 `

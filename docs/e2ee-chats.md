@@ -19,10 +19,19 @@ Milestone 2 of end-to-end encryption: a direct chat can switch to Megolm, after 
 | not a member | `404 not_found` |
 | a channel | `409 conflict` (groups: [e2ee-groups.md](e2ee-groups.md#switching-an-existing-group)) |
 | a member has no master cross-signing key or no current key backup version | `409 e2ee_not_ready` |
+| onboarding is stopped (`E2EE_ONBOARDING=stopped`, [below](#emergency-stop)) | `403 e2ee_onboarding_closed` |
 | ready | `200`, the chat with `encrypted_since` |
 | already switched | `200`, the chat unchanged, nothing sent again |
 
 The switch is one-way for a direct chat and is stored as `chats.encrypted_since` (a check constraint allows it only on direct chats and groups that are not channels). On the switch the server writes a system line `encryption_enabled` and sends `chat_list_update` to both members. Existing direct chats switch the same way once both members finished setup.
+
+### Old history
+
+The plain messages from before the switch stay readable to the server. `POST /chats/{chat_id}/clear` with `up_to: encryption` removes them and keeps the `encryption_enabled` line and everything after it ([chats.md](chats.md#pins-and-reading), same roles as any clear). With `scope: everyone` they are deleted for good; with `scope: me` they are deleted once every member cleared them.
+
+### Search
+
+The shared switch (direct chats and groups) emits the internal event `chat.encryption_enabled`. The search indexer removes the chat's documents on it and once more after the grace period, and a one-time backfill at worker start removes those of chats that switched earlier ([search.md](search.md#keeping-it-current)). Encrypted messages were never indexed.
 
 ## New chats, Saved Messages and requests
 
@@ -137,12 +146,36 @@ The server cannot read an encrypted message, so a report proves its text with me
 
 The server key comes from `E2EE_FRANKING_KEY` (`<key id>:<base64 key>`, at least 32 bytes). To rotate, set a new
 key with a new id and move the old one to `E2EE_FRANKING_OLD_KEYS`, so stamps made with it still verify. Without a
-key the server stamps nothing: sending still works, but such messages cannot be reported with verified text. A
-message sent without `franking_commitment` cannot either.
+key the server stamps nothing: sending still works, but such messages cannot be reported with verified text.
+
+`franking_commitment` is required (`422` without it) on every encrypted send, edit, reaction, imported message and
+encrypted request (L26). Messages and reactions stored before the rule keep no stamp and stay not reportable with
+text.
 
 The plaintext the commitment covers is the decrypted text exactly as the sender's client sent it (the `body` of the
 Megolm event). For `file` and `voice` messages it is the canonical JSON of the whole content, and the report sends
 `content` instead of `text` ([e2ee-media.md](e2ee-media.md#reported-files)).
+
+## Emergency stop
+
+`E2EE_ONBOARDING` (`open`, the default, or `stopped`; it only matters while `E2EE_SERVER_NAME` is set) lets the
+operator stop new end-to-end encryption without a deploy of the clients. While stopped:
+
+- the first cross-signing upload (`POST /e2ee/keys/device-signing/upload` for a user with no master key), the
+  switch of a direct chat or a group, and `POST /groups` with `encrypted` answer `403 e2ee_onboarding_closed`;
+- new direct chats, Saved Messages and requests start plain;
+- `GET /me` shows `e2ee_onboarding: stopped`, so the apps hide the setup offer.
+
+Nothing for users who already set up is blocked: their key uploads, backups, to-device messages, encrypted sends,
+imports, and requests that already reserved an encrypted chat keep working. The API logs a warning at start while
+it is stopped.
+
+## Server name pin
+
+`E2EE_SERVER_NAME` is part of every Matrix user id inside every signed key. At start the API reads one stored device
+key and refuses to start when the server part of its `user_id` differs from `E2EE_SERVER_NAME`; the error names both
+values. With no stored keys it starts. With `E2EE_SERVER_NAME` empty the check does not run (the key server is off).
+`E2EE_FRANKING_KEY` or `E2EE_ONBOARDING` set while `E2EE_SERVER_NAME` is empty gives a warning at start (L27).
 
 ## What the server skips
 

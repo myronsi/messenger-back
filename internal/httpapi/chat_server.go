@@ -159,8 +159,12 @@ func serviceError(w http.ResponseWriter, r *http.Request, log *slog.Logger, what
 		notImplemented(w, r)
 	case errors.Is(err, chats.ErrE2EENotReady):
 		WriteProblem(w, http.StatusConflict, ErrorCodeE2eeNotReady, details()...)
+	case errors.Is(err, chats.ErrOnboardingClosed):
+		WriteProblem(w, http.StatusForbidden, ErrorCodeE2eeOnboardingClosed, details()...)
 	case errors.Is(err, chats.ErrChatPublic):
 		WriteProblem(w, http.StatusConflict, ErrorCodeChatPublic, details()...)
+	case errors.Is(err, chats.ErrClearNotEncrypted):
+		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeChatNotEncrypted, details()...)
 	case errors.Is(err, chats.ErrChatEncrypted):
 		WriteProblem(w, http.StatusConflict, ErrorCodeChatEncrypted, details()...)
 	case errors.Is(err, chats.ErrBadCursor):
@@ -359,7 +363,15 @@ func (c *ChatServer) ClearChatHistory(w http.ResponseWriter, r *http.Request, ch
 		WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "scope", Message: "must be me or everyone"})
 		return
 	}
-	if err := c.o.Service.ClearHistory(r.Context(), p.UserID, id, string(body.Scope)); err != nil {
+	upTo := chats.ClearUpToNewest
+	if body.UpTo != nil {
+		if !body.UpTo.Valid() {
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "up_to", Message: "must be newest or encryption"})
+			return
+		}
+		upTo = string(*body.UpTo)
+	}
+	if err := c.o.Service.ClearHistoryUpTo(r.Context(), p.UserID, id, string(body.Scope), upTo); err != nil {
 		serviceError(w, r, c.o.Log, "clear chat history", err)
 		return
 	}

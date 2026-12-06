@@ -101,7 +101,7 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 		t.Fatalf("plain send: %d %s", r.Code, r.Body)
 	}
 	env := map[string]any{"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "aGVsbG8", "session_id": "s1", "sender_key": "k1", "device_id": e.sessionID(t, alice)}
-	sent := send(alice, map[string]any{"client_temp_id": "enc", "type": "text", "encrypted": env})
+	sent := send(alice, map[string]any{"client_temp_id": "enc", "type": "text", "encrypted": env, "franking_commitment": testCommitment})
 	if sent.Code != http.StatusCreated || sent.json()["content"] != nil {
 		t.Fatalf("encrypted send: %d %s", sent.Code, sent.Body)
 	}
@@ -110,7 +110,7 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 	}
 	msgID := sent.json()["id"].(string)
 	answer := send(bob, map[string]any{"client_temp_id": "re", "type": "text", "reply_to": msgID,
-		"encrypted": map[string]any{"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "cmU", "session_id": "s2", "sender_key": "k2", "device_id": e.sessionID(t, bob)}})
+		"encrypted": map[string]any{"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "cmU", "session_id": "s2", "sender_key": "k2", "device_id": e.sessionID(t, bob)}, "franking_commitment": testCommitment})
 	if answer.Code != http.StatusCreated {
 		t.Fatalf("encrypted reply: %d %s", answer.Code, answer.Body)
 	}
@@ -119,7 +119,7 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 			t.Fatalf("reply preview: %v", preview)
 		}
 	}
-	if r := send(bob, map[string]any{"client_temp_id": "spoof", "type": "text", "encrypted": env}); r.Code != http.StatusUnprocessableEntity {
+	if r := send(bob, map[string]any{"client_temp_id": "spoof", "type": "text", "encrypted": env, "franking_commitment": testCommitment}); r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("someone else's device: %d %s", r.Code, r.Body)
 	}
 
@@ -153,13 +153,13 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 		t.Fatalf("empty edit: %d %s", r.Code, r.Body)
 	}
 	env["ciphertext"] = "bmV3"
-	edited := edit(alice, map[string]any{"encrypted": env})
+	edited := edit(alice, map[string]any{"encrypted": env, "franking_commitment": testCommitment})
 	if got, _ := edited.json()["encrypted"].(map[string]any); edited.Code != http.StatusOK || got["ciphertext"] != "bmV3" || edited.json()["edited_at"] == nil {
 		t.Fatalf("encrypted edit: %d %s", edited.Code, edited.Body)
 	}
 
 	group := e.group(t, alice, "G", bob)
-	if r := e.do(t, request{method: http.MethodPost, path: "/chats/" + group + "/messages", token: alice.access, body: map[string]any{"client_temp_id": "g", "type": "text", "encrypted": env}}); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
+	if r := e.do(t, request{method: http.MethodPost, path: "/chats/" + group + "/messages", token: alice.access, body: map[string]any{"client_temp_id": "g", "type": "text", "encrypted": env, "franking_commitment": testCommitment}}); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
 		t.Fatalf("envelope to a plain chat: %d %s", r.Code, r.Body)
 	}
 }

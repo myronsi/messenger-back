@@ -695,6 +695,35 @@ func (q *Queries) ListDirectPeers(ctx context.Context, userID int64) ([]ListDire
 	return items, nil
 }
 
+const listEncryptedChatIDs = `-- name: ListEncryptedChatIDs :many
+SELECT id FROM chats WHERE encrypted_since IS NOT NULL AND id > $1 ORDER BY id LIMIT $2
+`
+
+type ListEncryptedChatIDsParams struct {
+	AfterID int64
+	MaxRows int32
+}
+
+func (q *Queries) ListEncryptedChatIDs(ctx context.Context, arg ListEncryptedChatIDsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listEncryptedChatIDs, arg.AfterID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOtherParticipants = `-- name: ListOtherParticipants :many
 SELECT chat_id, user_id, last_read_message_id, last_read_at, is_request
 FROM participants
@@ -970,6 +999,26 @@ func (q *Queries) PinChat(ctx context.Context, arg PinChatParams) (int64, error)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const raiseClearedFloor = `-- name: RaiseClearedFloor :one
+UPDATE chats c
+SET cleared_before_message_id = f.floor
+FROM (
+    SELECT MIN(GREATEST(COALESCE(p.cleared_before_message_id, 0), COALESCE(ch.cleared_before_message_id, 0)))::bigint AS floor
+    FROM participants p
+    JOIN chats ch ON ch.id = p.chat_id
+    WHERE p.chat_id = $1
+) f
+WHERE c.id = $1 AND f.floor > COALESCE(c.cleared_before_message_id, 0)
+RETURNING f.floor
+`
+
+func (q *Queries) RaiseClearedFloor(ctx context.Context, chatID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, raiseClearedFloor, chatID)
+	var floor int64
+	err := row.Scan(&floor)
+	return floor, err
 }
 
 const respondToRequest = `-- name: RespondToRequest :execrows

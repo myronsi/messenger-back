@@ -57,7 +57,7 @@ func (s *Service) ReactEncrypted(ctx context.Context, userID, chatID, messageID 
 	if err := r.Envelope.validate(r.SessionID); err != nil {
 		return 0, err
 	}
-	if err := validCommitment(r.FrankingCommitment); err != nil {
+	if err := requireCommitment(r.FrankingCommitment); err != nil {
 		return 0, err
 	}
 	chat, err := s.reactionTarget(ctx, userID, chatID, messageID)

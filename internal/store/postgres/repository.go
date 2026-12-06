@@ -389,6 +389,8 @@ type ChatRepository interface {
 	// Delete removes the chat and returns the object-storage keys of its attachments.
 	Delete(ctx context.Context, chatID int64) (attachmentKeys []string, err error)
 
+	RaiseClearedFloor(ctx context.Context, chatID int64) (floor int64, raised bool, err error)
+	EncryptedChatIDs(ctx context.Context, afterID int64, limit int) ([]int64, error)
 	// OpenDirect is CreateDirect that also closes the pair's pending direct-message requests and returns them.
 	OpenDirect(ctx context.Context, creatorID, otherID int64, otherAsRequest, ready bool, want *bool) (chat Chat, created bool, closed []ApprovalRequest, err error)
 	// DirectBetween returns the direct chat of two users (ErrNotFound when they have none).

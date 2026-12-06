@@ -33,7 +33,7 @@ type sealedEnv struct {
 
 func (e sealedEnv) poll(chatID, sender int64, temp string, p messages.SealedPollInput) (scylla.Message, error) {
 	env := envelope(e.device, temp)
-	sent, err := e.f.svc.Send(context.Background(), messages.SendRequest{ChatID: chatID, SenderID: sender, ClientTempID: temp, Type: scylla.TypePoll, Encrypted: &env, SessionID: e.device, SealedPoll: &p})
+	sent, err := e.f.svc.Send(context.Background(), messages.SendRequest{ChatID: chatID, SenderID: sender, ClientTempID: temp, Type: scylla.TypePoll, Encrypted: &env, SessionID: e.device, FrankingCommitment: testCommitment, SealedPoll: &p})
 	return sent.Message, err
 }
 
@@ -94,10 +94,10 @@ func TestSealedPollSendChecks(t *testing.T) {
 		t.Fatalf("sealed_poll without an envelope: %v", err)
 	}
 	env := envelope(e.device, "no sealed")
-	if _, err := f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: "ns", Type: scylla.TypePoll, Encrypted: &env, SessionID: e.device}); !errors.Is(err, messages.ErrInvalid) {
+	if _, err := f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: "ns", Type: scylla.TypePoll, Encrypted: &env, SessionID: e.device, FrankingCommitment: testCommitment}); !errors.Is(err, messages.ErrInvalid) {
 		t.Fatalf("encrypted poll without sealed_poll: %v", err)
 	}
-	if _, err := f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: "nt", Type: scylla.TypeText, Encrypted: &env, SessionID: e.device, SealedPoll: &messages.SealedPollInput{}}); !errors.Is(err, messages.ErrInvalid) {
+	if _, err := f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: "nt", Type: scylla.TypeText, Encrypted: &env, SessionID: e.device, FrankingCommitment: testCommitment, SealedPoll: &messages.SealedPollInput{}}); !errors.Is(err, messages.ErrInvalid) {
 		t.Fatalf("sealed_poll on a text message: %v", err)
 	}
 
@@ -113,7 +113,7 @@ func TestSealedPollSendChecks(t *testing.T) {
 	if !p.Encrypted || p.Question != "" || p.Options != nil || p.RevealKey == nil || *p.RevealKey != key || p.CloseAt == nil || m.Content != nil || m.Envelope == nil {
 		t.Fatalf("stored poll %+v message %+v", p, m)
 	}
-	if _, err := f.svc.EditEncrypted(ctx, alice, chat.ID, m.ID, messages.EncryptedEdit{Envelope: envelope(e.device, "edit"), SessionID: e.device}); !errors.Is(err, messages.ErrForbidden) {
+	if _, err := f.svc.EditEncrypted(ctx, alice, chat.ID, m.ID, messages.EncryptedEdit{Envelope: envelope(e.device, "edit"), SessionID: e.device, FrankingCommitment: testCommitment}); !errors.Is(err, messages.ErrForbidden) {
 		t.Fatalf("envelope edit of a poll: %v", err)
 	}
 }

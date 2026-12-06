@@ -36,6 +36,7 @@ type fixture struct {
 	t       *testing.T
 	pg      *postgres.Store
 	msgs    *messages.Service
+	legacy  *messages.Service
 	svc     *contentreports.Service
 	metrics *counter
 	now     time.Time
@@ -46,12 +47,14 @@ func newFixture(t *testing.T) *fixture {
 	pg := testenv.Postgres(t)
 	rd, prefix := testenv.Redis(t)
 	gen, _ := ids.NewGenerator(1)
-	msgs := messages.New(messages.Deps{
+	deps := messages.Deps{
 		Messages: scylla.NewMessages(testenv.Scylla(t), 10*time.Second), Store: pg,
 		Members: redis.NewMembers(rd.Client(), prefix, time.Minute), Unread: redis.NewUnread(rd.Client(), prefix),
 		Dedup: redis.NewDedup(rd.Client(), prefix, 0), IDs: gen, Franking: testFranking(t),
-	})
-	f := &fixture{t: t, pg: pg, msgs: msgs, metrics: &counter{}, now: time.Now()}
+	}
+	msgs := messages.New(deps)
+	deps.Franking = nil
+	f := &fixture{t: t, pg: pg, msgs: msgs, legacy: messages.New(deps), metrics: &counter{}, now: time.Now()}
 	f.svc = contentreports.New(contentreports.Deps{Store: pg, Messages: msgs, Metrics: f.metrics, Franking: testFranking(t), Now: func() time.Time { return f.now }})
 	return f
 }

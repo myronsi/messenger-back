@@ -35,7 +35,7 @@ func (f *fixture) encryptGroup(chatID int64) {
 func (f *fixture) encryptedSend(chatID, sender int64, device uuid.UUID, temp string) scylla.Message {
 	f.t.Helper()
 	env := envelope(device, temp)
-	sent, err := f.svc.Send(context.Background(), messages.SendRequest{ChatID: chatID, SenderID: sender, ClientTempID: temp, Type: scylla.TypeText, Encrypted: &env, SessionID: device})
+	sent, err := f.svc.Send(context.Background(), messages.SendRequest{ChatID: chatID, SenderID: sender, ClientTempID: temp, Type: scylla.TypeText, Encrypted: &env, SessionID: device, FrankingCommitment: testCommitment})
 	if err != nil {
 		f.t.Fatalf("encrypted send: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestEncryptedReactions(t *testing.T) {
 	}
 	device := uuid.New()
 	react := func(user, messageID int64) (int64, error) {
-		return f.svc.ReactEncrypted(ctx, user, group.ID, messageID, messages.EncryptedReaction{Envelope: envelope(device, "👍"), SessionID: device})
+		return f.svc.ReactEncrypted(ctx, user, group.ID, messageID, messages.EncryptedReaction{Envelope: envelope(device, "👍"), SessionID: device, FrankingCommitment: testCommitment})
 	}
 
 	before := f.send(group.ID, alice, "plain", "before")
@@ -232,7 +232,7 @@ func TestEncryptedStickersAndAppForwards(t *testing.T) {
 	sticker := f.ownSticker(alice)
 
 	stickerReq := func(chatID int64, temp string, id int64) messages.SendRequest {
-		return messages.SendRequest{ChatID: chatID, SenderID: alice, ClientTempID: temp, Type: scylla.TypeSticker, StickerID: &id, Encrypted: &env, SessionID: device}
+		return messages.SendRequest{ChatID: chatID, SenderID: alice, ClientTempID: temp, Type: scylla.TypeSticker, StickerID: &id, Encrypted: &env, SessionID: device, FrankingCommitment: testCommitment}
 	}
 	sent, err := f.svc.Send(ctx, stickerReq(chat.ID, "st", sticker))
 	if err != nil {
@@ -253,7 +253,7 @@ func TestEncryptedStickersAndAppForwards(t *testing.T) {
 
 	upload := f.encryptedUpload(carol)
 	carolEnv := envelope(device, "photo")
-	original, err := f.svc.Send(ctx, messages.SendRequest{ChatID: source.ID, SenderID: carol, ClientTempID: "src", Type: scylla.TypeFile, AttachmentID: &upload, Encrypted: &carolEnv, SessionID: device})
+	original, err := f.svc.Send(ctx, messages.SendRequest{ChatID: source.ID, SenderID: carol, ClientTempID: "src", Type: scylla.TypeFile, AttachmentID: &upload, Encrypted: &carolEnv, SessionID: device, FrankingCommitment: testCommitment})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestEncryptedStickersAndAppForwards(t *testing.T) {
 		if attachment != nil {
 			typ = scylla.TypeFile
 		}
-		return f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: temp, Type: typ, AttachmentID: attachment, Encrypted: &env, SessionID: device, ForwardedFrom: &from})
+		return f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: temp, Type: typ, AttachmentID: attachment, Encrypted: &env, SessionID: device, ForwardedFrom: &from, FrankingCommitment: testCommitment})
 	}
 	copied, err := forward("fw", messages.ForwardRef{ChatID: source.ID, MessageID: original.Message.ID}, &upload)
 	if err != nil {

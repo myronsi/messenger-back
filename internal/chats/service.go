@@ -17,6 +17,7 @@ import (
 
 	"github.com/myronsi/messenger-back/internal/audience"
 	"github.com/myronsi/messenger-back/internal/events"
+	"github.com/myronsi/messenger-back/internal/ids"
 	"github.com/myronsi/messenger-back/internal/messages"
 	"github.com/myronsi/messenger-back/internal/moderation"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
@@ -1038,12 +1039,22 @@ func (s *Service) DeleteForMe(ctx context.Context, userID, chatID int64) error {
 }
 
 func (s *Service) ClearHistory(ctx context.Context, userID, chatID int64, scope string) error {
+	return s.ClearHistoryUpTo(ctx, userID, chatID, scope, ClearUpToNewest)
+}
+
+func (s *Service) ClearHistoryUpTo(ctx context.Context, userID, chatID int64, scope, upTo string) error {
 	if scope != ClearForMe && scope != ClearForEveryone {
 		return fmt.Errorf("%w: scope must be me or everyone", ErrInvalid)
+	}
+	if upTo != ClearUpToNewest && upTo != ClearUpToEncryption {
+		return fmt.Errorf("%w: up_to must be newest or encryption", ErrInvalid)
 	}
 	e, err := s.d.Store.Chats().Entry(ctx, userID, chatID)
 	if err != nil {
 		return notFoundOr(err)
+	}
+	if upTo == ClearUpToEncryption && e.Chat.EncryptedSince == nil {
+		return ErrClearNotEncrypted
 	}
 	if scope == ClearForEveryone && e.Chat.Type == postgres.ChatGroup && e.Role != postgres.RoleOwner && e.Role != postgres.RoleAdmin {
 		return fmt.Errorf("%w: only the owner and admins can clear a group for everyone", ErrForbidden)
@@ -1052,6 +1063,12 @@ func (s *Service) ClearHistory(ctx context.Context, userID, chatID int64, scope 
 		return nil
 	}
 	bound := *e.Chat.LastMessageID
+	if upTo == ClearUpToEncryption {
+		bound = min(bound, ids.MinAt(*e.Chat.EncryptedSince)-1)
+		if bound <= 0 {
+			return nil
+		}
+	}
 	recipients := []int64{userID}
 	if scope == ClearForEveryone {
 		ps, err := s.d.Store.Chats().Participants(ctx, chatID)
@@ -1078,6 +1095,7 @@ func (s *Service) ClearHistory(ctx context.Context, userID, chatID int64, scope 
 		if err := s.d.Store.MessagePins().ClearUserPins(context.WithoutCancel(ctx), userID, chatID, bound); err != nil {
 			s.d.Log.WarnContext(ctx, "clear own pins", "error", err, "chat_id", chatID)
 		}
+		s.purgeClearedByAll(context.WithoutCancel(ctx), chatID)
 	}
 	if err := s.d.Unread.Forget(ctx, chatID, recipients...); err != nil {
 		s.d.Log.WarnContext(ctx, "forget unread", "error", err)

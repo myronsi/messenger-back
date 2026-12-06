@@ -84,6 +84,8 @@ type Indexer struct {
 	settle    time.Duration
 	deletions ChatDeletions
 	polls     Polls
+	grace     time.Duration
+	now       func() time.Time
 }
 
 type Polls interface {
@@ -109,7 +111,12 @@ func NewIndexer(ix *Index, msgs Messages, files Attachments, log *slog.Logger) *
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Indexer{ix: ix, msgs: msgs, files: files, log: log, settle: rebuildSettle}
+	return &Indexer{ix: ix, msgs: msgs, files: files, log: log, settle: rebuildSettle, now: time.Now}
+}
+
+func (in *Indexer) WithGrace(d time.Duration) *Indexer {
+	in.grace = d
+	return in
 }
 
 // WithSettle changes how long a rebuild waits for the other indexers to notice it (tests, or a single worker).
@@ -218,7 +225,7 @@ func (in *Indexer) Handle(ctx context.Context, entry redis.Entry) error {
 			err = in.delete(ctx, target, e.MessageID)
 		case events.MessageHidden:
 			err = in.hide(ctx, target, e.MessageID, e.UserID)
-		case events.ChatDeleted:
+		case events.ChatDeleted, events.EncryptionEnabled:
 			err = in.dropChat(ctx, target, e.ChatID)
 		case events.HistoryCleared:
 			err = in.dropHistory(ctx, target, e.ChatID, e.MessageID)
@@ -230,6 +237,12 @@ func (in *Indexer) Handle(ctx context.Context, entry redis.Entry) error {
 		if err != nil {
 			return err
 		}
+	}
+	if e.Type == events.EncryptionEnabled && e.ChatID != 0 {
+		if wait := e.At.Add(in.grace).Sub(in.now()); wait > 0 {
+			return redis.RetryLater{After: wait}
+		}
+		return nil
 	}
 	if e.Type == events.ChatDeleted && e.ChatID != 0 && in.deletions != nil {
 		return in.deletions.SearchDropped(ctx, e.ChatID)
