@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.80
+  version: 2.1.0-alpha.81
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2320,7 +2320,7 @@ paths:
         and both have a key backup version. It sends `chat_list_update` to both members.
 
         A group (`docs/e2ee-groups.md`): only the owner, who must be ready. The group must not be a channel, must
-        have at most 1,000 members, must have no public name and must never have been switched off. Members who
+        have at most 500 members, must have no public name and must never have been switched off. Members who
         are not ready stay members: each gets `e2ee_setup_needed` (event and push) and `Group.my_history_pending`.
         It sends `group_updated`. Check first with `GET /chats/{chat_id}/encryption/preview`.
 
@@ -2341,7 +2341,7 @@ paths:
         "409":
           description: |
             `e2ee_not_ready` when a member of a direct chat, or the owner of a group, has not finished setup;
-            `limit_reached` for a group of more than 1,000 members; `chat_public` for a group with a public name;
+            `limit_reached` for a group of more than 500 members; `chat_public` for a group with a public name;
             `conflict` for a channel or a group that was switched off.
           content:
             application/problem+json:
@@ -3572,7 +3572,7 @@ paths:
         Members whose `group_invites` setting requires approval get an approval request instead of being added.
         If any of them does not allow invitations from the caller at all, nothing is created (`403`). With
         `encrypted`, members who have not finished end-to-end encryption setup get an invitation instead too, and
-        the group holds at most 1,000 members (`docs/e2ee-groups.md`); `409 e2ee_not_ready` while the caller has not
+        the group holds at most 500 members (`docs/e2ee-groups.md`); `409 e2ee_not_ready` while the caller has not
         finished setup; `403 e2ee_onboarding_closed` while the operator stopped onboarding (`Me.e2ee_onboarding`).
       requestBody:
         required: true
@@ -3772,7 +3772,7 @@ paths:
       operationId: addGroupParticipant
       summary: Add a participant
       description: |
-        `409` `limit_reached` when the group already has 10,000 members (1,000 while end-to-end encrypted); `409`
+        `409` `limit_reached` when the group already has 10,000 members (500 while end-to-end encrypted); `409`
         `conflict` when the user is a member already. A user who has not finished end-to-end encryption setup gets
         an invitation to an encrypted group instead of being added.
       requestBody:
@@ -4343,7 +4343,7 @@ paths:
         Joins directly and posts a `member_joined` system message (not in a channel). A member gets the chat back
         without a change. `404` for an unknown, revoked, expired or used-up link; `403` `forbidden` when banned from
         the group; `403` `account_restricted` (`join_by_link`) at `restricted` or above; `409` `limit_reached` when
-        the group already has 10,000 members (1,000 while end-to-end encrypted); `409` `e2ee_not_ready` for an
+        the group already has 10,000 members (500 while end-to-end encrypted); `409` `e2ee_not_ready` for an
         encrypted group while the caller has not finished end-to-end encryption setup. At most 20 joins by link or
         public name per hour (`429`).
       responses:

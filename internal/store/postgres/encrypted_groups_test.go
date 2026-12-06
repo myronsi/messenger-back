@@ -197,7 +197,7 @@ func TestEncryptedGroupCapAndReadiness(t *testing.T) {
 	}
 	bulkMembers(t, s, big.ID, "huge", MaxEncryptedGroupMembers)
 	if _, _, _, err := s.Chats().EncryptGroupAs(ctx, big.ID, owner.ID); !errors.Is(err, ErrGroupFull) {
-		t.Fatalf("switch a group of 1,001: %v", err)
+		t.Fatalf("switch a group over the cap: %v", err)
 	}
 
 	channel, err := s.Chats().CreateGroup(ctx, NewGroup{OwnerID: owner.ID, Name: "News", Mode: ModeChannel})

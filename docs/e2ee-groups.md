@@ -15,7 +15,7 @@ membership guard use it.
 
 | Rule | Answer |
 |---|---|
-| more than 1,000 members (create, add, accept an invitation, join by link) | `409 limit_reached` |
+| more than 500 members (create, add, accept an invitation, join by link) | `409 limit_reached` |
 | a user who is not ready is added, or is in `member_ids` of a new encrypted group | an invitation instead (approval request) |
 | a user who is not ready accepts an invitation or joins by link | `409 e2ee_not_ready` |
 | members who were already in the group when it switched | stay members, whether ready or not |
@@ -24,7 +24,8 @@ membership guard use it.
 | a channel | can never be encrypted |
 
 The cap and the readiness check run inside the store transaction that adds the member, so every way into a group
-is covered. A check constraint keeps public names off encrypted groups.
+is covered. The cap was 1,000 until the M4 measurement (key share after a leave too slow at 1,000); a group that
+already has more members keeps them, and nobody new joins until it is below 500. A check constraint keeps public names off encrypted groups.
 
 ## Creating an encrypted group
 
@@ -47,7 +48,7 @@ is covered. A check constraint keeps public names off encrypted groups.
 | the owner is not ready | `409 e2ee_not_ready` |
 | a channel, or a group that was switched off before | `409 conflict` |
 | a public name | `409 chat_public` |
-| more than 1,000 members | `409 limit_reached` |
+| more than 500 members | `409 limit_reached` |
 | allowed | `200`, the chat with `encrypted_since` |
 | already encrypted | `200`, unchanged, nothing sent again |
 
