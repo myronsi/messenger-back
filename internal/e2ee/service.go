@@ -941,13 +941,9 @@ func (s *Service) SendToDevice(ctx context.Context, p Principal, eventType, txnI
 			if len(content) > s.cfg.MaxToDeviceBytes {
 				return invalid("a message is too large")
 			}
-			obj, err := decodeObject(content)
+			stored, err := storedObject(content)
 			if err != nil {
 				return invalid("message content must be an object")
-			}
-			stored, err := canonical(obj)
-			if err != nil {
-				return invalid("message content cannot be encoded")
 			}
 			if dev == "*" {
 				for _, session := range byUser[uid] {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 )
 
 var errSignature = errors.New("invalid signature")
@@ -25,6 +26,26 @@ func decodeObject(raw json.RawMessage) (map[string]any, error) {
 		return nil, errors.New("trailing data")
 	}
 	return obj, nil
+}
+
+func storedObject(raw json.RawMessage) ([]byte, error) {
+	if bytes.IndexByte(raw, '\\') >= 0 || !utf8.Valid(raw) {
+		obj, err := decodeObject(raw)
+		if err != nil {
+			return nil, err
+		}
+		return canonical(obj)
+	}
+	var buf bytes.Buffer
+	buf.Grow(len(raw))
+	if err := json.Compact(&buf, raw); err != nil {
+		return nil, err
+	}
+	out := buf.Bytes()
+	if len(out) == 0 || out[0] != '{' {
+		return nil, errors.New("not an object")
+	}
+	return out, nil
 }
 
 func canonical(v any) ([]byte, error) {
