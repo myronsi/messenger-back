@@ -43,7 +43,7 @@ Every script fails when it measured nothing: a ticket that could not be had, a s
 
 ## Encrypted group of 1,000 (E2EE milestone 4)
 
-The milestone 4 measurement (a member leaves an encrypted group of 1,000) needs members whose keys look real to the senders' `OlmMachine`, but who never run an app. `-e2ee-group N` seeds them instead of direct chats. It needs `E2EE_SERVER_NAME`.
+The milestone 4 measurement (a member leaves an encrypted group of 1,000) needs members whose keys look real to the senders' `OlmMachine`, but who never run an app. `-e2ee-group N` seeds them instead of direct chats. It needs `E2EE_SERVER_NAME`. The seed writes the groups straight into the database and allows up to 1,000 members, above the API cap of 500 for encrypted groups, so the measurement can still run at 1,000; a switch group of more than 500 cannot be switched through the API (`409 limit_reached`), its preview still works.
 
 ```sh
 LOADTEST_PASSWORD=… go run ./loadtest/seed -e2ee-group 1000 -unready 300 -out loadtest/e2ee-group.json

@@ -13,7 +13,7 @@ import (
 
 const (
 	MaxGroupMembers          = 10000
-	MaxEncryptedGroupMembers = 1000
+	MaxEncryptedGroupMembers = 500
 )
 
 func requireRoom(ctx context.Context, q *sqlcdb.Queries, chatID, userID int64) error {
