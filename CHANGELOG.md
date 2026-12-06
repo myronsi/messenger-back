@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.1](https://github.com/myronsi/messenger-back/compare/v1.54.0...v1.54.1) (2026-12-06)
+
+
+### Performance Improvements
+
+* **e2ee:** about 27 % less CPU per to-device share (M4 round 2) ([#336](https://github.com/myronsi/messenger-back/issues/336)) ([ca01cc7](https://github.com/myronsi/messenger-back/commit/ca01cc7ae3608eafa4de33b834cb139ee8d75b50))
+
 ## [1.54.0](https://github.com/myronsi/messenger-back/compare/v1.53.0...v1.54.0) (2026-12-06)
 
 
