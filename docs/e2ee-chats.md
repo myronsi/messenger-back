@@ -140,8 +140,11 @@ The server cannot read an encrypted message, so a report proves its text with me
 3. A report (`POST /chats/{chat_id}/messages/{message_id}/report`) sends `franked`: the text and franking key of
    the reported message and of up to 5 messages before and after it that the reporter decrypted. For each the
    server checks that the message is in the report, that its stored tag is valid for this chat, sender, message and
-   time, and that `HMAC-SHA-256(franking key, text)` equals the commitment. Any failure answers `422` (field
-   `franked`), so nothing unverified is saved.
+   time, and that `HMAC-SHA-256(franking key, text)` equals the commitment. A message whose decrypted content is
+   not plain `m.text` (a file, voice message, poll, sticker, location, contact or import header) sends `content`
+   instead of `text`: the sender committed to its Matrix canonical JSON, so the server checks that, and keeps its
+   `body` as the text (files: [e2ee-media.md](e2ee-media.md#reported-files)). Any failure answers `422` (field `franked`),
+   so nothing unverified is saved.
 4. The report copy marks encrypted messages with `encrypted: true`; checked ones carry their text and
    `verified: true`. messenger-moderation shows them as verified content; an encrypted message without checked
    text shows no text.

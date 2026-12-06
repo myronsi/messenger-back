@@ -3680,12 +3680,15 @@ type ForwardedFrom struct {
 	SenderName string `json:"sender_name"`
 }
 
-// FrankedMessage `text` for a `text` message, `content` for a `file` or `voice` message.
+// FrankedMessage `text` for a plain `m.text` message, `content` for every other sealed content: a `file` or `voice` message,
+// and a poll, sticker, location, contact or import header. Only a `text` message may send `text`.
 type FrankedMessage struct {
-	// Content The whole decrypted content of a `file` or `voice` message (`docs/e2ee-media.md`), which the server checks
-	// in Matrix canonical JSON. For the reported message the server keeps the keys of its files (not of
-	// thumbnails or display copies) wrapped, only while the report is open, so moderators can see them; for the
-	// other messages it keeps only caption and file names.
+	// Content The whole decrypted content (without the franking key), which the server checks in Matrix canonical JSON,
+	// the same bytes the sender committed to. Any message type may send it. For a `file` or `voice` message
+	// (`docs/e2ee-media.md`) the server keeps the keys of the reported message's files (not of thumbnails or
+	// display copies) wrapped, only while the report is open, so moderators can see them; for the other messages
+	// it keeps only caption and file names. For any other content it keeps `body` (at most 4096 characters) as
+	// the verified text; content without a string `body` answers `422`.
 	Content *map[string]interface{} `json:"content,omitempty"`
 
 	// FrankingKey The 32-byte franking key from inside the ciphertext, unpadded base64.

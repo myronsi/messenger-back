@@ -2,6 +2,14 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.86
+
+- `FrankedMessage.content` is accepted for every message type, not only `file` and `voice`: sealed polls, stickers,
+  locations, contacts and import headers send their whole decrypted content, which the server checks in canonical
+  JSON (the bytes the sender committed to) and whose `body` becomes the verified text. Before, such an entry (the
+  reported message or one of its neighbours) failed the whole report with `422`. `text` stays for `text` messages
+  only. Descriptions only.
+
 ## 2.1.0-alpha.85
 
 - `ApprovalRequest.preview_franking` (`E2EERequestFranking`: `commitment`): an encrypted direct-message request now
