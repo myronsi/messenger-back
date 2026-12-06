@@ -33,6 +33,10 @@ func presentChatImport(ci messages.ChatImport) ChatImport {
 		t := utc(*ci.FinishedAt)
 		out.FinishedAt = &t
 	}
+	if id, ok := ci.HeaderMessageID(); ok {
+		h := FormatID(id)
+		out.HeaderMessageId = &h
+	}
 	for i, s := range ci.Senders {
 		out.Senders[i] = presentImportSender(s)
 	}
