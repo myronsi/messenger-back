@@ -1,6 +1,6 @@
 # Load tests
 
-k6 scripts in `loadtest/` measure the targets of #55 against a running stack. They need users with tokens, which `loadtest/seed` creates; run everything against a test or staging environment, never production. The seed refuses to run unless `APP_ENV=test`, or `-allow-env <env>` names the environment it is meant for (staging, which runs with `APP_ENV=production`, needs `-allow-env production` and a deliberate shell).
+k6 scripts in `loadtest/` measure the targets of #55 against a running stack. They need users with tokens, which `loadtest/seed` creates (it also seeds the encrypted group of 1,000 for the E2EE measurement, below); run everything against a test or staging environment, never production. The seed refuses to run unless `APP_ENV=test`, or `-allow-env <env>` names the environment it is meant for (staging, which runs with `APP_ENV=production`, needs `-allow-env production` and a deliberate shell).
 
 | Script | Measures | Target |
 |---|---|---|
@@ -40,6 +40,41 @@ k6 scripts in `loadtest/` measure the targets of #55 against a running stack. Th
    Access tokens live for 15 minutes (`auth.AccessTokenTTL`): seed again right before every run, and keep runs shorter than that.
 
 Every script fails when it measured nothing: a ticket that could not be had, a socket that closed early, fewer `hello` events than sockets, or (in `messages.js`) fewer than 90 % of the sent messages delivered.
+
+## Encrypted group of 1,000 (E2EE milestone 4)
+
+The milestone 4 measurement (a member leaves an encrypted group of 1,000) needs members whose keys look real to the senders' `OlmMachine`, but who never run an app. `-e2ee-group N` seeds them instead of direct chats. It needs `E2EE_SERVER_NAME`.
+
+```sh
+LOADTEST_PASSWORD=… go run ./loadtest/seed -e2ee-group 1000 -unready 300 -out loadtest/e2ee-group.json
+```
+
+| Account | Made how | Keys |
+|---|---|---|
+| `e2eload_s000…` (`-senders`, default 10) | registered with `LOADTEST_PASSWORD`; `e2eload_s000` owns the groups | none: the measurement harness logs in and sets them up |
+| `e2eload_m0000…` (the other members) | user rows without a password, sessions made directly | per device: ed25519 and curve25519 keys, `-otks` signed one-time keys (default 50) and a signed fallback key, all through the E2EE service's own checks; per user: master, self-signing and user-signing keys, every device signed by the self-signing key, and a backup version, so `e2ee_ready()` is true |
+| `e2eload_u0000…` (`-unready`) | user rows without a password | none |
+
+- Silent members have 1 or 2 devices each. `-heavy 5` gives the first 5 % of them 20 devices (run 2, the worst case).
+- `E2EE load group` is encrypted and holds every sender and silent member. With `-unready N`, `E2EE load switch group` is a plain group of the same size: the senders, the first silent members and the N members without keys (the switch preview of L54 and run 5).
+- The cross-signing keys come from `LOADTEST_PASSWORD` and the username, so a second run with the same password finds the accounts and groups, adds only the missing devices and signs them with the same keys. Add `-heavy 5` to the first command to turn run 1's group into run 2's.
+- The output file names the groups and senders; it holds no tokens or passwords.
+
+`-report` prints the database checks for the seeded groups. It only reads, so it can run before and after a measurement. Run it once autovacuum has analyzed the new rows (or after `ANALYZE`): plans made on stale statistics say nothing.
+
+```sh
+go run ./loadtest/seed -report -out loadtest/e2ee-group.json
+```
+
+- L54: `EncryptionPreview` time for both groups, and the plan of `ListNotReadyMembers`, which calls `e2ee_ready()` once per member.
+- L59: `EXPLAIN (ANALYZE, BUFFERS)` and the time of the three peer queries (`ChangedE2EEDeviceListUsers`, `E2EEPeers`, `ListE2EEPeersOfUser`) for a silent member and for the owner, with the real SQL from `sqlcdb`. Each says whether it scans `participants` sequentially.
+- L63: to-device inbox entries and bytes in total, the five fullest devices and users (numbers only, no ids), and the size of `e2ee_to_device` and of the database. The per-device cap is 10,000 entries / 64 MiB.
+
+`-delete` deletes every `e2eload_` account through the same store call as a staff deletion: sessions, keys, inboxes, memberships and the then empty groups go with them. Stored objects of those accounts (for example key bundles uploaded during a measurement) stay in the object storage.
+
+On a developer PC against the test databases (`scripts/test-deps.sh`): 1,000 members with 1,485 devices in 25 s, then `-heavy 5` added 925 devices in 11 s; `-delete` removed the 1,300 accounts in 52 s. After `ANALYZE`, the preview took 53-63 ms (median) and the peer queries 3.5-8 ms, none with a sequential scan of `participants`.
+
+On staging the seed runs where the API's environment and network are, with `-allow-env production`, by the Release and ops role; it reaches PostgreSQL and Redis only. Build it with `GOOS=linux GOARCH=amd64 go build -o seed ./loadtest/seed`.
 
 ## What limits the numbers
 
