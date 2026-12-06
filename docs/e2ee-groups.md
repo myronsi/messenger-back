@@ -81,7 +81,9 @@ sorted, for sharing room keys. It sends an `ETag`; `If-None-Match` with the same
 ## Who brought a member in
 
 `member_added` and `member_joined` lines carry `invited_by`: the adder, the manager whose invitation was accepted, or
-the creator of the invite link. Apps use it to decide who shares keys with the new member.
+the creator of the invite link. A `member_joined` line of a join through an invite link also carries
+`joined_by_link: true`; it is absent for an accepted invitation. Apps use these to decide who shares keys with the new
+member.
 
 ## Switching off
 

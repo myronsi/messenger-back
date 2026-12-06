@@ -504,11 +504,24 @@ var silentInChannels = map[string]bool{
 	messages.SystemMemberJoined:  true,
 }
 
-func (s *Service) logMembers(ctx context.Context, chatID int64, kind string, actor int64, targets ...int64) {
-	s.logMembersBy(ctx, chatID, kind, actor, nil, targets...)
+type memberSource struct {
+	invitedBy *int64
+	byLink    bool
 }
 
-func (s *Service) logMembersBy(ctx context.Context, chatID int64, kind string, actor int64, invitedBy *int64, targets ...int64) {
+func (m memberSource) joinedByLink() *bool {
+	if !m.byLink {
+		return nil
+	}
+	yes := true
+	return &yes
+}
+
+func (s *Service) logMembers(ctx context.Context, chatID int64, kind string, actor int64, targets ...int64) {
+	s.logMembersBy(ctx, chatID, kind, actor, memberSource{}, targets...)
+}
+
+func (s *Service) logMembersBy(ctx context.Context, chatID int64, kind string, actor int64, by memberSource, targets ...int64) {
 	if silentInChannels[kind] {
 		chat, err := s.d.Store.Chats().Get(ctx, chatID)
 		if err != nil || chat.IsChannel() {
@@ -530,10 +543,10 @@ func (s *Service) logMembersBy(ctx context.Context, chatID int64, kind string, a
 	}
 	entries := []messages.SystemEvent{}
 	if len(targets) == 0 {
-		entries = append(entries, messages.SystemEvent{Kind: kind, ActorID: &actor, ActorName: name(actor), InvitedBy: invitedBy})
+		entries = append(entries, messages.SystemEvent{Kind: kind, ActorID: &actor, ActorName: name(actor), InvitedBy: by.invitedBy, JoinedByLink: by.joinedByLink()})
 	}
 	for _, target := range targets {
-		entries = append(entries, messages.SystemEvent{Kind: kind, ActorID: &actor, ActorName: name(actor), TargetID: &target, TargetName: name(target), InvitedBy: invitedBy})
+		entries = append(entries, messages.SystemEvent{Kind: kind, ActorID: &actor, ActorName: name(actor), TargetID: &target, TargetName: name(target), InvitedBy: by.invitedBy, JoinedByLink: by.joinedByLink()})
 	}
 	for _, e := range entries {
 		if _, err := s.d.Sender.SendSystem(ctx, chatID, e); err != nil {
@@ -758,7 +771,7 @@ func (s *Service) AddMember(ctx context.Context, userID, chatID, target int64) (
 		}
 		_ = s.membership(ctx, chatID, userID, []int64{target}, nil)
 		s.membersChanged(ctx, chatID, target)
-		s.logMembersBy(ctx, chatID, messages.SystemMemberAdded, userID, &userID, target)
+		s.logMembersBy(ctx, chatID, messages.SystemMemberAdded, userID, memberSource{invitedBy: &userID}, target)
 	default:
 		return GroupView{}, ErrForbidden
 	}
@@ -882,7 +895,7 @@ func (s *Service) approveInvite(ctx context.Context, userID, requestID int64) (V
 	if joined {
 		_ = s.membership(ctx, *req.ChatID, req.RequesterID, []int64{userID}, nil)
 		s.membersChanged(ctx, *req.ChatID, userID)
-		s.logMembersBy(ctx, *req.ChatID, messages.SystemMemberJoined, userID, &req.RequesterID)
+		s.logMembersBy(ctx, *req.ChatID, messages.SystemMemberJoined, userID, memberSource{invitedBy: &req.RequesterID})
 	}
 	return s.Get(ctx, userID, *req.ChatID)
 }

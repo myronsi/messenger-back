@@ -5800,8 +5800,12 @@ type SystemEvent struct {
 
 	// InvitedBy `member_added` and `member_joined` of an end-to-end encrypted group: who brought the member in (the adder,
 	// the inviter whose invitation was accepted, or the creator of the invite link). Absent for public joins.
-	InvitedBy *Id             `json:"invited_by,omitempty"`
-	Kind      SystemEventKind `json:"kind"`
+	InvitedBy *Id `json:"invited_by,omitempty"`
+
+	// JoinedByLink `member_joined` only: `true` when the member joined through an invite link (`invited_by` is then the creator
+	// of the link). Absent for an accepted invitation and for public joins.
+	JoinedByLink *bool           `json:"joined_by_link,omitempty"`
+	Kind         SystemEventKind `json:"kind"`
 
 	// MessageId The pinned or unpinned message.
 	MessageId *Id `json:"message_id,omitempty"`
