@@ -56,7 +56,7 @@ func newE2EEEnvWith(t *testing.T, limited bool) *e2eeEnv {
 		t.Fatal(err)
 	}
 	api := NewServer(NewAuthServer(AuthOptions{Service: authSvc, Log: log, BasePath: apiBase, CookieSecure: true}), nil).
-		WithE2EE(NewE2EEServer(E2EEOptions{Service: svc, Log: log, Limiter: limiter}))
+		WithE2EE(NewE2EEServer(E2EEOptions{Service: svc, Log: log, Limiter: limiter, MaxBodyBytes: 1 << 16}))
 	return &e2eeEnv{ended: ended, svc: svc, authEnv: &authEnv{store: store, router: NewRouter(Options{
 		HTTP:    config.HTTP{BasePath: apiBase, RequestTimeout: 10 * time.Second, ReadinessTimeout: time.Second, MaxBodyBytes: 1 << 16},
 		Log:     log,

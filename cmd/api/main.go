@@ -311,7 +311,7 @@ func run() error {
 		})).WithCalls(httpapi.NewCallServer(httpapi.CallOptions{
 			Service: callsSvc, Limits: callLimits(cfg.Calls), Limiter: rt.limiter, Log: log,
 		})).WithE2EE(httpapi.NewE2EEServer(httpapi.E2EEOptions{
-			Service: e2eeSvc, Limiter: rt.limiter, Log: log,
+			Service: e2eeSvc, Limiter: rt.limiter, Log: log, MaxBodyBytes: cfg.HTTP.MaxBodyBytes,
 		})).WithConnections(httpapi.NewConnectionServer(httpapi.ConnectionOptions{
 			Service: connectionService(cfg.Connections, pg, rd.Client()), Users: pg.Users(), Directory: rt.directory, Limiter: rt.limiter, Log: log,
 		})).WithNotifications(httpapi.NotificationOptions{Store: pg.Notifications(), Chats: pg.Chats(), Messages: rt.store, Attachments: pg.Attachments(), Emoji: pg.Emoji(), Config: cfg.Notifications, Tokens: notifications.NewActionTokens(cfg.Notifications.VAPIDPrivate.Reveal())}).WithMeta(httpapi.MetaInfo{

@@ -236,6 +236,15 @@ func TestCORS(t *testing.T) {
 		t.Fatalf("preflight: %d %v", rec.Code, rec.Header())
 	}
 
+	req = httptest.NewRequest(http.MethodOptions, "/api/v2/e2ee/to-device/m.room.encrypted/t1", http.NoBody)
+	req.Header.Set("Origin", "https://app.example.com")
+	req.Header.Set("Access-Control-Request-Method", "PUT")
+	req.Header.Set("Access-Control-Request-Headers", "authorization, content-type, content-encoding")
+	rec = e.do(req)
+	if rec.Code != http.StatusNoContent || !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "Content-Encoding") {
+		t.Fatalf("gzip preflight: %d %v", rec.Code, rec.Header())
+	}
+
 	req = httptest.NewRequest(http.MethodOptions, "/api/v2/chats", http.NoBody)
 	req.Header.Set("Origin", "https://evil.example.com")
 	req.Header.Set("Access-Control-Request-Method", "POST")

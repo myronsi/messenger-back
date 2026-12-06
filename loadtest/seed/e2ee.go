@@ -27,6 +27,7 @@ const (
 	maxOneTimeKeys   = 99
 	seedUserAgent    = "loadtest-seed"
 	allMembersFormat = e2eePrefix + "m%04d"
+	maxSeedMembers   = 1000
 )
 
 type e2eeOptions struct {
@@ -36,8 +37,8 @@ type e2eeOptions struct {
 
 func (o e2eeOptions) validate() error {
 	switch {
-	case o.members < 2 || o.members > postgres.MaxEncryptedGroupMembers:
-		return fmt.Errorf("-e2ee-group must be between 2 and %d", postgres.MaxEncryptedGroupMembers)
+	case o.members < 2 || o.members > maxSeedMembers:
+		return fmt.Errorf("-e2ee-group must be between 2 and %d", maxSeedMembers)
 	case o.senders < 1 || o.senders >= o.members || o.senders > 255:
 		return errors.New("-senders must be at least 1, at most 255 and fewer than the members")
 	case o.heavy < 0 || o.heavy > 100:
