@@ -5,6 +5,7 @@ import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { apiDir, bundle, loadEvents, readJson, readSpec } from "./lib.mjs";
+import { compileWsTypes, lostFields } from "./ws-types.mjs";
 
 const errors = [];
 const spec = readSpec();
@@ -137,6 +138,10 @@ for (const [title, payload] of positive) {
 }
 for (const [title, payload] of negative) {
   if (ajv.compile({ $defs: defs, $ref: `#/$defs/${title}` })(payload)) errors.push(`${title} accepted an invalid payload`);
+}
+
+for (const field of lostFields(bundle(spec, events), await compileWsTypes(bundle(spec, events), ""))) {
+  errors.push(`dist/ws-events.d.ts lost the field ${field} of its JSON Schema`);
 }
 
 if (errors.length) {
