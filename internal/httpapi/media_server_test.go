@@ -866,3 +866,45 @@ func TestFilesInProcessingAreNotCachedAsFinal(t *testing.T) {
 		t.Fatalf("finished: %q %q", late.Header().Get("Cache-Control"), late.Header().Get("ETag"))
 	}
 }
+
+func TestEncryptedImportUploadsAndLargeImportFiles(t *testing.T) {
+	env := newMediaEnv(t)
+	s := env.register(t, "sealed_importer")
+	uid := env.userID(t, s)
+	env.imports.mu.Lock()
+	env.imports.byID[uid] = []int64{77}
+	env.imports.mu.Unlock()
+	sealed := env.uploadTo(t, apiBase+"/attachments?import_id=77", s.access, map[string]string{"purpose": "message", "encrypted": "true", "kind": "file"}, "f.bin", bytes.Repeat([]byte{7}, 64))
+	if sealed.Code != http.StatusCreated || sealed.json()["encrypted"] != true {
+		t.Fatalf("encrypted upload of an import: %d %s", sealed.Code, sealed.Body)
+	}
+	limited := false
+	for range 25 {
+		if env.upload(t, s.access, map[string]string{"purpose": "message"}, "y.png", smallPNG(t)).Code == http.StatusTooManyRequests {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("the normal upload limit was not reached")
+	}
+	session := func(importID string) reply {
+		body := map[string]any{"purpose": "message", "encrypted": true, "kind": "file", "filename": "f", "size": 1000}
+		if importID != "" {
+			body["import_id"] = importID
+		}
+		return env.do(t, request{method: http.MethodPost, path: "/upload-sessions", token: s.access, body: body})
+	}
+	if r := session(""); r.Code != http.StatusTooManyRequests {
+		t.Fatalf("session outside an import: %d %s", r.Code, r.Body)
+	}
+	if r := session("99"); r.Code != http.StatusTooManyRequests {
+		t.Fatalf("session with someone else's import id: %d %s", r.Code, r.Body)
+	}
+	if r := session("x"); r.Code != http.StatusBadRequest {
+		t.Fatalf("session with a malformed import id: %d %s", r.Code, r.Body)
+	}
+	if r := session("77"); r.Code != http.StatusCreated {
+		t.Fatalf("session of the running import: %d %s", r.Code, r.Body)
+	}
+}

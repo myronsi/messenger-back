@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/myronsi/messenger-back/internal/ids"
+	"github.com/myronsi/messenger-back/internal/store/postgres"
 )
 
 func TestPlanImportKeepsOrderInsideTheGap(t *testing.T) {
@@ -78,6 +79,30 @@ func TestPositionIDIsStable(t *testing.T) {
 	for _, p := range []int{0, 4095, 4096, 4999, 5000, 11999} {
 		if a, b := layout.id(p), positionID(layout.windows, p); a != b || !ids.IsSnowflake(a) {
 			t.Fatalf("position %d: %d and %d", p, a, b)
+		}
+	}
+}
+
+func TestHeaderMessageIDIsTheFirstImportedMessage(t *testing.T) {
+	lower := ids.MinAt(time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC))
+	upper := ids.MinAt(time.Date(2025, 3, 21, 0, 0, 0, 0, time.UTC))
+	for range 50 {
+		layout, err := planImport(lower, upper, 3, randomInt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		imp := ChatImport{ChatImport: postgres.ChatImport{Encrypted: true, State: postgres.ImportRunning, NextIndex: 1, FirstMessageID: layout.id(0)}}
+		if got, ok := imp.HeaderMessageID(); !ok || got != layout.id(1) {
+			t.Fatalf("header id %d %v, want %d", got, ok, layout.id(1))
+		}
+	}
+	for _, c := range []postgres.ChatImport{
+		{Encrypted: false, State: postgres.ImportDone, NextIndex: 2, FirstMessageID: 10},
+		{Encrypted: true, State: postgres.ImportRunning, NextIndex: 0, FirstMessageID: 10},
+		{Encrypted: true, State: postgres.ImportRemoving, NextIndex: 2, FirstMessageID: 10},
+	} {
+		if _, ok := (ChatImport{ChatImport: c}).HeaderMessageID(); ok {
+			t.Errorf("%+v has a header id", c)
 		}
 	}
 }

@@ -83,7 +83,12 @@ column `chat_imports.encrypted`):
   as on send; notes and stickers are refused. A plain message in an encrypted import, or an envelope in a plain one,
   is `422`.
 - Files are encrypted uploads made with `?import_id=` (its 1,200-a-minute limit), with `attachment_parts` for the
-  encrypted thumbnails and display copies ([e2ee-media.md](e2ee-media.md)).
+  encrypted thumbnails and display copies ([e2ee-media.md](e2ee-media.md)). Large files go through
+  `POST /upload-sessions` with `import_id` in the body, under the same limit.
+- Apps put the sender names inside the envelope of the first message (`index` 0). `ChatImport.header_message_id`
+  names that message once it is stored, so a new device fetches it alone with
+  `GET /chats/{chat_id}/messages?around=<id>&limit=1`. Its id follows from the import's id window (the start line,
+  then index 0), so no column holds it.
 - A batch may hold at most 900 KB of envelope ciphertext (`413 payload_too_large`), besides the 500-message limit.
 - An import started while the chat was plain stays plain; if the chat switches meanwhile, its batches answer
   `409 chat_encrypted`. An encrypted import in a group that switched encryption off answers `409 chat_not_encrypted`.
