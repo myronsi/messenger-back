@@ -2,6 +2,7 @@ package contentreports
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -88,19 +89,19 @@ func (s *Service) verifyOne(m scylla.Message, chatID int64, f Franked, attachmen
 	media := m.Type == scylla.TypeFile || m.Type == scylla.TypeVoice
 	var plaintext string
 	switch {
-	case m.Type == scylla.TypeText && f.Content == nil:
-		if !validFrankedText(f.Text) {
-			return verifiedContent{}, frankedError("the text of message %d must be at most %d characters", f.MessageID, MaxFrankedText)
-		}
-		plaintext = f.Text
-	case media && f.Content != nil:
+	case f.Content != nil:
 		canonical, err := e2ee.Canonical(f.Content)
 		if err != nil || len(canonical) > MaxFrankedContent {
 			return verifiedContent{}, frankedError("the content of message %d must be a JSON object of at most %d bytes", f.MessageID, MaxFrankedContent)
 		}
 		plaintext = string(canonical)
+	case m.Type == scylla.TypeText:
+		if !validFrankedText(f.Text) {
+			return verifiedContent{}, frankedError("the text of message %d must be at most %d characters", f.MessageID, MaxFrankedText)
+		}
+		plaintext = f.Text
 	default:
-		return verifiedContent{}, frankedError("message %d needs text for a text message or content for a file or voice message", f.MessageID)
+		return verifiedContent{}, frankedError("message %d needs content: only a text message may be sent as text", f.MessageID)
 	}
 	e, ok := messages.ParseEnvelope(m.Envelope)
 	if !ok || e.Franking == nil || m.SenderID == nil {
@@ -109,8 +110,22 @@ func (s *Service) verifyOne(m scylla.Message, chatID int64, f Franked, attachmen
 	if !s.d.Franking.VerifyStamp(*e.Franking, chatID, *m.SenderID, m.ID) || !franking.Opens(*e.Franking, f.Key, plaintext) {
 		return verifiedContent{}, frankedError("message %d could not be verified", f.MessageID)
 	}
-	if !media {
+	switch {
+	case media:
+		return parseMedia(m, []byte(plaintext), attachments)
+	case f.Content != nil:
+		return sealedBody(m, []byte(plaintext))
+	default:
 		return verifiedContent{text: plaintext}, nil
 	}
-	return parseMedia(m, []byte(plaintext), attachments)
+}
+
+func sealedBody(m scylla.Message, canonical []byte) (verifiedContent, error) {
+	var c struct {
+		Body *string `json:"body"`
+	}
+	if err := json.Unmarshal(canonical, &c); err != nil || c.Body == nil || !validFrankedText(*c.Body) {
+		return verifiedContent{}, frankedError("the content of message %d needs a body of at most %d characters", m.ID, MaxFrankedText)
+	}
+	return verifiedContent{text: *c.Body}, nil
 }

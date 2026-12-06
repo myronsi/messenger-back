@@ -181,3 +181,51 @@ func idString(id int64) string {
 	b, _ := json.Marshal(id)
 	return string(b)
 }
+
+func TestReportedFilesOutliveTheChatAndTheSenderUntilReleased(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	objects := &memObjects{data: map[string][]byte{}}
+	svc := contentreports.New(contentreports.Deps{Store: f.pg, Messages: f.msgs, Franking: testFranking(t), Storage: objects})
+	alice, bob := f.user("alice_kept"), f.user("bob_kept")
+	chat, _, _ := f.pg.Chats().CreateDirect(ctx, alice, bob)
+	if _, _, err := f.pg.Chats().Encrypt(ctx, chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	evidence := f.sealFile(objects, alice, []byte("evidence the sender wants gone"), "kept")
+	reported, franked := f.sendMedia(chat.ID, alice, uuid.New(), "gone soon", evidence)
+	if err := svc.ReportMessage(ctx, bob, chat.ID, reported.ID, "illegal", strPtr("threats"), []contentreports.Franked{franked}); err != nil {
+		t.Fatal(err)
+	}
+	rep, _ := f.copyOf(bob, chat.ID, reported.ID)
+
+	if _, err := f.pg.Chats().Delete(ctx, chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pg.Users().DeleteAccount(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, deleted, err := f.pg.Attachments().DeleteIfUnreferenced(ctx, evidence.id); err != nil || deleted {
+		t.Fatalf("clean-up took a reported file: %v %v", deleted, err)
+	}
+	if n, err := svc.CheckFiles(ctx, 10); err != nil || n < 1 {
+		t.Fatalf("check: %d %v", n, err)
+	}
+	opened, err := svc.OpenFile(ctx, rep.ID, 0)
+	if err != nil {
+		t.Fatalf("open after the chat and the sender are gone: %v", err)
+	}
+	got, _ := io.ReadAll(opened.Body)
+	_ = opened.Body.Close()
+	if !bytes.Equal(got, evidence.plain) {
+		t.Fatalf("opened %q", got)
+	}
+
+	if n, err := svc.ReleaseFiles(ctx, rep.ID); err != nil || n != 1 {
+		t.Fatalf("release: %d %v", n, err)
+	}
+	keys, deleted, err := f.pg.Attachments().DeleteIfUnreferenced(ctx, evidence.id)
+	if err != nil || !deleted || len(keys) == 0 {
+		t.Fatalf("clean-up after release: %v %v %v", keys, deleted, err)
+	}
+}

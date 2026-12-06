@@ -16,6 +16,9 @@ RETURNING *;
 -- name: DeleteUploadSession :one
 DELETE FROM upload_sessions WHERE id = @id RETURNING *;
 
+-- name: DeleteUploadSessionsOfUser :many
+DELETE FROM upload_sessions WHERE uploader_id = @uploader_id RETURNING id, chunks;
+
 -- name: CountUploadSessions :one
 SELECT count(*)::bigint FROM upload_sessions WHERE uploader_id = @uploader_id;
 
