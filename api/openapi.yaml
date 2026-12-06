@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.78
+  version: 2.1.0-alpha.79
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -10717,6 +10717,11 @@ components:
             `member_added` and `member_joined` of an end-to-end encrypted group: who brought the member in (the adder,
             the inviter whose invitation was accepted, or the creator of the invite link). Absent for public joins.
           allOf: [{ $ref: "#/components/schemas/Id" }]
+        joined_by_link:
+          description: |
+            `member_joined` only: `true` when the member joined through an invite link (`invited_by` is then the creator
+            of the link). Absent for an accepted invitation and for public joins.
+          type: boolean
         call: { $ref: "#/components/schemas/CallSummary" }
         message_id:
           description: The pinned or unpinned message.

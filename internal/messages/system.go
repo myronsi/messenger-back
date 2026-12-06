@@ -42,6 +42,7 @@ type SystemEvent struct {
 	Import        *ImportSummary `json:"import,omitempty"`
 	Text          string         `json:"text,omitempty"`
 	InvitedBy     *int64         `json:"invited_by,omitempty"`
+	JoinedByLink  *bool          `json:"joined_by_link,omitempty"`
 }
 
 type ImportSummary struct {
