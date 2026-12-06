@@ -157,7 +157,9 @@ The server cannot read an encrypted message, so a report proves its text with me
 
 The server key comes from `E2EE_FRANKING_KEY` (`<key id>:<base64 key>`, at least 32 bytes). To rotate, set a new
 key with a new id and move the old one to `E2EE_FRANKING_OLD_KEYS`, so stamps made with it still verify. Without a
-key the server stamps nothing: sending still works, but such messages cannot be reported with verified text.
+key the server stamps nothing: sending still works, but such messages cannot be reported with verified text. So
+with `APP_ENV=production` and `E2EE_SERVER_NAME` set, the API and `deploy/go/deploy.sh` refuse to start without
+`E2EE_FRANKING_KEY`; development and test start without it.
 
 `franking_commitment` is required (`422` without it) on every encrypted send, edit, reaction, imported message and
 encrypted request (L26). Messages and reactions stored before the rule keep no stamp and stay not reportable with

@@ -406,7 +406,7 @@ func (c Config) Validate() error {
 	problems = append(problems, c.Connections.validate()...)
 	problems = append(problems, c.RecoveryMail.validate()...)
 	problems = append(problems, c.Calls.validate(c.Env == "production")...)
-	problems = append(problems, c.E2EE.validate()...)
+	problems = append(problems, c.E2EE.validate(c.Env == "production")...)
 	problems = append(problems, c.Media.validate()...)
 	switch c.Scylla.Consistency {
 	case "local_quorum", "quorum", "one", "local_one":
