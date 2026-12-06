@@ -554,7 +554,7 @@ func (s *Service) Register(ctx context.Context, c Client, username, displayName,
 			u = updated
 		}
 	}
-	ts, err := s.startSession(ctx, u, c, digest(hash))
+	ts, err := s.openSession(ctx, c, u, sessionStart{UserID: u.ID, Proof: digest(hash), Reauth: true, uncapped: true}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -656,7 +656,7 @@ func (s *Service) Login(ctx context.Context, c Client, username, password string
 	if err != nil {
 		return nil, err
 	}
-	ts, err := s.openSession(ctx, c, u, sessionStart{UserID: u.ID, Proof: digest(stored), Events: []sessionEvent{{Type: "login"}}}, nil)
+	ts, err := s.openSession(ctx, c, u, sessionStart{UserID: u.ID, Proof: digest(stored), Reauth: true, Events: []sessionEvent{{Type: "login"}}}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -799,7 +799,7 @@ func (s *Service) LoginTwoFactor(ctx context.Context, c Client, challenge, code 
 	if recovery {
 		events = append(events, sessionEvent{Type: "recovery_code_used"})
 	}
-	return s.openSession(ctx, c, u, sessionStart{UserID: uid, Proof: fingerprint, RecoveryCodeHash: recoveryCodeHash, Events: events}, nil)
+	return s.openSession(ctx, c, u, sessionStart{UserID: uid, Proof: fingerprint, RecoveryCodeHash: recoveryCodeHash, Reauth: true, Events: events}, nil)
 }
 
 // ---------------------------------------------------------------- refresh and logout

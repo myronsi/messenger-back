@@ -41,6 +41,20 @@ func (s *Service) Reauthenticate(ctx context.Context, uid int64, sessionID uuid.
 	return ReauthGrantTTL, nil
 }
 
+func (s *Service) openSignInGrant(ctx context.Context, sessionID uuid.UUID, uid int64) {
+	err := s.recoveryChangesAllowed(ctx, uid)
+	switch {
+	case errors.Is(err, ErrRecoveryLocked):
+		return
+	case err != nil && !errors.Is(err, postgres.ErrNotFound):
+		s.log.WarnContext(ctx, "re-auth grant not opened after sign-in", "err", err)
+		return
+	}
+	if err = s.cache.Grant(ctx, sessionID, uid, ReauthGrantTTL); err != nil {
+		s.log.WarnContext(ctx, "re-auth grant not opened after sign-in", "err", err)
+	}
+}
+
 func (s *Service) ReauthGranted(ctx context.Context, uid int64, sessionID uuid.UUID) (bool, error) {
 	return s.cache.Granted(ctx, sessionID, uid)
 }

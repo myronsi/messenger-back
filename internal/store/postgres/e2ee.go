@@ -330,26 +330,61 @@ func (r e2eeRepo) SignaturesVisibleTo(ctx context.Context, viewerID int64, userI
 }
 
 func (r e2eeRepo) ClaimKeys(ctx context.Context, claims []E2EEKeyClaim) ([]E2EEClaimedKey, error) {
+	type slot struct {
+		session   uuid.UUID
+		algorithm string
+	}
+	wanted := make(map[slot]E2EEKeyClaim, len(claims))
+	order := make([]slot, 0, len(claims))
+	for _, c := range claims {
+		k := slot{c.SessionID, c.Algorithm}
+		if _, ok := wanted[k]; ok {
+			continue
+		}
+		wanted[k] = c
+		order = append(order, k)
+	}
+	params := func(keys []slot) ([]uuid.UUID, []string) {
+		sessions, algorithms := make([]uuid.UUID, len(keys)), make([]string, len(keys))
+		for i, k := range keys {
+			sessions[i], algorithms[i] = k.session, k.algorithm
+		}
+		return sessions, algorithms
+	}
 	var out []E2EEClaimedKey
 	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
-		out = make([]E2EEClaimedKey, 0, len(claims))
-		for _, c := range claims {
-			row, err := q.ClaimE2EEOneTimeKey(ctx, sqlcdb.ClaimE2EEOneTimeKeyParams{SessionID: c.SessionID, Algorithm: c.Algorithm})
-			if err == nil {
-				out = append(out, E2EEClaimedKey{E2EEKeyClaim: c, KeyID: row.KeyID, JSON: row.KeyJson})
-				continue
+		out = make([]E2EEClaimedKey, 0, len(order))
+		got := make(map[slot]E2EEClaimedKey, len(order))
+		sessions, algorithms := params(order)
+		rows, err := q.ClaimE2EEOneTimeKeys(ctx, sqlcdb.ClaimE2EEOneTimeKeysParams{SessionIds: sessions, Algorithms: algorithms})
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			k := slot{row.SessionID, row.Algorithm}
+			got[k] = E2EEClaimedKey{E2EEKeyClaim: wanted[k], KeyID: row.KeyID, JSON: row.KeyJson}
+		}
+		var rest []slot
+		for _, k := range order {
+			if _, ok := got[k]; !ok {
+				rest = append(rest, k)
 			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-			fb, err := q.ClaimE2EEFallbackKey(ctx, sqlcdb.ClaimE2EEFallbackKeyParams{SessionID: c.SessionID, Algorithm: c.Algorithm})
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
+		}
+		if len(rest) > 0 {
+			sessions, algorithms = params(rest)
+			fallback, err := q.ClaimE2EEFallbackKeys(ctx, sqlcdb.ClaimE2EEFallbackKeysParams{SessionIds: sessions, Algorithms: algorithms})
 			if err != nil {
 				return err
 			}
-			out = append(out, E2EEClaimedKey{E2EEKeyClaim: c, KeyID: fb.KeyID, JSON: fb.KeyJson})
+			for _, row := range fallback {
+				k := slot{row.SessionID, row.Algorithm}
+				got[k] = E2EEClaimedKey{E2EEKeyClaim: wanted[k], KeyID: row.KeyID, JSON: row.KeyJson}
+			}
+		}
+		for _, k := range order {
+			if c, ok := got[k]; ok {
+				out = append(out, c)
+			}
 		}
 		return nil
 	})
