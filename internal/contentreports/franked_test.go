@@ -33,7 +33,7 @@ type frankedText struct {
 	key  []byte
 }
 
-func (f *fixture) sendFranked(chatID, sender int64, device uuid.UUID, text string, commit bool) (scylla.Message, frankedText) {
+func (f *fixture) sendFranked(chatID, sender int64, device uuid.UUID, text string, stamped bool) (scylla.Message, frankedText) {
 	f.t.Helper()
 	key := []byte(uuid.NewString()[:32])
 	mac := hmac.New(sha256.New, key)
@@ -45,10 +45,12 @@ func (f *fixture) sendFranked(chatID, sender int64, device uuid.UUID, text strin
 			SessionID: "s", SenderKey: "k", DeviceID: device,
 		},
 	}
-	if commit {
-		r.FrankingCommitment = base64.RawStdEncoding.EncodeToString(mac.Sum(nil))
+	r.FrankingCommitment = base64.RawStdEncoding.EncodeToString(mac.Sum(nil))
+	svc := f.msgs
+	if !stamped {
+		svc = f.legacy
 	}
-	sent, err := f.msgs.Send(context.Background(), r)
+	sent, err := svc.Send(context.Background(), r)
 	if err != nil {
 		f.t.Fatal(err)
 	}

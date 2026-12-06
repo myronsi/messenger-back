@@ -40,7 +40,7 @@
         "franking_commitment": {
           "type": "string",
           "pattern": "^[A-Za-z0-9+/]{43}$",
-          "description": "See SendMessageRequest.franking_commitment."
+          "description": "Required with encrypted (validation error without it); see SendMessageRequest.franking_commitment."
         }
       },
       "required": [

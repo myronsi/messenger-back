@@ -73,6 +73,13 @@ func validCommitment(c string) error {
 	return nil
 }
 
+func requireCommitment(c string) error {
+	if c == "" {
+		return invalid("franking_commitment is required with an encrypted message")
+	}
+	return validCommitment(c)
+}
+
 func (s *Service) stamp(e Envelope, commitment string, chatID, senderID, messageID int64, at time.Time) StoredEnvelope {
 	out := StoredEnvelope{Envelope: e}
 	if c, ok := franking.DecodeCommitment(commitment); ok && s.d.Franking != nil {
@@ -108,10 +115,7 @@ func (e Envelope) CheckFirst(session uuid.UUID, commitment string) error {
 	if err := e.validate(session); err != nil {
 		return err
 	}
-	if commitment == "" {
-		return invalid("franking_commitment is required with an encrypted first message")
-	}
-	return validCommitment(commitment)
+	return requireCommitment(commitment)
 }
 
 func validEnvelopeID(s string) bool {
@@ -170,7 +174,7 @@ func validateEncryptedSend(r SendRequest) error {
 	if err := r.Encrypted.validate(r.SessionID); err != nil {
 		return err
 	}
-	if err := validCommitment(r.FrankingCommitment); err != nil {
+	if err := requireCommitment(r.FrankingCommitment); err != nil {
 		return err
 	}
 	return validateMentionIDs(r.Mentions)
@@ -180,7 +184,7 @@ func (e EncryptedEdit) validate() error {
 	if err := e.Envelope.validate(e.SessionID); err != nil {
 		return err
 	}
-	if err := validCommitment(e.FrankingCommitment); err != nil {
+	if err := requireCommitment(e.FrankingCommitment); err != nil {
 		return err
 	}
 	return validateMentionIDs(e.Mentions)

@@ -9,13 +9,23 @@ import (
 )
 
 var (
-	ErrE2EEDisabled = errors.New("end-to-end encryption is not enabled on this server")
-	ErrE2EENotReady = fmt.Errorf("%w: end-to-end encryption setup must be finished first", ErrConflict)
+	ErrE2EEDisabled     = errors.New("end-to-end encryption is not enabled on this server")
+	ErrE2EENotReady     = fmt.Errorf("%w: end-to-end encryption setup must be finished first", ErrConflict)
+	ErrOnboardingClosed = errors.New("end-to-end encryption onboarding is stopped on this server")
 )
 
 type E2EEReadiness interface {
 	Ready(ctx context.Context, userIDs []int64) (bool, error)
 	ReadyUsers(ctx context.Context, userIDs []int64) (map[int64]bool, error)
+}
+
+type OnboardingSwitch interface {
+	OnboardingStopped() bool
+}
+
+func (s *Service) onboardingStopped() bool {
+	o, ok := s.d.E2EE.(OnboardingSwitch)
+	return ok && o.OnboardingStopped()
 }
 
 func (s *Service) Encrypt(ctx context.Context, userID, chatID int64) (View, error) {
@@ -49,6 +59,9 @@ func (s *Service) Encrypt(ctx context.Context, userID, chatID int64) (View, erro
 		return View{}, fmt.Errorf("%w: only direct chats can be end-to-end encrypted", ErrConflict)
 	}
 	if chat.EncryptedSince == nil {
+		if s.onboardingStopped() {
+			return View{}, ErrOnboardingClosed
+		}
 		ready, err := s.d.E2EE.Ready(ctx, members)
 		if err != nil {
 			return View{}, unavailable(err)

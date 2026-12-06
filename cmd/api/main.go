@@ -176,10 +176,19 @@ func run() error {
 		return err
 	}
 	if cfg.E2EE.Enabled() {
-		if e2eeSvc, err = e2ee.New(e2ee.Config{ServerName: cfg.E2EE.ServerName}, pg.E2EE(), authSvc, rt.fanout, log); err != nil {
+		if e2eeSvc, err = e2ee.New(e2ee.Config{ServerName: cfg.E2EE.ServerName, OnboardingStopped: cfg.E2EE.OnboardingStopped()}, pg.E2EE(), authSvc, rt.fanout, log); err != nil {
 			return err
 		}
+		if err := e2eeSvc.CheckServerName(rt.ctx); err != nil {
+			return err
+		}
+		if e2eeSvc.OnboardingStopped() {
+			log.Warn("e2ee onboarding is stopped: no new setups, switches or encrypted groups (E2EE_ONBOARDING=stopped)")
+		}
 	} else {
+		for _, w := range cfg.E2EE.Warnings() {
+			log.Warn(w)
+		}
 		log.Info("e2ee key server disabled: E2EE_SERVER_NAME is not set")
 	}
 	var callHooks chats.CallHooks
@@ -237,8 +246,10 @@ func run() error {
 		Directory: rt.directory, Notifier: rt.fanout, Events: rt.events, Changes: pg.Sync(), DeleteFile: storage.Delete, Calls: callHooks,
 		Moderation: modSvc, E2EE: e2eeReady, SetupPush: setupPush, Log: log,
 	})
+	var onboarding chats.OnboardingSwitch
 	if e2eeSvc != nil {
 		e2eeSvc.OnReady(chatSvc.UserReady)
+		onboarding = e2eeSvc
 	}
 	rt.messages.SetRequestAccepted(chatSvc.RequestAccepted)
 	personal := &httpapi.Personal{Store: pg, Media: mediaSvc, Notifier: rt.fanout, BasePath: cfg.HTTP.BasePath, Log: log}
@@ -257,6 +268,7 @@ func run() error {
 				CookieSecure:   cfg.Auth.CookieSecure,
 				TrustedProxies: trustedProxies,
 				Directory:      rt.directory,
+				Onboarding:     onboarding,
 			}),
 			mediaServer,
 		).WithAccount(httpapi.NewAccountServer(httpapi.AccountOptions{

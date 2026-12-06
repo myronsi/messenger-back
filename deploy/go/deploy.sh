@@ -132,6 +132,9 @@ elif [[ "$e2ee_name" =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]]; then
   else
     echo "e2ee: franking key id ${franking_key%%:*}"
   fi
+  if [[ "$(value E2EE_ONBOARDING)" == "stopped" ]]; then
+    echo "e2ee: onboarding is STOPPED (E2EE_ONBOARDING=stopped): no new setups, switches or encrypted groups"
+  fi
 else
   echo "E2EE_SERVER_NAME must be 1 to 63 lowercase letters, digits, dots or hyphens. Nothing was changed." >&2
   exit 1

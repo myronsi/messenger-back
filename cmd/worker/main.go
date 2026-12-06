@@ -63,7 +63,7 @@ func run() error {
 	rawMsgs := scylla.NewMessages(sc, cfg.Scylla.Timeout)
 	msgs := messages.NewImportResolver(rawMsgs, pg.Imports())
 	index := search.NewIndex(es, cfg.Search.Alias, cfg.Search.Replicas)
-	indexer := search.NewIndexer(index, msgs, pg.Attachments(), log).WithDeletions(pg.Chats()).WithPolls(pg.Polls())
+	indexer := search.NewIndexer(index, msgs, pg.Attachments(), log).WithDeletions(pg.Chats()).WithPolls(pg.Polls()).WithGrace(scylla.DeleteGracePeriod)
 	if len(os.Args) > 1 && os.Args[1] == "reindex" {
 		if err := index.Ensure(p.Ctx); err != nil {
 			return err
@@ -192,6 +192,12 @@ func run() error {
 	wg.Go(func() {
 		if !ensureIndex(bg, log, index) {
 			return
+		}
+		n, err := indexer.DropEncryptedChats(bg, pg.Chats(), redis.NewMarker(rd.Client(), "", "search:encrypted-dropped:v1"))
+		if err != nil {
+			log.Error("drop search documents of encrypted chats", "error", err)
+		} else if n > 0 {
+			log.Info("dropped search documents of encrypted chats", "chats", n)
 		}
 		for _, stream := range []string{redis.StreamMessages, redis.StreamChats} {
 			if err := start(redis.ConsumerOptions{Stream: stream, Group: search.Group, Handler: indexer.Handle}); err != nil {

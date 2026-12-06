@@ -91,6 +91,8 @@ func (e *E2EEServer) fail(w http.ResponseWriter, r *http.Request, what string, e
 		WriteProblem(w, http.StatusForbidden, ErrorCodeForbidden)
 	case errors.Is(err, e2ee.ErrReauthRequired):
 		WriteProblem(w, http.StatusForbidden, ErrorCodeReauthRequired)
+	case errors.Is(err, e2ee.ErrOnboardingClosed):
+		WriteProblem(w, http.StatusForbidden, ErrorCodeE2eeOnboardingClosed)
 	case e.authFail != nil:
 		e.authFail(w, r, err, true)
 	default:

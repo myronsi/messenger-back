@@ -408,6 +408,9 @@ func (s *Service) createGroup(ctx context.Context, owner int64, mode postgres.Gr
 	if encrypted && s.d.E2EE == nil {
 		return GroupView{}, ErrE2EEDisabled
 	}
+	if encrypted && s.onboardingStopped() {
+		return GroupView{}, ErrOnboardingClosed
+	}
 	n, err := cleanName(name)
 	if err != nil {
 		return GroupView{}, err

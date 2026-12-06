@@ -387,6 +387,13 @@ func (r approvalRepo) Reject(ctx context.Context, id, recipientID int64) (Approv
 	return req, nil
 }
 
+func (r chatRepo) EncryptedChatIDs(ctx context.Context, afterID int64, limit int) ([]int64, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	ids, err := r.s.q.ListEncryptedChatIDs(ctx, sqlcdb.ListEncryptedChatIDsParams{AfterID: afterID, MaxRows: clampLimit(limit)})
+	return ids, mapError(err)
+}
+
 func (r chatRepo) IDsAfter(ctx context.Context, afterID int64, since *time.Time, limit int) ([]int64, error) {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
@@ -448,6 +455,19 @@ func (r chatRepo) ClearForEveryone(ctx context.Context, chatID, bound int64) err
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
 	return mapError(r.s.q.ClearForEveryone(ctx, sqlcdb.ClearForEveryoneParams{ChatID: chatID, Bound: bound}))
+}
+
+func (r chatRepo) RaiseClearedFloor(ctx context.Context, chatID int64) (int64, bool, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	floor, err := r.s.q.RaiseClearedFloor(ctx, chatID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, mapError(err)
+	}
+	return floor, true, nil
 }
 
 func (r chatRepo) Unhide(ctx context.Context, chatID, userID int64) error {

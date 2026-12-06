@@ -353,7 +353,7 @@ func TestMemberIDsAndSwitchOffOverHTTP(t *testing.T) {
 		return e.do(t, request{method: http.MethodPost, path: "/chats/" + gid + "/messages", token: bob.access, body: body})
 	}
 	env := map[string]any{"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "aGVsbG8", "session_id": "s1", "sender_key": "k1", "device_id": e.sessionID(t, bob)}
-	if r := send(map[string]any{"client_temp_id": "enc", "type": "text", "encrypted": env}); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
+	if r := send(map[string]any{"client_temp_id": "enc", "type": "text", "encrypted": env, "franking_commitment": testCommitment}); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
 		t.Fatalf("envelope after switch-off: %d %s", r.Code, r.Body)
 	}
 	if r := send(map[string]any{"client_temp_id": "plain", "type": "text", "content": "hello"}); r.Code != http.StatusCreated {

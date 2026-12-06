@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/myronsi/messenger-back/internal/auth"
+	"github.com/myronsi/messenger-back/internal/chats"
 	"github.com/myronsi/messenger-back/internal/geoip"
 	"github.com/myronsi/messenger-back/internal/users"
 )
@@ -33,6 +34,7 @@ type AuthOptions struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For and X-Real-IP headers are believed.
 	TrustedProxies []netip.Prefix
 	Directory      *users.Directory
+	Onboarding     chats.OnboardingSwitch
 }
 
 // AuthServer implements the authentication, session and two-factor operations of the contract. The
@@ -47,6 +49,7 @@ type AuthServer struct {
 
 	trustedProxies []netip.Prefix
 	directory      *users.Directory
+	onboarding     chats.OnboardingSwitch
 }
 
 var _ ServerInterface = (*AuthServer)(nil)
@@ -61,7 +64,7 @@ func NewAuthServer(o AuthOptions) *AuthServer {
 	if path == "" {
 		path = o.BasePath + "/auth/refresh"
 	}
-	return &AuthServer{svc: o.Service, log: log, basePath: o.BasePath, cookiePath: path, cookieSecure: o.CookieSecure, trustedProxies: o.TrustedProxies, directory: o.Directory}
+	return &AuthServer{svc: o.Service, log: log, basePath: o.BasePath, cookiePath: path, cookieSecure: o.CookieSecure, trustedProxies: o.TrustedProxies, directory: o.Directory, onboarding: o.Onboarding}
 }
 
 // ---------------------------------------------------------------- request and response helpers
@@ -377,6 +380,13 @@ func (a *AuthServer) GetMe(w http.ResponseWriter, r *http.Request, _ GetMeParams
 	}
 	required := !status.Exists
 	me.RecoverySetupRequired = &required
+	if a.onboarding != nil {
+		state := MeE2eeOnboardingOpen
+		if a.onboarding.OnboardingStopped() {
+			state = MeE2eeOnboardingStopped
+		}
+		me.E2eeOnboarding = &state
+	}
 	writeJSONCached(w, r, me)
 }
 

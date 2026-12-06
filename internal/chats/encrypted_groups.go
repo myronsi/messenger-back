@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
+	"github.com/myronsi/messenger-back/internal/events"
 	"github.com/myronsi/messenger-back/internal/messages"
 	"github.com/myronsi/messenger-back/internal/moderation"
 	"github.com/myronsi/messenger-back/internal/store/postgres"
@@ -71,6 +73,9 @@ func (s *Service) encryptGroup(ctx context.Context, userID int64, chat postgres.
 	if err := s.allow(ctx, userID, moderation.ManageGroup, 0); err != nil {
 		return err
 	}
+	if chat.EncryptedSince == nil && s.onboardingStopped() {
+		return ErrOnboardingClosed
+	}
 	chat, switched, notReady, err := s.d.Store.Chats().EncryptGroupAs(ctx, chat.ID, userID)
 	switch {
 	case errors.Is(err, postgres.ErrGroupFull):
@@ -88,6 +93,7 @@ func (s *Service) encryptGroup(ctx context.Context, userID int64, chat postgres.
 
 func (s *Service) encryptionEnabled(ctx context.Context, chat postgres.Chat, actor int64, members, notReady []int64) {
 	s.logGroup(ctx, chat.ID, actor, messages.SystemEvent{Kind: messages.SystemEncryptionEnabled})
+	s.emit(ctx, events.Event{Type: events.EncryptionEnabled, ChatID: chat.ID, ActorID: actor, At: time.Now()})
 	if chat.Type != postgres.ChatGroup {
 		if s.d.Notifier != nil {
 			s.d.Notifier.ChatUpdated(ctx, chat.ID, s.viewsFor(ctx, chat.ID, members))

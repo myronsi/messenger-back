@@ -27,6 +27,7 @@ const (
 	ChatMemberRemoved = "chat.member_removed"
 	ChatDeleted       = "chat.deleted"
 	HistoryCleared    = "chat.history_cleared"
+	EncryptionEnabled = "chat.encryption_enabled"
 	HistoryImported   = "chat.history_imported"
 	ImportRemoved     = "chat.import_removed"
 	UserUpdated       = "user.updated"
@@ -54,7 +55,7 @@ func Stream(eventType string) (string, error) {
 	switch eventType {
 	case MessageCreated, MessageEdited, MessageDeleted, MessageHidden, ReactionChanged:
 		return redis.StreamMessages, nil
-	case ChatMemberAdded, ChatMemberRemoved, ChatDeleted, HistoryCleared, HistoryImported, ImportRemoved:
+	case ChatMemberAdded, ChatMemberRemoved, ChatDeleted, HistoryCleared, HistoryImported, ImportRemoved, EncryptionEnabled:
 		return redis.StreamChats, nil
 	case UserUpdated, UserDeleted, UserReported:
 		return redis.StreamUsers, nil

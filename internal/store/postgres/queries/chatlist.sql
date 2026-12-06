@@ -135,6 +135,9 @@ SET status = 'approved', responded_at = now(), envelope = NULL
 WHERE type = 'direct_message' AND status = 'pending'
   AND ((requester_id = @a AND recipient_id = @b) OR (requester_id = @b AND recipient_id = @a));
 
+-- name: ListEncryptedChatIDs :many
+SELECT id FROM chats WHERE encrypted_since IS NOT NULL AND id > @after_id ORDER BY id LIMIT @max_rows;
+
 -- name: ListChatIDsAfter :many
 -- Every chat, in id order, for jobs that walk all of them (rebuilding the search index).
 SELECT id FROM chats WHERE id > @after_id ORDER BY id LIMIT @max_rows;
@@ -165,6 +168,18 @@ WHERE chat_id = @chat_id AND user_id = @user_id;
 UPDATE chats
 SET cleared_before_message_id = GREATEST(COALESCE(cleared_before_message_id, 0), @bound::bigint)
 WHERE id = @chat_id;
+
+-- name: RaiseClearedFloor :one
+UPDATE chats c
+SET cleared_before_message_id = f.floor
+FROM (
+    SELECT MIN(GREATEST(COALESCE(p.cleared_before_message_id, 0), COALESCE(ch.cleared_before_message_id, 0)))::bigint AS floor
+    FROM participants p
+    JOIN chats ch ON ch.id = p.chat_id
+    WHERE p.chat_id = @chat_id
+) f
+WHERE c.id = @chat_id AND f.floor > COALESCE(c.cleared_before_message_id, 0)
+RETURNING f.floor;
 
 -- name: UnhideChat :exec
 UPDATE participants SET hidden_at = NULL WHERE chat_id = @chat_id AND user_id = @user_id AND hidden_at IS NOT NULL;

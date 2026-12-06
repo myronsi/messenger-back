@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.77
+  version: 2.1.0-alpha.78
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -2167,6 +2167,10 @@ paths:
         owner and admins (`403` for others). The chat itself stays. The caller's devices (`me`) or every member's
         (`everyone`) get `history_cleared`; messages up to `before_message_id` are no longer listed, counted as
         unread, found by search or shown as media.
+
+        `up_to: encryption` clears only the plain history from before the end-to-end encryption switch (same roles).
+        Once every member cleared a part of the history for themselves, the server deletes that part for good
+        (`docs/chats.md`).
       requestBody:
         required: true
         content:
@@ -2323,7 +2327,8 @@ paths:
         The switch sets `encrypted_since` and writes a system line `encryption_enabled`. From then on the chat
         takes only encrypted messages (`SendMessageRequest.encrypted`); other sends answer `409 chat_encrypted`.
         Switching a chat that is already encrypted answers `200` with the chat unchanged. Answers `501` while the
-        server has no `E2EE_SERVER_NAME`.
+        server has no `E2EE_SERVER_NAME`, and `403 e2ee_onboarding_closed` while the operator stopped onboarding
+        (`Me.e2ee_onboarding`).
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "200":
@@ -3527,7 +3532,7 @@ paths:
         If any of them does not allow invitations from the caller at all, nothing is created (`403`). With
         `encrypted`, members who have not finished end-to-end encryption setup get an invitation instead too, and
         the group holds at most 1,000 members (`docs/e2ee-groups.md`); `409 e2ee_not_ready` while the caller has not
-        finished setup.
+        finished setup; `403 e2ee_onboarding_closed` while the operator stopped onboarding (`Me.e2ee_onboarding`).
       requestBody:
         required: true
         content:
@@ -7413,7 +7418,8 @@ paths:
       description: |
         Matrix `POST /keys/device-signing/upload` shape. The first upload needs only the session. Replacing a key that
         exists needs `auth` (password, plus the two-factor code when two-factor is on); without it the answer is `403`
-        `reauth_required`. A new master key needs new self-signing and user-signing keys in the same request.
+        `reauth_required`. A new master key needs new self-signing and user-signing keys in the same request. The
+        first upload answers `403 e2ee_onboarding_closed` while the operator stopped onboarding (`Me.e2ee_onboarding`).
       requestBody:
         required: true
         content:
@@ -8386,6 +8392,7 @@ components:
         - chat_encrypted
         - chat_not_encrypted
         - e2ee_not_ready
+        - e2ee_onboarding_closed
         - chat_public
         - session_limit_reached
         - account_restricted
@@ -9156,6 +9163,15 @@ components:
           properties:
             created_at: { $ref: "#/components/schemas/Timestamp" }
             recovery_setup_required: { type: boolean }
+            e2ee_onboarding:
+              type: string
+              enum: [open, stopped]
+              x-enum-varnames: [MeE2eeOnboardingOpen, MeE2eeOnboardingStopped]
+              description: |
+                Whether new end-to-end encryption setups are accepted. `stopped` is the operator's emergency stop
+                (`E2EE_ONBOARDING`): the first cross-signing upload, switching a chat, and creating an encrypted group
+                answer `403 e2ee_onboarding_closed`, and new direct chats start plain; everything for users who already
+                set up keeps working. Absent while the server has no end-to-end encryption.
             time_zone:
               allOf: [{ $ref: "#/components/schemas/TimeZone" }]
               description: The user's time zone; birthday reminders arrive at 09:00 in it. `UTC` until a client sets it.
@@ -9483,7 +9499,7 @@ components:
         user_id: { $ref: "#/components/schemas/Id" }
         encrypted: { $ref: "#/components/schemas/E2EEEnvelope" }
         franking:
-          description: The server's stamp when the reaction was sent with `franking_commitment`; absent otherwise.
+          description: The server's stamp of the reaction's `franking_commitment`; absent only on reactions stored before it became required.
           $ref: "#/components/schemas/E2EEFranking"
         created_at: { $ref: "#/components/schemas/Timestamp" }
     EncryptedReactionPage:
@@ -10359,7 +10375,7 @@ components:
             other messages and when deleted. Chat-list previews and events carry it too: the client decrypts.
           $ref: "#/components/schemas/E2EEEnvelope"
         franking:
-          description: The server's stamp of an encrypted message sent with `franking_commitment`; absent otherwise.
+          description: The server's stamp of an encrypted message's `franking_commitment`; absent only on messages stored before it became required.
           $ref: "#/components/schemas/E2EEFranking"
         attachment:
           oneOf:
@@ -10818,7 +10834,8 @@ components:
             32-byte franking key for this message and put it inside the ciphertext. For `file` and `voice` messages
             the HMAC covers the Matrix canonical JSON of the whole decrypted content (caption, file names, file keys
             and hashes) instead of the text. The server stamps it (`Message.franking`) so a report can later prove the
-            content. Without it the message cannot be reported with verified content.
+            content. Required with `encrypted`: without it the send answers `422`. Messages stored before this rule
+            may have no stamp; they cannot be reported with verified content.
         mentions:
           type: array
           description: |
@@ -11001,8 +11018,8 @@ components:
           description: |
             With `encrypted` only: `HMAC-SHA-256(franking key, text)` as unpadded base64, where the client drew the
             32-byte franking key for this version of the message and put it inside the ciphertext. The server stamps it
-            (`Message.franking`) so a report can later prove the text. Without it the message cannot be reported with
-            verified text.
+            (`Message.franking`) so a report can later prove the text. Required with `encrypted`: without it the edit
+            answers `422`.
         mentions:
           type: array
           description: With `encrypted` only; replaces the message's mentions.
@@ -11208,6 +11225,14 @@ components:
         scope:
           type: string
           enum: [me, everyone]
+        up_to:
+          type: string
+          enum: [newest, encryption]
+          default: newest
+          description: |
+            `newest` clears up to the newest message now. `encryption` clears only the history from before the chat
+            switched to end-to-end encryption (the plain messages); the `encryption_enabled` line and everything after
+            it stay. `422 chat_not_encrypted` for a chat that never switched.
     PinOrderRequest:
       type: object
       required: [chat_ids]

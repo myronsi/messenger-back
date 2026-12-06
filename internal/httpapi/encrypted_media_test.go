@@ -78,7 +78,7 @@ func TestEncryptedMediaOverHTTP(t *testing.T) {
 	img, vid := e.encryptedUpload(t, alice, "image", ""), e.encryptedUpload(t, alice, "video", "")
 	thumbA, thumbB := e.encryptedUpload(t, alice, "image", "thumbnail"), e.encryptedUpload(t, alice, "image", "thumbnail")
 
-	album := send(alice, chatID, map[string]any{"client_temp_id": "album", "type": "file", "encrypted": env,
+	album := send(alice, chatID, map[string]any{"client_temp_id": "album", "type": "file", "encrypted": env, "franking_commitment": testCommitment,
 		"attachment_ids": []any{img, vid}, "attachment_parts": []any{thumbA, thumbB}})
 	if album.Code != http.StatusCreated {
 		t.Fatalf("album: %d %s", album.Code, album.Body)
@@ -110,7 +110,7 @@ func TestEncryptedMediaOverHTTP(t *testing.T) {
 		{"already used", map[string]any{"type": "file", "attachment_id": img}, 0, ""},
 	}
 	for i, c := range refusals {
-		c.body["client_temp_id"], c.body["encrypted"] = "r"+strconv.Itoa(i), env
+		c.body["client_temp_id"], c.body["encrypted"], c.body["franking_commitment"] = "r"+strconv.Itoa(i), env, testCommitment
 		r := send(alice, chatID, c.body)
 		if c.code == 0 {
 			if r.Code != http.StatusCreated {
@@ -129,11 +129,11 @@ func TestEncryptedMediaOverHTTP(t *testing.T) {
 	if r := send(alice, group, map[string]any{"client_temp_id": "g2", "type": "file", "attachment_id": img}); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
 		t.Fatalf("ciphertext moved to another chat: %d %s", r.Code, r.Body)
 	}
-	if r := send(alice, chatID, map[string]any{"client_temp_id": "voice", "type": "voice", "encrypted": env, "attachment_id": e.encryptedUpload(t, alice, "voice", "")}); r.Code != http.StatusCreated {
+	if r := send(alice, chatID, map[string]any{"client_temp_id": "voice", "type": "voice", "encrypted": env, "franking_commitment": testCommitment, "attachment_id": e.encryptedUpload(t, alice, "voice", "")}); r.Code != http.StatusCreated {
 		t.Fatalf("voice: %d %s", r.Code, r.Body)
 	}
 
-	videoOnly := send(alice, chatID, map[string]any{"client_temp_id": "video", "type": "file", "encrypted": env,
+	videoOnly := send(alice, chatID, map[string]any{"client_temp_id": "video", "type": "file", "encrypted": env, "franking_commitment": testCommitment,
 		"attachment_id": e.encryptedUpload(t, alice, "video", ""), "attachment_parts": []any{e.encryptedUpload(t, alice, "image", "thumbnail")}})
 	if videoOnly.Code != http.StatusCreated {
 		t.Fatalf("video with poster: %d %s", videoOnly.Code, videoOnly.Body)

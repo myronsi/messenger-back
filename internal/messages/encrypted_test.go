@@ -13,6 +13,8 @@ import (
 	"github.com/myronsi/messenger-back/internal/store/scylla"
 )
 
+const testCommitment = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+
 func envelope(device uuid.UUID, text string) messages.Envelope {
 	return messages.Envelope{
 		Algorithm: messages.MegolmAlgorithm, Ciphertext: base64.RawStdEncoding.EncodeToString([]byte(text)),
@@ -37,7 +39,7 @@ func TestEncryptedChatTakesOnlyEnvelopes(t *testing.T) {
 	device := uuid.New()
 	env := envelope(device, "hello")
 	encrypted := func(temp string, e messages.Envelope) messages.SendRequest {
-		return messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: temp, Type: scylla.TypeText, Encrypted: &e, SessionID: device}
+		return messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: temp, Type: scylla.TypeText, Encrypted: &e, SessionID: device, FrankingCommitment: testCommitment}
 	}
 
 	if _, err := f.svc.Send(ctx, encrypted("early", env)); !errors.Is(err, messages.ErrChatNotEncrypted) {
@@ -114,16 +116,16 @@ func TestEncryptedChatTakesOnlyEnvelopes(t *testing.T) {
 		t.Fatalf("plain edit in an encrypted chat: %v", err)
 	}
 	newEnv := envelope(device, "hello again")
-	if _, err := f.svc.EditEncrypted(ctx, bob, chat.ID, sent.Message.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: device}); !errors.Is(err, messages.ErrForbidden) {
+	if _, err := f.svc.EditEncrypted(ctx, bob, chat.ID, sent.Message.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: device, FrankingCommitment: testCommitment}); !errors.Is(err, messages.ErrForbidden) {
 		t.Fatalf("edit of someone else's envelope: %v", err)
 	}
-	if _, err := f.svc.EditEncrypted(ctx, alice, chat.ID, plain.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: device}); !errors.Is(err, messages.ErrChatNotEncrypted) {
+	if _, err := f.svc.EditEncrypted(ctx, alice, chat.ID, plain.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: device, FrankingCommitment: testCommitment}); !errors.Is(err, messages.ErrChatNotEncrypted) {
 		t.Fatalf("envelope edit of a plain message: %v", err)
 	}
-	if _, err := f.svc.EditEncrypted(ctx, alice, chat.ID, sent.Message.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: uuid.New()}); !errors.Is(err, messages.ErrInvalid) {
+	if _, err := f.svc.EditEncrypted(ctx, alice, chat.ID, sent.Message.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: uuid.New(), FrankingCommitment: testCommitment}); !errors.Is(err, messages.ErrInvalid) {
 		t.Fatalf("edit from another session: %v", err)
 	}
-	edited, err := f.svc.EditEncrypted(ctx, alice, chat.ID, sent.Message.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: device})
+	edited, err := f.svc.EditEncrypted(ctx, alice, chat.ID, sent.Message.ID, messages.EncryptedEdit{Envelope: newEnv, SessionID: device, FrankingCommitment: testCommitment})
 	if err != nil {
 		t.Fatal(err)
 	}
