@@ -61,14 +61,14 @@ make docker            # distroless, non-root image from go.Dockerfile
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AUTH_MAX_SESSIONS` | `0` | the most active sessions one user may have (at most 1000); `0` means no cap. Over it, a sign-in answers `409 session_limit_reached` and the user signs one session out to finish ([auth.md](auth.md)). Keep it `0` until the web app that handles the answer is in production |
+| `AUTH_MAX_SESSIONS` | `0` | the most active sessions one user may have (at most 1000); `0` means no cap. Over it, a sign-in answers `409 session_limit_reached` and the user signs one session out to finish ([auth.md](auth.md)). Production and staging set `20` (`deploy/go/env.example`) |
 
 ## End-to-end encryption key server
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `E2EE_SERVER_NAME` | empty | the name in every Matrix user ID (`@<id>:<name>`); empty turns the `/e2ee` endpoints off (`501`). Production `messenger`, staging `messenger-staging`, development `messenger-dev`. Never change it once keys exist ([e2ee-keys.md](e2ee-keys.md)) |
-| `E2EE_FRANKING_KEY` | empty | `<key id>:<base64 of at least 32 random bytes>`: the server key that stamps franking commitments of encrypted messages ([e2ee-chats.md](e2ee-chats.md)). Empty: no stamps, and reports of encrypted messages carry no verified text. genenv makes one |
+| `E2EE_FRANKING_KEY` | empty | `<key id>:<base64 of at least 32 random bytes>`: the server key that stamps franking commitments of encrypted messages ([e2ee-chats.md](e2ee-chats.md)). Required with `E2EE_SERVER_NAME` set and `APP_ENV=production`: the API and `deploy.sh` refuse to start without it. Elsewhere empty means no stamps, and reports of encrypted messages carry no verified text. genenv makes one |
 | `E2EE_FRANKING_OLD_KEYS` | empty | comma list of earlier `<key id>:<key>` values, still accepted when a report is checked; put the previous key here when rotating |
 
 ## Audio call settings

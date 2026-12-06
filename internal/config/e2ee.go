@@ -44,8 +44,11 @@ func (c E2EE) Franking() (*franking.Keys, error) {
 	return franking.Parse(c.FrankingKey.Reveal(), strings.Split(c.FrankingOldKeys.Reveal(), ","))
 }
 
-func (c E2EE) validate() []string {
+func (c E2EE) validate(production bool) []string {
 	var problems []string
+	if production && c.Enabled() && c.FrankingKey == "" {
+		problems = append(problems, "E2EE_FRANKING_KEY is required in production when E2EE_SERVER_NAME is set: without it reports of encrypted messages carry no verified text")
+	}
 	if c.Enabled() && !e2ee.ValidServerName(c.ServerName) {
 		problems = append(problems, "E2EE_SERVER_NAME must be 1 to 63 lowercase letters, digits, dots or hyphens and never change once keys exist")
 	}
