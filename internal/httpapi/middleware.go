@@ -225,7 +225,7 @@ func securityHeaders(hsts bool) middleware {
 }
 
 var (
-	corsAllowedHeaders = strings.Join([]string{"Authorization", "Content-Type", "X-Client-Version", "X-Client-Api-Version", RequestIDHeader, auth.DeviceProofHeader}, ", ")
+	corsAllowedHeaders = strings.Join([]string{"Authorization", "Content-Type", "Content-Encoding", "X-Client-Version", "X-Client-Api-Version", RequestIDHeader, auth.DeviceProofHeader}, ", ")
 	corsAllowedMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 	corsExposedHeaders = strings.Join([]string{RequestIDHeader, "Retry-After", "Date"}, ", ")
 )

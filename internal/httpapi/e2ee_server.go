@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -28,9 +30,10 @@ var (
 )
 
 type E2EEOptions struct {
-	Service *e2ee.Service
-	Limiter RateAllower
-	Log     *slog.Logger
+	Service      *e2ee.Service
+	Limiter      RateAllower
+	Log          *slog.Logger
+	MaxBodyBytes int64
 }
 
 type E2EEServer struct {
@@ -41,6 +44,9 @@ type E2EEServer struct {
 func NewE2EEServer(o E2EEOptions) *E2EEServer {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
+	}
+	if o.MaxBodyBytes <= 0 {
+		o.MaxBodyBytes = 1 << 20
 	}
 	return &E2EEServer{o: o}
 }
@@ -212,6 +218,9 @@ func (e *E2EEServer) SendE2EEToDevice(w http.ResponseWriter, r *http.Request, ev
 	if !ok {
 		return
 	}
+	if !e.inflate(w, r) {
+		return
+	}
 	var body e2ee.ToDeviceRequest
 	if !decode(w, r, &body) {
 		return
@@ -379,4 +388,28 @@ func (e *E2EEServer) GetE2EEBackupKeys(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	e.ok(w, out)
+}
+
+type inflatedBody struct {
+	io.Reader
+	io.Closer
+}
+
+func (e *E2EEServer) inflate(w http.ResponseWriter, r *http.Request) bool {
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))) {
+	case "", "identity":
+		return true
+	case "gzip":
+		zr, err := gzip.NewReader(r.Body)
+		if err != nil {
+			writeBodyError(w, err)
+			return false
+		}
+		r.Body = http.MaxBytesReader(w, inflatedBody{Reader: zr, Closer: r.Body}, e.o.MaxBodyBytes)
+		r.Header.Del("Content-Encoding")
+		return true
+	default:
+		WriteProblem(w, http.StatusUnsupportedMediaType, ErrorCodeUnsupportedMediaType)
+		return false
+	}
 }
