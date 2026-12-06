@@ -1,0 +1,44 @@
+[
+ {
+  "name": "location",
+  "wire": "{\"msgtype\":\"m.location\",\"body\":\"📍\",\"geo_uri\":\"geo:52.520008,13.404954\",\"lat\":52.520008,\"lon\":13.404954,\"accuracy_m\":null,\"title\":null}",
+  "canonical": "{\"accuracy_m\":null,\"body\":\"📍\",\"geo_uri\":\"geo:52.520008,13.404954\",\"lat\":52.520008,\"lon\":13.404954,\"msgtype\":\"m.location\",\"title\":null}",
+  "hmac": "d1fd0fa0f780e5f511a592e16e2efdf07f77fdcc2ecfe62c7e64c032f358cd20"
+ },
+ {
+  "name": "location_titled",
+  "wire": "{\"msgtype\":\"m.location\",\"body\":\"📍 Café <&> \\\"Ost\\\"\",\"geo_uri\":\"geo:-33.8688197,151.2092955;u=12.5\",\"lat\":-33.8688197,\"lon\":151.2092955,\"accuracy_m\":12.5,\"title\":\"Café <&> \\\"Ost\\\"\"}",
+  "canonical": "{\"accuracy_m\":12.5,\"body\":\"📍 Café <&> \\\"Ost\\\"\",\"geo_uri\":\"geo:-33.8688197,151.2092955;u=12.5\",\"lat\":-33.8688197,\"lon\":151.2092955,\"msgtype\":\"m.location\",\"title\":\"Café <&> \\\"Ost\\\"\"}",
+  "hmac": "624db137a1ce571baebacbc31c57824a470e2a4078a0545ba72935bd26994fa7"
+ },
+ {
+  "name": "numbers",
+  "wire": "{\"msgtype\":\"m.location\",\"body\":\"📍\",\"lat\":0.30000000000000004,\"lon\":-0.000001,\"accuracy_m\":1e+21,\"tiny\":1e-7,\"big\":123456789012345680000,\"int\":42,\"neg\":-0.5}",
+  "canonical": "{\"accuracy_m\":1e+21,\"big\":123456789012345680000,\"body\":\"📍\",\"int\":42,\"lat\":0.30000000000000004,\"lon\":-0.000001,\"msgtype\":\"m.location\",\"neg\":-0.5,\"tiny\":1e-7}",
+  "hmac": "3ff1f00d1e38ae9064e264db9acca0397cf08789c96dcf53e885e0369186dafa"
+ },
+ {
+  "name": "poll",
+  "wire": "{\"msgtype\":\"io.messenger.poll\",\"body\":\"Lunch?\",\"question\":\"Lunch?\",\"options\":[\"Pizza 🍕\",\"Soup\"],\"multiple_answers\":false,\"anonymous\":true,\"quiz\":false,\"poll_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+  "canonical": "{\"anonymous\":true,\"body\":\"Lunch?\",\"msgtype\":\"io.messenger.poll\",\"multiple_answers\":false,\"options\":[\"Pizza 🍕\",\"Soup\"],\"poll_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"question\":\"Lunch?\",\"quiz\":false}",
+  "hmac": "0dc5f904517063e8f3863448c771c5eb7488342420819c8e904ecdbab471e3cf"
+ },
+ {
+  "name": "sticker",
+  "wire": "{\"msgtype\":\"io.messenger.sticker\",\"body\":\"🙂\",\"sticker_id\":\"9007199254740993\"}",
+  "canonical": "{\"body\":\"🙂\",\"msgtype\":\"io.messenger.sticker\",\"sticker_id\":\"9007199254740993\"}",
+  "hmac": "b3aca3e6bfb123d6c6df572a865e2bf5eb90c14dcd711ace6154f3de7563f8b6"
+ },
+ {
+  "name": "contact",
+  "wire": "{\"msgtype\":\"io.messenger.contact\",\"body\":\"👤\",\"user_id\":\"42\"}",
+  "canonical": "{\"body\":\"👤\",\"msgtype\":\"io.messenger.contact\",\"user_id\":\"42\"}",
+  "hmac": "0f9f58dd7aa13422c8d783b90a9a0a67b86e4c21f5c4ef2c0599c4e49bef3768"
+ },
+ {
+  "name": "import_header",
+  "wire": "{\"msgtype\":\"io.messenger.import.header\",\"body\":\"People: Anna, Boris\",\"import_id\":\"9\",\"senders\":{\"é\":\"Anna\",\"z\":\"Boris\",\"a b\":\"Line\\tsep\\u0001\"}}",
+  "canonical": "{\"body\":\"People: Anna, Boris\",\"import_id\":\"9\",\"msgtype\":\"io.messenger.import.header\",\"senders\":{\"a b\":\"Line\\tsep\\u0001\",\"z\":\"Boris\",\"é\":\"Anna\"}}",
+  "hmac": "d53fbd69fb95978d9dcef7bd4c8359a518212b42da161958a673bbb4a0a81a55"
+ }
+]
