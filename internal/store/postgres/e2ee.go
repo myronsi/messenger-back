@@ -504,19 +504,15 @@ func sendToDevice(ctx context.Context, q *sqlcdb.Queries, b E2EEToDeviceBatch) (
 	for _, m := range b.Messages {
 		sessions = append(sessions, m.SessionID)
 	}
-	locked, err := q.LockE2EEInboxes(ctx, sessions)
-	if err != nil {
-		return nil, false, err
-	}
-	seq := make(map[uuid.UUID]int64, len(locked))
-	for _, l := range locked {
-		seq[l.SessionID] = l.ToDeviceSeq
-	}
-	usage, err := q.E2EEInboxUsage(ctx, sessions)
-	if err != nil {
-		return nil, false, err
-	}
 	fromSender, err := q.E2EEInboxSenderUsage(ctx, sqlcdb.E2EEInboxSenderUsageParams{SessionIds: sessions, SenderUserID: b.SenderUserID})
+	if err != nil {
+		return nil, false, err
+	}
+	owner, err := ownE2EESessions(ctx, q, b.SenderUserID, sessions)
+	if err != nil {
+		return nil, false, err
+	}
+	locked, err := q.LockE2EEInboxes(ctx, sessions)
 	if err != nil {
 		return nil, false, err
 	}
@@ -524,18 +520,16 @@ func sendToDevice(ctx context.Context, q *sqlcdb.Queries, b E2EEToDeviceBatch) (
 		entries, fromSender int
 		bytes               int64
 	}
-	used := make(map[uuid.UUID]load, len(usage))
-	for _, u := range usage {
-		used[u.SessionID] = load{entries: int(u.Entries), bytes: u.Bytes}
+	seq := make(map[uuid.UUID]int64, len(locked))
+	used := make(map[uuid.UUID]load, len(locked))
+	for _, l := range locked {
+		seq[l.SessionID] = l.ToDeviceSeq
+		used[l.SessionID] = load{entries: int(l.ToDeviceEntries), bytes: l.ToDeviceBytes}
 	}
 	for _, f := range fromSender {
 		l := used[f.SessionID]
 		l.fromSender = int(f.Entries)
 		used[f.SessionID] = l
-	}
-	owner, err := ownE2EESessions(ctx, q, b.SenderUserID, sessions)
-	if err != nil {
-		return nil, false, err
 	}
 	p := sqlcdb.InsertE2EEToDeviceParams{SenderUserID: b.SenderUserID, SenderSessionID: b.SenderSessionID, EventType: b.EventType}
 	for _, m := range b.Messages {
@@ -565,14 +559,7 @@ func sendToDevice(ctx context.Context, q *sqlcdb.Queries, b E2EEToDeviceBatch) (
 	if _, err = q.InsertE2EEToDevice(ctx, p); err != nil {
 		return nil, false, err
 	}
-	set := sqlcdb.SetE2EEInboxSeqsParams{}
-	for _, s := range sessions {
-		if v, ok := seq[s]; ok && !slices.Contains(set.SessionIds, s) {
-			set.SessionIds = append(set.SessionIds, s)
-			set.Seqs = append(set.Seqs, v)
-		}
-	}
-	return delivered, false, q.SetE2EEInboxSeqs(ctx, set)
+	return delivered, false, nil
 }
 
 func ownE2EESessions(ctx context.Context, q *sqlcdb.Queries, userID int64, sessions []uuid.UUID) (map[uuid.UUID]bool, error) {

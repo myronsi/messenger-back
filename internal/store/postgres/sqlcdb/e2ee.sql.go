@@ -570,37 +570,6 @@ func (q *Queries) E2EEInboxSenderUsage(ctx context.Context, arg E2EEInboxSenderU
 	return items, nil
 }
 
-const e2EEInboxUsage = `-- name: E2EEInboxUsage :many
-SELECT session_id, count(*)::INT AS entries, COALESCE(sum(size_bytes), 0)::BIGINT AS bytes
-FROM e2ee_to_device WHERE session_id = ANY($1::UUID[]) GROUP BY session_id
-`
-
-type E2EEInboxUsageRow struct {
-	SessionID uuid.UUID
-	Entries   int32
-	Bytes     int64
-}
-
-func (q *Queries) E2EEInboxUsage(ctx context.Context, sessionIds []uuid.UUID) ([]E2EEInboxUsageRow, error) {
-	rows, err := q.db.Query(ctx, e2EEInboxUsage, sessionIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []E2EEInboxUsageRow{}
-	for rows.Next() {
-		var i E2EEInboxUsageRow
-		if err := rows.Scan(&i.SessionID, &i.Entries, &i.Bytes); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const e2EEPeers = `-- name: E2EEPeers :many
 SELECT DISTINCT p.user_id FROM (
     SELECT other.user_id
@@ -684,7 +653,7 @@ func (q *Queries) GetE2EEBackupVersion(ctx context.Context, arg GetE2EEBackupVer
 }
 
 const getE2EEDeviceForUpdate = `-- name: GetE2EEDeviceForUpdate :one
-SELECT session_id, user_id, device_keys, created_at, updated_at, to_device_seq FROM e2ee_devices WHERE session_id = $1 FOR UPDATE
+SELECT session_id, user_id, device_keys, created_at, updated_at, to_device_seq, to_device_entries, to_device_bytes FROM e2ee_devices WHERE session_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetE2EEDeviceForUpdate(ctx context.Context, sessionID uuid.UUID) (E2eeDevice, error) {
@@ -697,6 +666,8 @@ func (q *Queries) GetE2EEDeviceForUpdate(ctx context.Context, sessionID uuid.UUI
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ToDeviceSeq,
+		&i.ToDeviceEntries,
+		&i.ToDeviceBytes,
 	)
 	return i, err
 }
@@ -1146,13 +1117,15 @@ func (q *Queries) LockE2EEAccountData(ctx context.Context, userID int64) error {
 }
 
 const lockE2EEInboxes = `-- name: LockE2EEInboxes :many
-SELECT session_id, to_device_seq FROM e2ee_devices
+SELECT session_id, to_device_seq, to_device_entries, to_device_bytes FROM e2ee_devices
 WHERE session_id = ANY($1::UUID[]) ORDER BY session_id FOR UPDATE
 `
 
 type LockE2EEInboxesRow struct {
-	SessionID   uuid.UUID
-	ToDeviceSeq int64
+	SessionID       uuid.UUID
+	ToDeviceSeq     int64
+	ToDeviceEntries int32
+	ToDeviceBytes   int64
 }
 
 func (q *Queries) LockE2EEInboxes(ctx context.Context, sessionIds []uuid.UUID) ([]LockE2EEInboxesRow, error) {
@@ -1164,7 +1137,12 @@ func (q *Queries) LockE2EEInboxes(ctx context.Context, sessionIds []uuid.UUID) (
 	items := []LockE2EEInboxesRow{}
 	for rows.Next() {
 		var i LockE2EEInboxesRow
-		if err := rows.Scan(&i.SessionID, &i.ToDeviceSeq); err != nil {
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.ToDeviceSeq,
+			&i.ToDeviceEntries,
+			&i.ToDeviceBytes,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1280,22 +1258,6 @@ func (q *Queries) PurgeEndedE2EEDevices(ctx context.Context, batch int32) ([]Pur
 		return nil, err
 	}
 	return items, nil
-}
-
-const setE2EEInboxSeqs = `-- name: SetE2EEInboxSeqs :exec
-UPDATE e2ee_devices d SET to_device_seq = v.seq
-FROM (SELECT unnest($1::UUID[]) AS session_id, unnest($2::BIGINT[]) AS seq) v
-WHERE d.session_id = v.session_id
-`
-
-type SetE2EEInboxSeqsParams struct {
-	SessionIds []uuid.UUID
-	Seqs       []int64
-}
-
-func (q *Queries) SetE2EEInboxSeqs(ctx context.Context, arg SetE2EEInboxSeqsParams) error {
-	_, err := q.db.Exec(ctx, setE2EEInboxSeqs, arg.SessionIds, arg.Seqs)
-	return err
 }
 
 const updateE2EEBackupAuthData = `-- name: UpdateE2EEBackupAuthData :execrows

@@ -945,9 +945,20 @@ func (f *Fanout) E2EESessions(ctx context.Context, recipients map[uuid.UUID]int6
 		f.log.ErrorContext(ctx, "encode event", "error", err, "type", eventE2EESync)
 		return
 	}
+	byUser := make(map[int64][]uuid.UUID, len(recipients))
 	for session, uid := range recipients {
-		sid := session
-		f.publish(ctx, map[int64]frame{uid: {Kind: kindEvent, Session: &sid, Event: raw}})
+		byUser[uid] = append(byUser[uid], session)
+	}
+	for round := 0; len(byUser) > 0; round++ {
+		frames := make(map[int64]frame, len(byUser))
+		for uid, sessions := range byUser {
+			sid := sessions[round]
+			frames[uid] = frame{Kind: kindEvent, Session: &sid, Event: raw}
+			if round+1 == len(sessions) {
+				delete(byUser, uid)
+			}
+		}
+		f.publish(ctx, frames)
 	}
 }
 
