@@ -358,20 +358,28 @@ func (q *Queries) GetParticipant(ctx context.Context, arg GetParticipantParams) 
 }
 
 const insertDirectChat = `-- name: InsertDirectChat :one
-INSERT INTO chats (type, direct_key, created_by)
-VALUES ('direct', $1, $2)
+INSERT INTO chats (id, type, direct_key, created_by, encrypted_since)
+VALUES (COALESCE($1::bigint, nextval(pg_get_serial_sequence('chats', 'id'))), 'direct', $2, $3,
+        CASE WHEN $4::boolean THEN now() END)
 ON CONFLICT (direct_key) DO NOTHING
 RETURNING id, type, name, description, avatar_url, direct_key, created_by, created_at, updated_at, avatar_attachment_id, last_message_id, last_activity_at, cleared_before_message_id, background_kind, background_attachment_id, background_preset, background_colors, public_name, group_mode, sign_posts, comments_enabled, comment_slow_mode, category, tags, sensitive, recommendable, suspended_at, staff_sensitive, public_name_locked, encrypted_since, encrypted_until, history_for_link_joins
 `
 
 type InsertDirectChatParams struct {
+	ID        *int64
 	DirectKey *string
 	CreatedBy *int64
+	Encrypted bool
 }
 
 // Does nothing (and returns no row) when the pair already has a chat.
 func (q *Queries) InsertDirectChat(ctx context.Context, arg InsertDirectChatParams) (Chat, error) {
-	row := q.db.QueryRow(ctx, insertDirectChat, arg.DirectKey, arg.CreatedBy)
+	row := q.db.QueryRow(ctx, insertDirectChat,
+		arg.ID,
+		arg.DirectKey,
+		arg.CreatedBy,
+		arg.Encrypted,
+	)
 	var i Chat
 	err := row.Scan(
 		&i.ID,

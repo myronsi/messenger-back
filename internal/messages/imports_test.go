@@ -3,6 +3,7 @@ package messages_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -292,5 +293,20 @@ func TestImportPermissions(t *testing.T) {
 	}
 	if err := start(bob, []messages.ImportSenderInput{{Key: "b", Name: "Bert", Me: true}}); !errors.Is(err, messages.ErrConflict) {
 		t.Errorf("second running import: %v", err)
+	}
+}
+
+func TestEncryptedImportBatchByteLimit(t *testing.T) {
+	f := newImportFixture(t)
+	big := strings.Repeat("A", 24000)
+	batch := make([]messages.ImportedMessage, 40)
+	for i := range batch {
+		batch[i] = messages.ImportedMessage{Index: i, Type: scylla.TypeText, Encrypted: &messages.Envelope{Ciphertext: big}}
+	}
+	if _, err := f.svc.AddImportBatch(context.Background(), 1, 1, 0, batch); !errors.Is(err, messages.ErrTooLarge) {
+		t.Fatalf("batch over 900 KB: %v", err)
+	}
+	if _, err := f.svc.AddImportBatch(context.Background(), 1, 1, 0, batch[:30]); errors.Is(err, messages.ErrTooLarge) {
+		t.Fatalf("batch under 900 KB: %v", err)
 	}
 }

@@ -23,15 +23,17 @@ type AccountReviewRequest struct {
 }
 
 type ApprovalRequest struct {
-	ID          int64
-	Type        string
-	RequesterID int64
-	RecipientID int64
-	Status      string
-	MessageText *string
-	ChatID      *int64
-	CreatedAt   time.Time
-	RespondedAt *time.Time
+	ID             int64
+	Type           string
+	RequesterID    int64
+	RecipientID    int64
+	Status         string
+	MessageText    *string
+	ChatID         *int64
+	CreatedAt      time.Time
+	RespondedAt    *time.Time
+	ReservedChatID *int64
+	Envelope       *string
 }
 
 type Attachment struct {
@@ -260,12 +262,13 @@ type ChatImport struct {
 	CreatedAt      time.Time
 	FinishedAt     *time.Time
 	LastActivityAt time.Time
+	Encrypted      bool
 }
 
 type ChatImportSender struct {
 	ImportID        int64
 	SenderKey       string
-	Name            string
+	Name            *string
 	MessageCount    int32
 	AssignedUserID  *int64
 	State           string

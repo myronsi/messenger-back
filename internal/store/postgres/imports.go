@@ -46,6 +46,7 @@ type ChatImport struct {
 	CreatedAt      time.Time
 	FinishedAt     *time.Time
 	LastActivityAt time.Time
+	Encrypted      bool
 }
 
 type ImportSender struct {
@@ -79,6 +80,7 @@ type NewChatImport struct {
 	LastMessageID  int64
 	Senders        []ImportSender
 	Windows        []ImportWindow
+	Encrypted      bool
 }
 
 type ImportRepository interface {
@@ -115,12 +117,27 @@ func chatImport(r sqlcdb.ChatImport) ChatImport {
 		MessageCount: int(r.MessageCount), FileCount: int(r.FileCount), FirstAt: r.FirstAt, LastAt: r.LastAt,
 		LowerBound: r.LowerBound, FirstMessageID: r.FirstMessageID, LastMessageID: r.LastMessageID,
 		NextIndex: int(r.NextIndex), CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt, LastActivityAt: r.LastActivityAt,
+		Encrypted: r.Encrypted,
 	}
+}
+
+func derefName(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func nameOrNull(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func importSender(r sqlcdb.ChatImportSender) ImportSender {
 	return ImportSender{
-		ImportID: r.ImportID, Key: r.SenderKey, Name: r.Name, MessageCount: int(r.MessageCount),
+		ImportID: r.ImportID, Key: r.SenderKey, Name: derefName(r.Name), MessageCount: int(r.MessageCount),
 		AssignedUserID: r.AssignedUserID, State: r.State, DeclinedUserIDs: r.DeclinedUserIds, DecidedAt: r.DecidedAt,
 	}
 }
@@ -132,7 +149,7 @@ func (r importRepo) Create(ctx context.Context, n NewChatImport) (ChatImport, er
 			ChatID: n.ChatID, ImportedBy: &n.ImportedBy, Source: n.Source,
 			MessageCount: int32(n.MessageCount), FileCount: int32(n.FileCount), //nolint:gosec // bounded by the schema
 			FirstAt: n.FirstAt, LastAt: n.LastAt, LowerBound: n.LowerBound,
-			FirstMessageID: n.FirstMessageID, LastMessageID: n.LastMessageID,
+			FirstMessageID: n.FirstMessageID, LastMessageID: n.LastMessageID, Encrypted: n.Encrypted,
 		})
 		if err != nil {
 			return err
@@ -140,7 +157,7 @@ func (r importRepo) Create(ctx context.Context, n NewChatImport) (ChatImport, er
 		out = chatImport(row)
 		for _, snd := range n.Senders {
 			err := q.InsertImportSender(ctx, sqlcdb.InsertImportSenderParams{
-				ImportID: row.ID, SenderKey: snd.Key, Name: snd.Name, MessageCount: int32(snd.MessageCount), //nolint:gosec // bounded by the caller
+				ImportID: row.ID, SenderKey: snd.Key, Name: nameOrNull(snd.Name), MessageCount: int32(snd.MessageCount), //nolint:gosec // bounded by the caller
 				AssignedUserID: snd.AssignedUserID, State: snd.State,
 			})
 			if err != nil {

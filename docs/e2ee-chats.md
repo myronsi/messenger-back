@@ -24,6 +24,36 @@ Milestone 2 of end-to-end encryption: a direct chat can switch to Megolm, after 
 
 The switch is one-way for a direct chat and is stored as `chats.encrypted_since` (a check constraint allows it only on direct chats and groups that are not channels). On the switch the server writes a system line `encryption_enabled` and sends `chat_list_update` to both members. Existing direct chats switch the same way once both members finished setup.
 
+## New chats, Saved Messages and requests
+
+Since contract 2.1.0-alpha.77 (milestone 5, decisions S3 and SM1) a direct chat between two people who both finished
+setup starts encrypted: `POST /chats` sets `encrypted_since` when it creates the chat, and there is no
+`encryption_enabled` line. "Saved Messages" (the caller's own id) starts encrypted when the caller finished setup;
+readiness counts that one member once, and the switch above also accepts such a chat. If either person has no setup,
+the chat starts plain as before and can be switched later.
+
+| First message on `POST /chats` | Both set up | Either not set up |
+|---|---|---|
+| `initial_message` (plain) | `409 chat_encrypted` | as before |
+| `initial_encrypted` (envelope + franking commitment) | sent as the creator's first message, stamped as on send | `409 chat_not_encrypted` |
+| both | `422` | `422` |
+
+A request (`direct_messages: wait_approval`) between two set-up people reserves the chat id at once
+(`approval_requests.reserved_chat_id`, from the chat id sequence) and returns it as `ApprovalRequest.chat_id`, so the
+requester's client can encrypt for room `!<chat id>:<E2EE_SERVER_NAME>` before the chat exists. The envelope and its
+commitment are stored in `approval_requests.envelope` and shown to the recipient as `preview_encrypted` (`GET
+/requests`, WebSocket `approval_request_created`).
+
+| Event | What happens to the envelope |
+|---|---|
+| approval | the chat is created under the reserved id, encrypted from the start; the envelope becomes the requester's first message (stamped as on send) and is deleted from the request in the same transaction |
+| the recipient opens the chat with `POST /chats` instead | same as approval (the pending requests of the pair are closed) |
+| rejection | deleted when the request is answered |
+| account deletion | the request rows go with the account (`ON DELETE CASCADE`) |
+
+Requests do not expire today. A pending plain request from before both people finished setup still delivers its
+text: the chat it opens then starts plain.
+
 ## Messages
 
 After the switch the chat takes only encrypted messages: `text`, and from milestone 3 `file` and `voice` messages

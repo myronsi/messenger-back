@@ -774,6 +774,15 @@ func (s *Service) permission(ctx context.Context, requester, recipient int64) (a
 // CreateDirect opens a direct chat with another user, honouring their direct_messages setting. An existing
 // chat is returned as it is (New false); when the other user wants to approve first, a request is made.
 func (s *Service) CreateDirect(ctx context.Context, requester, otherID int64, initial *string) (Created, error) {
+	return s.CreateDirectWith(ctx, requester, otherID, initial, nil)
+}
+
+func (s *Service) CreateDirectWith(ctx context.Context, requester, otherID int64, initial *string, enc *InitialEncrypted) (Created, error) {
+	if enc != nil {
+		if err := enc.Envelope.CheckFirst(enc.SessionID, enc.FrankingCommitment); err != nil {
+			return Created{}, err
+		}
+	}
 	if initial != nil {
 		t := strings.TrimSpace(*initial)
 		if t == "" {
@@ -813,8 +822,19 @@ func (s *Service) CreateDirect(ctx context.Context, requester, otherID int64, in
 			return Created{}, unavailable(err)
 		}
 	}
+	ready, err := s.pairReady(ctx, requester, otherID)
+	if err != nil {
+		return Created{}, err
+	}
+	if err := checkFirstMessage(ready, initial, enc); err != nil {
+		return Created{}, err
+	}
 	if approval {
-		req, isNew, err := s.d.Store.Approvals().RequestDirect(ctx, requester, otherID, initial)
+		d := postgres.DirectRequest{RequesterID: requester, RecipientID: otherID, MessageText: initial, Reserve: ready}
+		if enc != nil {
+			d.Envelope = enc.stored()
+		}
+		req, isNew, err := s.d.Store.Approvals().RequestDirect(ctx, d)
 		if errors.Is(err, postgres.ErrConflict) {
 			// The other user opened the chat meanwhile (approved an earlier request of ours, or asked us).
 			existing, err := s.existingDirect(ctx, requester, otherID)
@@ -847,12 +867,15 @@ func (s *Service) CreateDirect(ctx context.Context, requester, otherID int64, in
 		return Created{}, ErrForbidden
 	}
 	asRequest = asRequest || s.MustBeRequest(ctx, requester, otherID)
-	chat, created, closed, err := s.d.Store.Chats().OpenDirect(ctx, requester, otherID, asRequest)
+	chat, created, closed, err := s.d.Store.Chats().OpenDirect(ctx, requester, otherID, asRequest, ready)
 	if err != nil {
 		return Created{}, unavailable(err)
 	}
 	first := []firstMessage{}
-	if initial != nil {
+	switch {
+	case enc != nil:
+		first = append(first, firstMessage{from: requester, envelope: &enc.Envelope, commitment: enc.FrankingCommitment, tempID: "initial"})
+	case initial != nil:
 		first = append(first, firstMessage{from: requester, text: *initial, tempID: "initial"})
 	}
 	return s.opened(ctx, chat, created, requester, otherID, append(first, fromRequests(closed)...))
@@ -860,14 +883,20 @@ func (s *Service) CreateDirect(ctx context.Context, requester, otherID int64, in
 
 // firstMessage is a message that opens a chat: the creator's initial message or the message of a request.
 type firstMessage struct {
-	from   int64
-	text   string
-	tempID string
+	from       int64
+	text       string
+	envelope   *messages.Envelope
+	commitment string
+	tempID     string
 }
 
 func fromRequests(reqs []postgres.ApprovalRequest) []firstMessage {
 	var out []firstMessage
 	for _, r := range reqs {
+		if env, commitment, ok := RequestEnvelope(r); ok {
+			out = append(out, firstMessage{from: r.RequesterID, envelope: env, commitment: commitment, tempID: "request:" + strconv.FormatInt(r.ID, 10)})
+			continue
+		}
 		if r.MessageText != nil && strings.TrimSpace(*r.MessageText) != "" {
 			out = append(out, firstMessage{from: r.RequesterID, text: *r.MessageText, tempID: "request:" + strconv.FormatInt(r.ID, 10)})
 		}
@@ -893,11 +922,16 @@ func (s *Service) opened(ctx context.Context, chat postgres.Chat, created bool, 
 		s.d.Notifier.ChatCreated(ctx, chat.ID, s.viewsFor(ctx, chat.ID, members))
 	}
 	for _, m := range first {
-		text := m.text
-		if _, err := s.d.Sender.Send(ctx, messages.SendRequest{
-			ChatID: chat.ID, SenderID: m.from, ClientTempID: m.tempID + ":" + strconv.FormatInt(chat.ID, 10),
-			Type: scylla.TypeText, Content: &text,
-		}); err != nil {
+		req := messages.SendRequest{
+			ChatID: chat.ID, SenderID: m.from, ClientTempID: m.tempID + ":" + strconv.FormatInt(chat.ID, 10), Type: scylla.TypeText,
+		}
+		if m.envelope != nil {
+			req.Encrypted, req.SessionID, req.FrankingCommitment = m.envelope, m.envelope.DeviceID, m.commitment
+		} else {
+			text := m.text
+			req.Content = &text
+		}
+		if _, err := s.d.Sender.Send(ctx, req); err != nil {
 			s.d.Log.WarnContext(ctx, "first message of a new chat", "error", err, "chat_id", chat.ID)
 		}
 	}
@@ -1203,10 +1237,15 @@ func requestError(err error) error {
 // Approve accepts a request: a direct-message request opens the chat with the request's message as its first
 // message, a group invitation adds the user to the group.
 func (s *Service) Approve(ctx context.Context, userID, requestID int64) (View, error) {
+	encrypt := false
 	if r, err := s.d.Store.Approvals().Get(ctx, requestID); err == nil && r.Type == postgres.RequestGroupInvite {
 		return s.approveInvite(ctx, userID, requestID)
+	} else if err == nil && r.RecipientID == userID {
+		if encrypt, err = s.pairReady(ctx, r.RequesterID, r.RecipientID); err != nil {
+			return View{}, err
+		}
 	}
-	req, chat, created, closed, err := s.d.Store.Approvals().ApproveDirect(ctx, requestID, userID)
+	req, chat, created, closed, err := s.d.Store.Approvals().ApproveDirect(ctx, requestID, userID, encrypt)
 	if err != nil {
 		return View{}, requestError(err)
 	}

@@ -69,9 +69,27 @@ Imported messages never count as unread: unread ids and counts skip them, and `f
 
 Imported messages send no push notification and do not count as unread.
 
+## Encrypted imports
+
+Since contract 2.1.0-alpha.77 an import into a chat with end-to-end encryption is encrypted (`ChatImport.encrypted`,
+column `chat_imports.encrypted`):
+
+- `senders` carry opaque keys and no names (a name is `422`); `chat_import_senders.name` stays empty and
+  `ChatImportSender.name` is `null`. The client keeps the names inside the envelopes. Suggesting a member for a key,
+  confirming, declining and withdrawing work on the keys as for plain imports. `Message.import.sender_key` is the
+  key; `sender_name` is absent.
+- Every message is an envelope (`encrypted`, `type` `text`, `file` or `voice`) with a `franking_commitment`, stamped
+  as on send; notes and stickers are refused. A plain message in an encrypted import, or an envelope in a plain one,
+  is `422`.
+- Files are encrypted uploads made with `?import_id=` (its 1,200-a-minute limit), with `attachment_parts` for the
+  encrypted thumbnails and display copies ([e2ee-media.md](e2ee-media.md)).
+- A batch may hold at most 900 KB of envelope ciphertext (`413 payload_too_large`), besides the 500-message limit.
+- An import started while the chat was plain stays plain; if the chat switches meanwhile, its batches answer
+  `409 chat_encrypted`. An encrypted import in a group that switched encryption off answers `409 chat_not_encrypted`.
+
 ## Limits
 
-500,000 messages, 5,000 files and 200 sender names per import; 500 messages per batch. Files follow the normal upload limits.
+500,000 messages, 5,000 files and 200 sender names per import; 500 messages per batch, and 900 KB of envelopes per batch in encrypted imports. Files follow the normal upload limits.
 
 ## Storage
 

@@ -104,7 +104,7 @@ func (e *env) user(t *testing.T) int64 {
 
 func (e *env) direct(t *testing.T, creator, other int64) {
 	t.Helper()
-	if _, _, _, err := e.pg.Chats().OpenDirect(context.Background(), creator, other, false); err != nil {
+	if _, _, _, err := e.pg.Chats().OpenDirect(context.Background(), creator, other, false, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -176,7 +176,7 @@ func TestReportWeightByContext(t *testing.T) {
 func TestReportRequestFromTargetCountsAsContact(t *testing.T) {
 	e := newEnv(t)
 	target, reporter := e.user(t), e.user(t)
-	if _, _, err := e.pg.Approvals().RequestDirect(context.Background(), target, reporter, nil); err != nil {
+	if _, _, err := e.pg.Approvals().RequestDirect(context.Background(), postgres.DirectRequest{RequesterID: target, RecipientID: reporter}); err != nil {
 		t.Fatal(err)
 	}
 	e.report(t, reporter, target)

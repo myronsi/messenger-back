@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -68,11 +69,11 @@ func participantFrom(p sqlcdb.Participant) Participant {
 }
 
 func (r chatRepo) CreateDirect(ctx context.Context, creatorID, otherID int64) (Chat, bool, error) {
-	chat, created, _, err := r.OpenDirect(ctx, creatorID, otherID, false)
+	chat, created, _, err := r.OpenDirect(ctx, creatorID, otherID, false, false)
 	return chat, created, err
 }
 
-func (r chatRepo) OpenDirect(ctx context.Context, creatorID, otherID int64, otherAsRequest bool) (Chat, bool, []ApprovalRequest, error) {
+func (r chatRepo) OpenDirect(ctx context.Context, creatorID, otherID int64, otherAsRequest, encrypt bool) (Chat, bool, []ApprovalRequest, error) {
 	var (
 		chat    Chat
 		created bool
@@ -80,7 +81,7 @@ func (r chatRepo) OpenDirect(ctx context.Context, creatorID, otherID int64, othe
 	)
 	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
 		var err error
-		chat, created, closed, err = createDirect(ctx, q, creatorID, otherID)
+		chat, created, closed, err = createDirect(ctx, q, creatorID, otherID, encrypt, nil)
 		if err != nil || !created || !otherAsRequest || creatorID == otherID {
 			return err
 		}
@@ -101,13 +102,39 @@ func directKey(a, b int64) string { return fmt.Sprintf("%d:%d", min(a, b), max(a
 
 // createDirect returns the pair's chat, creating it with both participants inside the caller's transaction,
 // and closes the pair's pending direct-message requests (returned, so their messages can be sent).
-func createDirect(ctx context.Context, q *sqlcdb.Queries, creatorID, otherID int64) (Chat, bool, []ApprovalRequest, error) {
+func createDirect(ctx context.Context, q *sqlcdb.Queries, creatorID, otherID int64, ready bool, approved *ApprovalRequest) (Chat, bool, []ApprovalRequest, error) {
 	key := directKey(creatorID, otherID)
 	if err := q.LockDirectPair(ctx, key); err != nil {
 		return Chat{}, false, nil, err
 	}
+	pending, err := q.LockPendingDirectRequests(ctx, sqlcdb.LockPendingDirectRequestsParams{A: creatorID, B: otherID})
+	if err != nil {
+		return Chat{}, false, nil, err
+	}
+	closed := make([]ApprovalRequest, len(pending))
+	now := time.Now()
+	for i, p := range pending {
+		closed[i] = requestFrom(p)
+		closed[i].Status, closed[i].RespondedAt = RequestApproved, &now
+	}
+	reqs := closed
+	if approved != nil {
+		reqs = append([]ApprovalRequest{*approved}, closed...)
+	}
+	var reserved *int64
+	plain := false
+	for _, r := range reqs {
+		if reserved == nil && r.ReservedChatID != nil {
+			reserved = r.ReservedChatID
+		}
+		if r.MessageText != nil && strings.TrimSpace(*r.MessageText) != "" {
+			plain = true
+		}
+	}
 	created := true
-	row, err := q.InsertDirectChat(ctx, sqlcdb.InsertDirectChatParams{DirectKey: &key, CreatedBy: &creatorID})
+	row, err := q.InsertDirectChat(ctx, sqlcdb.InsertDirectChatParams{
+		ID: reserved, DirectKey: &key, CreatedBy: &creatorID, Encrypted: reserved != nil || (ready && !plain),
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The pair has a chat already (possibly committed a moment ago by a concurrent call).
 		row, err = q.GetDirectChat(ctx, &key)
@@ -129,13 +156,8 @@ func createDirect(ctx context.Context, q *sqlcdb.Queries, creatorID, otherID int
 	} else if err := q.UnhideChat(ctx, sqlcdb.UnhideChatParams{ChatID: row.ID, UserID: creatorID}); err != nil {
 		return Chat{}, false, nil, err
 	}
-	rows, err := q.CloseDirectRequests(ctx, sqlcdb.CloseDirectRequestsParams{A: creatorID, B: otherID})
-	if err != nil {
+	if err := q.CloseDirectRequests(ctx, sqlcdb.CloseDirectRequestsParams{A: creatorID, B: otherID}); err != nil {
 		return Chat{}, false, nil, err
-	}
-	closed := make([]ApprovalRequest, len(rows))
-	for i, r := range rows {
-		closed[i] = requestFrom(r)
 	}
 	return chatFrom(row), created, closed, nil
 }

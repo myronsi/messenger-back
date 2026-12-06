@@ -225,11 +225,13 @@ var _ ApprovalRepository = approvalRepo{}
 func requestFrom(r sqlcdb.ApprovalRequest) ApprovalRequest {
 	return ApprovalRequest{
 		ID: r.ID, Type: r.Type, RequesterID: r.RequesterID, RecipientID: r.RecipientID, Status: r.Status,
-		MessageText: r.MessageText, ChatID: r.ChatID, CreatedAt: r.CreatedAt, RespondedAt: r.RespondedAt,
+		MessageText: r.MessageText, ChatID: r.ChatID, ReservedChatID: r.ReservedChatID, Envelope: r.Envelope,
+		CreatedAt: r.CreatedAt, RespondedAt: r.RespondedAt,
 	}
 }
 
-func (r approvalRepo) RequestDirect(ctx context.Context, requesterID, recipientID int64, message *string) (ApprovalRequest, bool, error) {
+func (r approvalRepo) RequestDirect(ctx context.Context, d DirectRequest) (ApprovalRequest, bool, error) {
+	requesterID, recipientID := d.RequesterID, d.RecipientID
 	var (
 		req     ApprovalRequest
 		created bool
@@ -245,13 +247,16 @@ func (r approvalRepo) RequestDirect(ctx context.Context, requesterID, recipientI
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		row, err := q.CreateDirectRequest(ctx, sqlcdb.CreateDirectRequestParams{RequesterID: requesterID, RecipientID: recipientID, MessageText: message})
+		row, err := q.CreateDirectRequest(ctx, sqlcdb.CreateDirectRequestParams{
+			RequesterID: requesterID, RecipientID: recipientID, MessageText: d.MessageText, Envelope: d.Envelope, Reserve: d.Reserve,
+		})
 		if err != nil {
 			return err
 		}
 		req = requestFrom(sqlcdb.ApprovalRequest{
 			ID: row.ID, Type: row.Type, RequesterID: row.RequesterID, RecipientID: row.RecipientID, Status: row.Status,
-			MessageText: row.MessageText, ChatID: row.ChatID, CreatedAt: row.CreatedAt, RespondedAt: row.RespondedAt,
+			MessageText: row.MessageText, ChatID: row.ChatID, ReservedChatID: row.ReservedChatID, Envelope: row.Envelope,
+			CreatedAt: row.CreatedAt, RespondedAt: row.RespondedAt,
 		})
 		created = row.Created
 		return nil
@@ -322,7 +327,7 @@ func respond(ctx context.Context, q *sqlcdb.Queries, id, recipientID int64, stat
 	return req, nil
 }
 
-func (r approvalRepo) ApproveDirect(ctx context.Context, id, recipientID int64) (ApprovalRequest, Chat, bool, []ApprovalRequest, error) {
+func (r approvalRepo) ApproveDirect(ctx context.Context, id, recipientID int64, encrypt bool) (ApprovalRequest, Chat, bool, []ApprovalRequest, error) {
 	var (
 		req     ApprovalRequest
 		chat    Chat
@@ -334,7 +339,7 @@ func (r approvalRepo) ApproveDirect(ctx context.Context, id, recipientID int64) 
 		if req, err = respond(ctx, q, id, recipientID, RequestApproved, true); err != nil {
 			return err
 		}
-		chat, created, closed, err = createDirect(ctx, q, req.RequesterID, req.RecipientID)
+		chat, created, closed, err = createDirect(ctx, q, req.RequesterID, req.RecipientID, encrypt, &req)
 		return err
 	})
 	if err != nil {

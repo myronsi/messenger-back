@@ -1,11 +1,11 @@
 -- name: InsertChatImport :one
-INSERT INTO chat_imports (chat_id, imported_by, source, state, message_count, file_count, first_at, last_at, lower_bound, first_message_id, last_message_id)
-VALUES (@chat_id, @imported_by, @source, 'running', @message_count, @file_count, @first_at, @last_at, @lower_bound, @first_message_id, @last_message_id)
+INSERT INTO chat_imports (chat_id, imported_by, source, state, message_count, file_count, first_at, last_at, lower_bound, first_message_id, last_message_id, encrypted)
+VALUES (@chat_id, @imported_by, @source, 'running', @message_count, @file_count, @first_at, @last_at, @lower_bound, @first_message_id, @last_message_id, @encrypted)
 RETURNING *;
 
 -- name: InsertImportSender :exec
 INSERT INTO chat_import_senders (import_id, sender_key, name, message_count, assigned_user_id, state)
-VALUES (@import_id, @sender_key, @name, @message_count, sqlc.narg('assigned_user_id'), @state);
+VALUES (@import_id, @sender_key, sqlc.narg('name'), @message_count, sqlc.narg('assigned_user_id'), @state);
 
 -- name: InsertImportWindow :exec
 INSERT INTO chat_import_windows (import_id, chunk, node, start_ms, size)

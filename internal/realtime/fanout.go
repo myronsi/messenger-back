@@ -917,7 +917,11 @@ func (f *Fanout) ImportChanged(ctx context.Context, c messages.ImportChange, rec
 }
 
 func (f *Fanout) ImportSenderChanged(ctx context.Context, c messages.ImportSenderChange, recipients []int64) {
-	sender := map[string]any{"key": c.Sender.Key, "name": c.Sender.Name, "message_count": c.Sender.MessageCount, "state": c.Sender.State}
+	var name any
+	if c.Sender.Name != "" {
+		name = c.Sender.Name
+	}
+	sender := map[string]any{"key": c.Sender.Key, "name": name, "message_count": c.Sender.MessageCount, "state": c.Sender.State}
 	if c.Sender.AssignedUserID != nil {
 		sender["user_id"] = idString(*c.Sender.AssignedUserID)
 	}
