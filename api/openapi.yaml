@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.80
+  version: 2.1.0-alpha.82
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -7527,6 +7527,9 @@ paths:
         of `queryE2EEKeys` applies; messages to anyone else are dropped without an error. `*` means every device of
         that user. Each inbox holds at most 10,000 messages or 64 MiB, and at most 200 of them from one other user;
         messages over these limits are dropped. At most 120 requests per minute (burst 120) per user. Every device that received something gets `e2ee_sync`.
+
+        The body may be sent with `Content-Encoding: gzip`; the server inflates it only up to the normal body limit
+        (`413` above it, without inflating the rest). Other encodings are `415`.
       requestBody:
         required: true
         content:
@@ -7541,6 +7544,8 @@ paths:
               schema: { $ref: "#/components/schemas/E2EEEmpty" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /e2ee/sync:
     parameters:

@@ -2,6 +2,12 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.82
+
+- `PUT /e2ee/to-device/{event_type}/{txn_id}` accepts `Content-Encoding: gzip`. The server inflates the body only up
+  to the normal body limit (`413` above it, without inflating the rest); other encodings answer `415`. Key shares to
+  large groups are about 29 % smaller this way.
+
 ## 2.1.0-alpha.80
 
 - `POST /requests/{request_id}/report` (`RequestReportRequest`): the recipient reports a pending direct-message
