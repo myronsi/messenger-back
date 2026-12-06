@@ -47,16 +47,22 @@ SELECT algorithm, count(*)::INT AS count FROM e2ee_one_time_keys WHERE session_i
 -- name: CountAllE2EEOneTimeKeys :one
 SELECT count(*)::INT FROM e2ee_one_time_keys WHERE session_id = @session_id;
 
--- name: ClaimE2EEOneTimeKey :one
-DELETE FROM e2ee_one_time_keys
-WHERE (session_id, key_id) = (
-    SELECT o.session_id, o.key_id FROM e2ee_one_time_keys o
-    WHERE o.session_id = @session_id AND o.algorithm = @algorithm
-    ORDER BY o.created_at, o.key_id
-    LIMIT 1
-    FOR UPDATE SKIP LOCKED
+-- name: ClaimE2EEOneTimeKeys :many
+WITH picked AS (
+    SELECT k.session_id, k.key_id
+    FROM (SELECT unnest(@session_ids::UUID[]) AS session_id, unnest(@algorithms::TEXT[]) AS algorithm) w
+    CROSS JOIN LATERAL (
+        SELECT o.session_id, o.key_id FROM e2ee_one_time_keys o
+        WHERE o.session_id = w.session_id AND o.algorithm = w.algorithm
+        ORDER BY o.created_at, o.key_id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+    ) k
 )
-RETURNING key_id, key_json;
+DELETE FROM e2ee_one_time_keys t
+USING picked p
+WHERE t.session_id = p.session_id AND t.key_id = p.key_id
+RETURNING t.session_id, t.algorithm, t.key_id, t.key_json;
 
 -- name: UpsertE2EEFallbackKey :exec
 INSERT INTO e2ee_fallback_keys (session_id, algorithm, key_id, key_json)
@@ -65,10 +71,11 @@ ON CONFLICT (session_id, algorithm) DO UPDATE
 SET key_id = EXCLUDED.key_id, key_json = EXCLUDED.key_json, used = false, created_at = now()
 WHERE e2ee_fallback_keys.key_id <> EXCLUDED.key_id;
 
--- name: ClaimE2EEFallbackKey :one
-UPDATE e2ee_fallback_keys SET used = true
-WHERE session_id = @session_id AND algorithm = @algorithm
-RETURNING key_id, key_json;
+-- name: ClaimE2EEFallbackKeys :many
+UPDATE e2ee_fallback_keys f SET used = true
+FROM (SELECT unnest(@session_ids::UUID[]) AS session_id, unnest(@algorithms::TEXT[]) AS algorithm) w
+WHERE f.session_id = w.session_id AND f.algorithm = w.algorithm
+RETURNING f.session_id, f.algorithm, f.key_id, f.key_json;
 
 -- name: ListUnusedE2EEFallbackAlgorithms :many
 SELECT algorithm FROM e2ee_fallback_keys WHERE session_id = @session_id AND NOT used ORDER BY algorithm;
