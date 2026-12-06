@@ -742,6 +742,50 @@ func (q *Queries) ListOtherParticipants(ctx context.Context, arg ListOtherPartic
 	return items, nil
 }
 
+const listPendingDirectRequests = `-- name: ListPendingDirectRequests :many
+SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope FROM approval_requests
+WHERE type = 'direct_message' AND status = 'pending'
+  AND ((requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1))
+ORDER BY id
+`
+
+type ListPendingDirectRequestsParams struct {
+	A int64
+	B int64
+}
+
+func (q *Queries) ListPendingDirectRequests(ctx context.Context, arg ListPendingDirectRequestsParams) ([]ApprovalRequest, error) {
+	rows, err := q.db.Query(ctx, listPendingDirectRequests, arg.A, arg.B)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApprovalRequest{}
+	for rows.Next() {
+		var i ApprovalRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.RequesterID,
+			&i.RecipientID,
+			&i.Status,
+			&i.MessageText,
+			&i.ChatID,
+			&i.CreatedAt,
+			&i.RespondedAt,
+			&i.ReservedChatID,
+			&i.Envelope,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingRequests = `-- name: ListPendingRequests :many
 SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope FROM approval_requests
 WHERE recipient_id = $1 AND status = 'pending'

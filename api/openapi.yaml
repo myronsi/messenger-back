@@ -2044,8 +2044,8 @@ paths:
         starts encrypted (`encrypted_since` set at creation, no system line), and so does the chat a request
         between them opens: the request reserves its id at once (`ApprovalRequest.chat_id`). The first message
         then goes in `initial_encrypted`; a plain `initial_message` answers `409 chat_encrypted`, and
-        `initial_encrypted` when either person has no setup answers `409 chat_not_encrypted`
-        (`docs/e2ee-chats.md`).
+        `initial_encrypted` when either person has no setup, or while a plain request of the pair waits (the chat
+        then starts plain), answers `409 chat_not_encrypted`; nothing is written then (`docs/e2ee-chats.md`).
       requestBody:
         required: true
         content:

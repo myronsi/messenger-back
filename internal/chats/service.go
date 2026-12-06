@@ -826,15 +826,23 @@ func (s *Service) CreateDirectWith(ctx context.Context, requester, otherID int64
 	if err != nil {
 		return Created{}, err
 	}
-	if err := checkFirstMessage(ready, initial, enc); err != nil {
+	encrypted, err := s.startsEncrypted(ctx, requester, otherID, ready)
+	if err != nil {
+		return Created{}, err
+	}
+	want, err := checkFirstMessage(encrypted, initial, enc)
+	if err != nil {
 		return Created{}, err
 	}
 	if approval {
-		d := postgres.DirectRequest{RequesterID: requester, RecipientID: otherID, MessageText: initial, Reserve: ready}
+		d := postgres.DirectRequest{RequesterID: requester, RecipientID: otherID, MessageText: initial, Ready: ready, Want: want}
 		if enc != nil {
 			d.Envelope = enc.stored()
 		}
 		req, isNew, err := s.d.Store.Approvals().RequestDirect(ctx, d)
+		if errors.Is(err, postgres.ErrStartMode) {
+			return Created{}, startModeError(err, want)
+		}
 		if errors.Is(err, postgres.ErrConflict) {
 			// The other user opened the chat meanwhile (approved an earlier request of ours, or asked us).
 			existing, err := s.existingDirect(ctx, requester, otherID)
@@ -867,7 +875,10 @@ func (s *Service) CreateDirectWith(ctx context.Context, requester, otherID int64
 		return Created{}, ErrForbidden
 	}
 	asRequest = asRequest || s.MustBeRequest(ctx, requester, otherID)
-	chat, created, closed, err := s.d.Store.Chats().OpenDirect(ctx, requester, otherID, asRequest, ready)
+	chat, created, closed, err := s.d.Store.Chats().OpenDirect(ctx, requester, otherID, asRequest, ready, want)
+	if errors.Is(err, postgres.ErrStartMode) {
+		return Created{}, startModeError(err, want)
+	}
 	if err != nil {
 		return Created{}, unavailable(err)
 	}

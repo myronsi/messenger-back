@@ -74,7 +74,8 @@ Imported messages send no push notification and do not count as unread.
 Since contract 2.1.0-alpha.77 an import into a chat with end-to-end encryption is encrypted (`ChatImport.encrypted`,
 column `chat_imports.encrypted`):
 
-- `senders` carry opaque keys and no names (a name is `422`); `chat_import_senders.name` stays empty and
+- `senders` carry opaque keys and no names (a name is `422`). Clients draw the keys at random for each import and
+  never derive them from names, so the server cannot link a key to a person across imports; `chat_import_senders.name` stays empty and
   `ChatImportSender.name` is `null`. The client keeps the names inside the envelopes. Suggesting a member for a key,
   confirming, declining and withdrawing work on the keys as for plain imports. `Message.import.sender_key` is the
   key; `sender_name` is absent.

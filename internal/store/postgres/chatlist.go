@@ -247,8 +247,20 @@ func (r approvalRepo) RequestDirect(ctx context.Context, d DirectRequest) (Appro
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		pending, err := q.LockPendingDirectRequests(ctx, sqlcdb.LockPendingDirectRequestsParams{A: requesterID, B: recipientID})
+		if err != nil {
+			return err
+		}
+		reqs := make([]ApprovalRequest, len(pending))
+		for i, p := range pending {
+			reqs[i] = requestFrom(p)
+		}
+		_, encrypted := DirectStartsEncrypted(reqs, d.Ready)
+		if d.Want != nil && *d.Want != encrypted {
+			return ErrStartMode
+		}
 		row, err := q.CreateDirectRequest(ctx, sqlcdb.CreateDirectRequestParams{
-			RequesterID: requesterID, RecipientID: recipientID, MessageText: d.MessageText, Envelope: d.Envelope, Reserve: d.Reserve,
+			RequesterID: requesterID, RecipientID: recipientID, MessageText: d.MessageText, Envelope: d.Envelope, Reserve: encrypted,
 		})
 		if err != nil {
 			return err
@@ -275,6 +287,20 @@ func (r approvalRepo) Get(ctx context.Context, id int64) (ApprovalRequest, error
 		return ApprovalRequest{}, mapError(err)
 	}
 	return requestFrom(row), nil
+}
+
+func (r approvalRepo) PendingBetween(ctx context.Context, a, b int64) ([]ApprovalRequest, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	rows, err := r.s.q.ListPendingDirectRequests(ctx, sqlcdb.ListPendingDirectRequestsParams{A: a, B: b})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	out := make([]ApprovalRequest, len(rows))
+	for i, row := range rows {
+		out[i] = requestFrom(row)
+	}
+	return out, nil
 }
 
 func (r approvalRepo) Pending(ctx context.Context, recipientID, beforeID int64, limit int) ([]ApprovalRequest, error) {
@@ -339,7 +365,7 @@ func (r approvalRepo) ApproveDirect(ctx context.Context, id, recipientID int64, 
 		if req, err = respond(ctx, q, id, recipientID, RequestApproved, true); err != nil {
 			return err
 		}
-		chat, created, closed, err = createDirect(ctx, q, req.RequesterID, req.RecipientID, encrypt, &req)
+		chat, created, closed, err = createDirect(ctx, q, req.RequesterID, req.RecipientID, encrypt, &req, nil)
 		return err
 	})
 	if err != nil {

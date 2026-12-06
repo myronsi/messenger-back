@@ -115,6 +115,12 @@ UPDATE approval_requests SET status = @status, responded_at = now(), envelope = 
 -- request cannot be made while the chat is being opened.
 SELECT pg_advisory_xact_lock(hashtextextended(@direct_key::text, 0));
 
+-- name: ListPendingDirectRequests :many
+SELECT * FROM approval_requests
+WHERE type = 'direct_message' AND status = 'pending'
+  AND ((requester_id = @a AND recipient_id = @b) OR (requester_id = @b AND recipient_id = @a))
+ORDER BY id;
+
 -- name: LockPendingDirectRequests :many
 SELECT * FROM approval_requests
 WHERE type = 'direct_message' AND status = 'pending'

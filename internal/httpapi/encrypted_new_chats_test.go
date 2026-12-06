@@ -162,3 +162,39 @@ func TestEncryptedRequestsOverHTTP(t *testing.T) {
 		t.Fatalf("rejected request keeps its envelope: %v %s", kept, status)
 	}
 }
+
+func TestPlainRequestKeepsTheChatPlain(t *testing.T) {
+	e := newChatEnv(t)
+	alice, bob := e.register(t, "alice_pr"), e.register(t, "bob_pr")
+	if r := e.do(t, request{method: http.MethodPatch, path: "/me/privacy", token: bob.access, body: map[string]any{"direct_messages": "wait_approval"}}); r.Code != http.StatusOK {
+		t.Fatalf("privacy: %d %s", r.Code, r.Body)
+	}
+	asked := e.create(t, alice, e.uid(t, bob), "may I?")
+	if asked.Code != http.StatusAccepted || asked.json()["chat_id"] != nil {
+		t.Fatalf("plain request: %d %s", asked.Code, asked.Body)
+	}
+	e.finishE2EESetup(t, alice, true)
+	e.finishE2EESetup(t, bob, true)
+
+	if r := e.createEncrypted(t, alice, e.uid(t, bob), "YWdhaW4"); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
+		t.Fatalf("envelope on a plain request: %d %s", r.Code, r.Body)
+	}
+	if r := e.createEncrypted(t, bob, e.uid(t, alice), "aGkgYmFjaw"); r.Code != http.StatusConflict || r.code() != "chat_not_encrypted" {
+		t.Fatalf("envelope while a plain request waits: %d %s", r.Code, r.Body)
+	}
+	if inbox := items(t, e.do(t, request{method: http.MethodGet, path: "/requests", token: bob.access})); len(inbox) != 1 {
+		t.Fatalf("the refused envelope touched the request: %v", inbox)
+	}
+	opened := e.create(t, bob, e.uid(t, alice), "hi back")
+	if opened.Code != http.StatusCreated || opened.json()["encrypted_since"] != nil {
+		t.Fatalf("plain answer: %d %s", opened.Code, opened.Body)
+	}
+	list := items(t, e.do(t, request{method: http.MethodGet, path: "/chats/" + opened.json()["id"].(string) + "/messages", token: bob.access}))
+	texts := map[any]bool{}
+	for _, m := range list {
+		texts[m["content"]] = true
+	}
+	if len(list) != 2 || !texts["may I?"] || !texts["hi back"] {
+		t.Fatalf("first messages %v", list)
+	}
+}

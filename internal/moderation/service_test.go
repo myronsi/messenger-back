@@ -104,7 +104,7 @@ func (e *env) user(t *testing.T) int64 {
 
 func (e *env) direct(t *testing.T, creator, other int64) {
 	t.Helper()
-	if _, _, _, err := e.pg.Chats().OpenDirect(context.Background(), creator, other, false, false); err != nil {
+	if _, _, _, err := e.pg.Chats().OpenDirect(context.Background(), creator, other, false, false, nil); err != nil {
 		t.Fatal(err)
 	}
 }

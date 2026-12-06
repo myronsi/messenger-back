@@ -51,8 +51,11 @@ commitment are stored in `approval_requests.envelope` and shown to the recipient
 | rejection | deleted when the request is answered |
 | account deletion | the request rows go with the account (`ON DELETE CASCADE`) |
 
-Requests do not expire today. A pending plain request from before both people finished setup still delivers its
-text: the chat it opens then starts plain.
+Requests do not expire today. A pending plain request of the pair (made before both people finished setup) keeps
+the pair plain until it is answered: the chat it opens starts plain and delivers its text, so `initial_encrypted`
+answers `409 chat_not_encrypted` and a plain `initial_message` is accepted. The server decides this before it writes
+anything and checks it again under the pair's lock, so a first message is either stored or refused, never dropped.
+When the pair already has a chat, `POST /chats` returns it (`200`) and sends neither first-message field.
 
 ## Messages
 

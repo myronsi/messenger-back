@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -50,14 +51,47 @@ func (s *Service) pairReady(ctx context.Context, a, b int64) (bool, error) {
 	return ready, nil
 }
 
-func checkFirstMessage(ready bool, initial *string, enc *InitialEncrypted) error {
+func (s *Service) startsEncrypted(ctx context.Context, a, b int64, ready bool) (bool, error) {
+	if a == b {
+		return ready, nil
+	}
+	reqs, err := s.d.Store.Approvals().PendingBetween(ctx, a, b)
+	if err != nil {
+		return false, unavailable(err)
+	}
+	_, encrypted := postgres.DirectStartsEncrypted(reqs, ready)
+	return encrypted, nil
+}
+
+var (
+	errStartsPlain     = fmt.Errorf("%w: the chat starts plain (a person has no setup, or a plain request of the pair is waiting); send initial_message", messages.ErrChatNotEncrypted)
+	errStartsEncrypted = fmt.Errorf("%w: the chat starts encrypted; send the first message as initial_encrypted", messages.ErrChatEncrypted)
+)
+
+func checkFirstMessage(encrypted bool, initial *string, enc *InitialEncrypted) (*bool, error) {
 	switch {
 	case enc != nil && initial != nil:
-		return fmt.Errorf("%w: send initial_message or initial_encrypted, not both", ErrInvalid)
-	case enc != nil && !ready:
-		return fmt.Errorf("%w: an encrypted first message needs both people to have finished setup", messages.ErrChatNotEncrypted)
-	case initial != nil && ready:
-		return fmt.Errorf("%w: the chat starts encrypted; send the first message as initial_encrypted", messages.ErrChatEncrypted)
+		return nil, fmt.Errorf("%w: send initial_message or initial_encrypted, not both", ErrInvalid)
+	case enc != nil && !encrypted:
+		return nil, errStartsPlain
+	case initial != nil && encrypted:
+		return nil, errStartsEncrypted
+	case enc != nil:
+		want := true
+		return &want, nil
+	case initial != nil:
+		want := false
+		return &want, nil
 	}
-	return nil
+	return nil, nil
+}
+
+func startModeError(err error, want *bool) error {
+	if !errors.Is(err, postgres.ErrStartMode) || want == nil {
+		return err
+	}
+	if *want {
+		return errStartsPlain
+	}
+	return errStartsEncrypted
 }
