@@ -18,3 +18,5 @@ __pycache__/
 api/dist/
 *.mmdb
 *.mmdb.gz
+
+/loadtest/*.json
