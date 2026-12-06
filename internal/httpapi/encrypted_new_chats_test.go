@@ -123,6 +123,9 @@ func TestEncryptedRequestsOverHTTP(t *testing.T) {
 	if len(inbox) != 1 || inbox[0]["chat_id"] != reserved || inbox[0]["preview"] != nil || inbox[0]["preview_encrypted"].(map[string]any)["ciphertext"] != "bWF5IEk" {
 		t.Fatalf("inbox %v", inbox)
 	}
+	if f, _ := inbox[0]["preview_franking"].(map[string]any); f == nil || f["commitment"] != testCommitment || len(f) != 1 {
+		t.Fatalf("request franking %v", inbox[0])
+	}
 	requestID := asked.json()["id"].(string)
 	approved := e.do(t, request{method: http.MethodPost, path: "/requests/" + requestID + "/approve", token: bob.access})
 	if approved.Code != http.StatusOK || approved.json()["id"] != reserved || approved.json()["encrypted_since"] == nil {
@@ -196,5 +199,29 @@ func TestPlainRequestKeepsTheChatPlain(t *testing.T) {
 	}
 	if len(list) != 2 || !texts["may I?"] || !texts["hi back"] {
 		t.Fatalf("first messages %v", list)
+	}
+}
+
+func TestAttachingTheEncryptedFirstMessageAnnouncesTheRequest(t *testing.T) {
+	e := newChatEnv(t)
+	alice, bob := e.register(t, "alice_ea"), e.register(t, "bob_ea")
+	for _, s := range []session{alice, bob} {
+		e.finishE2EESetup(t, s, true)
+	}
+	if r := e.do(t, request{method: http.MethodPatch, path: "/me/privacy", token: bob.access, body: map[string]any{"direct_messages": "wait_approval"}}); r.Code != http.StatusOK {
+		t.Fatalf("privacy: %d %s", r.Code, r.Body)
+	}
+	if r := e.create(t, alice, e.uid(t, bob), ""); r.Code != http.StatusAccepted || r.json()["preview_encrypted"] != nil {
+		t.Fatalf("empty request: %d %s", r.Code, r.Body)
+	}
+	if r := e.createEncrypted(t, alice, e.uid(t, bob), "aGk"); r.Code != http.StatusAccepted {
+		t.Fatalf("attach: %d %s", r.Code, r.Body)
+	}
+	if len(e.events.requests) != 2 {
+		t.Fatalf("approval_request_created sent %d times, want 2", len(e.events.requests))
+	}
+	inbox := items(t, e.do(t, request{method: http.MethodGet, path: "/requests", token: bob.access}))
+	if len(inbox) != 1 || inbox[0]["preview_encrypted"].(map[string]any)["ciphertext"] != "aGk" || inbox[0]["preview_franking"] == nil {
+		t.Fatalf("inbox %v", inbox)
 	}
 }

@@ -50,8 +50,10 @@ the chat starts plain as before and can be switched later.
 A request (`direct_messages: wait_approval`) between two set-up people reserves the chat id at once
 (`approval_requests.reserved_chat_id`, from the chat id sequence) and returns it as `ApprovalRequest.chat_id`, so the
 requester's client can encrypt for room `!<chat id>:<E2EE_SERVER_NAME>` before the chat exists. The envelope and its
-commitment are stored in `approval_requests.envelope` and shown to the recipient as `preview_encrypted` (`GET
-/requests`, WebSocket `approval_request_created`).
+commitment are stored in `approval_requests.envelope` and shown to the recipient as `preview_encrypted` and
+`preview_franking.commitment` (`GET /requests`, WebSocket `approval_request_created`). The commitment lets the
+recipient's client check the text and franking key it would report; the server stamp comes only when the request is
+approved and the envelope becomes a message.
 
 | Event | What happens to the envelope |
 |---|---|

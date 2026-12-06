@@ -2,6 +2,16 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.85
+
+- `ApprovalRequest.preview_franking` (`E2EERequestFranking`: `commitment`): an encrypted direct-message request now
+  carries the franking commitment stored with `preview_encrypted`, so the recipient's client can check the decrypted
+  text and franking key before it sends `POST /requests/{request_id}/report`. Only the commitment: a request has no
+  server stamp yet.
+- `approval_request_created` is also sent when a requester attaches the first message to their pending request (a
+  second `POST /chats` with `initial_message` or `initial_encrypted`), so the recipient's Requests view shows it at
+  once. Same payload; clients that refetch on this event need no change.
+
 ## 2.1.0-alpha.84
 
 - Registration and every completed sign-in open the 5-minute E2EE re-auth grant (`POST /e2ee/reauth`) for the new

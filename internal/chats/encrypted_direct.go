@@ -95,3 +95,9 @@ func startModeError(err error, want *bool) error {
 	}
 	return errStartsEncrypted
 }
+
+func firstAttached(req postgres.ApprovalRequest, d postgres.DirectRequest) bool {
+	sameText := d.MessageText != nil && req.MessageText != nil && *req.MessageText == *d.MessageText
+	sameEnvelope := d.Envelope != nil && req.Envelope != nil && *req.Envelope == *d.Envelope
+	return sameText || sameEnvelope
+}
