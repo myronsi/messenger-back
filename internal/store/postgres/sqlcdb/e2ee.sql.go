@@ -109,56 +109,103 @@ func (q *Queries) ChangedE2EEDeviceListUsers(ctx context.Context, arg ChangedE2E
 	return items, nil
 }
 
-const claimE2EEFallbackKey = `-- name: ClaimE2EEFallbackKey :one
-UPDATE e2ee_fallback_keys SET used = true
-WHERE session_id = $1 AND algorithm = $2
-RETURNING key_id, key_json
+const claimE2EEFallbackKeys = `-- name: ClaimE2EEFallbackKeys :many
+UPDATE e2ee_fallback_keys f SET used = true
+FROM (SELECT unnest($1::UUID[]) AS session_id, unnest($2::TEXT[]) AS algorithm) w
+WHERE f.session_id = w.session_id AND f.algorithm = w.algorithm
+RETURNING f.session_id, f.algorithm, f.key_id, f.key_json
 `
 
-type ClaimE2EEFallbackKeyParams struct {
+type ClaimE2EEFallbackKeysParams struct {
+	SessionIds []uuid.UUID
+	Algorithms []string
+}
+
+type ClaimE2EEFallbackKeysRow struct {
 	SessionID uuid.UUID
 	Algorithm string
+	KeyID     string
+	KeyJson   []byte
 }
 
-type ClaimE2EEFallbackKeyRow struct {
-	KeyID   string
-	KeyJson []byte
+func (q *Queries) ClaimE2EEFallbackKeys(ctx context.Context, arg ClaimE2EEFallbackKeysParams) ([]ClaimE2EEFallbackKeysRow, error) {
+	rows, err := q.db.Query(ctx, claimE2EEFallbackKeys, arg.SessionIds, arg.Algorithms)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimE2EEFallbackKeysRow{}
+	for rows.Next() {
+		var i ClaimE2EEFallbackKeysRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Algorithm,
+			&i.KeyID,
+			&i.KeyJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-func (q *Queries) ClaimE2EEFallbackKey(ctx context.Context, arg ClaimE2EEFallbackKeyParams) (ClaimE2EEFallbackKeyRow, error) {
-	row := q.db.QueryRow(ctx, claimE2EEFallbackKey, arg.SessionID, arg.Algorithm)
-	var i ClaimE2EEFallbackKeyRow
-	err := row.Scan(&i.KeyID, &i.KeyJson)
-	return i, err
-}
-
-const claimE2EEOneTimeKey = `-- name: ClaimE2EEOneTimeKey :one
-DELETE FROM e2ee_one_time_keys
-WHERE (session_id, key_id) = (
-    SELECT o.session_id, o.key_id FROM e2ee_one_time_keys o
-    WHERE o.session_id = $1 AND o.algorithm = $2
-    ORDER BY o.created_at, o.key_id
-    LIMIT 1
-    FOR UPDATE SKIP LOCKED
+const claimE2EEOneTimeKeys = `-- name: ClaimE2EEOneTimeKeys :many
+WITH picked AS (
+    SELECT k.session_id, k.key_id
+    FROM (SELECT unnest($1::UUID[]) AS session_id, unnest($2::TEXT[]) AS algorithm) w
+    CROSS JOIN LATERAL (
+        SELECT o.session_id, o.key_id FROM e2ee_one_time_keys o
+        WHERE o.session_id = w.session_id AND o.algorithm = w.algorithm
+        ORDER BY o.created_at, o.key_id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+    ) k
 )
-RETURNING key_id, key_json
+DELETE FROM e2ee_one_time_keys t
+USING picked p
+WHERE t.session_id = p.session_id AND t.key_id = p.key_id
+RETURNING t.session_id, t.algorithm, t.key_id, t.key_json
 `
 
-type ClaimE2EEOneTimeKeyParams struct {
+type ClaimE2EEOneTimeKeysParams struct {
+	SessionIds []uuid.UUID
+	Algorithms []string
+}
+
+type ClaimE2EEOneTimeKeysRow struct {
 	SessionID uuid.UUID
 	Algorithm string
+	KeyID     string
+	KeyJson   []byte
 }
 
-type ClaimE2EEOneTimeKeyRow struct {
-	KeyID   string
-	KeyJson []byte
-}
-
-func (q *Queries) ClaimE2EEOneTimeKey(ctx context.Context, arg ClaimE2EEOneTimeKeyParams) (ClaimE2EEOneTimeKeyRow, error) {
-	row := q.db.QueryRow(ctx, claimE2EEOneTimeKey, arg.SessionID, arg.Algorithm)
-	var i ClaimE2EEOneTimeKeyRow
-	err := row.Scan(&i.KeyID, &i.KeyJson)
-	return i, err
+func (q *Queries) ClaimE2EEOneTimeKeys(ctx context.Context, arg ClaimE2EEOneTimeKeysParams) ([]ClaimE2EEOneTimeKeysRow, error) {
+	rows, err := q.db.Query(ctx, claimE2EEOneTimeKeys, arg.SessionIds, arg.Algorithms)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimE2EEOneTimeKeysRow{}
+	for rows.Next() {
+		var i ClaimE2EEOneTimeKeysRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Algorithm,
+			&i.KeyID,
+			&i.KeyJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const claimE2EEToDeviceTxn = `-- name: ClaimE2EEToDeviceTxn :execrows
