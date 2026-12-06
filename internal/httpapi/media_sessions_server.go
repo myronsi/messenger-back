@@ -109,8 +109,18 @@ func (m *MediaServer) CreateUploadSession(w http.ResponseWriter, r *http.Request
 	if body.Part != nil {
 		part = string(*body.Part)
 	}
+	var importID *int64
+	if body.ImportId != nil {
+		id, ok := parseID(w, "import_id", *body.ImportId)
+		if !ok {
+			return
+		}
+		importID = &id
+	}
 	rate := RateUpload
 	switch {
+	case m.ownRunningImport(r, p.UserID, importID):
+		rate = RateImportUpload
 	case body.Purpose == UploadPurposeKeyBundle:
 		rate = RateKeyBundle
 	case encrypted && part != "":

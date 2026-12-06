@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.82
+  version: 2.1.0-alpha.83
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -1865,8 +1865,8 @@ paths:
         `PUT /upload-sessions/{upload_id}/chunks`, can ask how much arrived with `GET`, and finishes with
         `POST /upload-sessions/{upload_id}/complete`, which checks the file like `POST /attachments`. Sessions
         without progress for 24 hours are deleted. At most 5 open sessions per user. `encrypted`, `kind`, `part`,
-        `chat_id` and `recipient_id` work as in `POST /attachments`; a key bundle's group and recipient are checked
-        again on `complete`.
+        `chat_id`, `recipient_id` and `import_id` work as in `POST /attachments`; a key bundle's group and
+        recipient are checked again on `complete`.
       requestBody:
         required: true
         content:
@@ -9907,6 +9907,12 @@ components:
         recipient_id:
           description: "`purpose: key_bundle` only: the one member who may download the bundle besides the caller."
           $ref: "#/components/schemas/Id"
+        import_id:
+          description: |
+            `message` uploads of a history import: the id of the caller's own running import, as `import_id` on
+            `POST /attachments`. The session is created under the import upload limit (1,200 per minute) instead of
+            the normal one. Other ids are ignored.
+          $ref: "#/components/schemas/Id"
         filename:
           type: string
           minLength: 1
@@ -11419,6 +11425,13 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        header_message_id:
+          description: |
+            Encrypted imports only, once the first message is stored, and not while the import is being removed: the
+            id of the import's first message (`index` 0). Apps put the sender names of an encrypted import there,
+            inside the envelope, so a new device reads them with `GET /chats/{chat_id}/messages?around=<id>&limit=1`
+            without loading the imported history.
+          $ref: "#/components/schemas/Id"
         senders:
           type: array
           items: { $ref: "#/components/schemas/ChatImportSender" }

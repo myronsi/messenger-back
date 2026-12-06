@@ -48,7 +48,7 @@ func (s *Service) uploadEncrypted(ctx context.Context, u Upload) (postgres.Attac
 	if err != nil {
 		return postgres.Attachment{}, err
 	}
-	if u.DurationMS != nil || len(u.Waveform) > 0 || u.StartMS != nil || u.EndMS != nil || u.Crop != nil || u.ForImport {
+	if u.DurationMS != nil || len(u.Waveform) > 0 || u.StartMS != nil || u.EndMS != nil || u.Crop != nil {
 		return postgres.Attachment{}, fmt.Errorf("%w: an encrypted upload carries only the file", ErrInvalid)
 	}
 	switch {

@@ -66,3 +66,10 @@ func positionID(windows []postgres.ImportWindow, position int) int64 {
 	within := position % importChunk
 	return ids.Compose(w.StartMS+int64(within/ids.PerMilli), w.Node, within%ids.PerMilli)
 }
+
+func (c ChatImport) HeaderMessageID() (int64, bool) {
+	if !c.Encrypted || c.NextIndex < 1 || c.State == postgres.ImportRemoving {
+		return 0, false
+	}
+	return c.FirstMessageID + 1, true
+}
