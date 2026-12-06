@@ -297,6 +297,9 @@ func (in *Indexer) hide(ctx context.Context, target string, messageID, userID in
 }
 
 func (in *Indexer) dropChat(ctx context.Context, target string, chatID int64) error {
+	if err := in.ix.es.Do(ctx, "POST", "/"+target+"/_refresh", nil, nil); err != nil && !errors.Is(err, elastic.ErrNotFound) {
+		return err
+	}
 	err := in.ix.es.Do(ctx, "POST", "/"+target+"/_delete_by_query?conflicts=proceed&refresh=false",
 		map[string]any{"query": map[string]any{"term": map[string]any{"chat_id": id(chatID)}}}, nil)
 	if errors.Is(err, elastic.ErrNotFound) {
