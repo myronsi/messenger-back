@@ -13,6 +13,7 @@ import (
 type ContentReporter interface {
 	ReportMessage(ctx context.Context, reporter, chatID, messageID int64, reason string, note *string, franked []contentreports.Franked) error
 	ReportGroup(ctx context.Context, reporter, chatID int64, reason string, note *string) error
+	ReportRequest(ctx context.Context, reporter, requestID int64, reason string, note *string, franked *contentreports.RequestFranked, reject bool) error
 	Withdraw(ctx context.Context, reporter, chatID, messageID int64) error
 }
 
@@ -150,6 +151,36 @@ func (s *ModerationServer) UnreportGroup(w http.ResponseWriter, r *http.Request,
 	}
 	if err := c.Withdraw(r.Context(), reporter, chat, 0); err != nil {
 		s.fail(w, r, "withdraw group report", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *ModerationServer) ReportRequest(w http.ResponseWriter, r *http.Request, requestID RequestId, _ ReportRequestParams) {
+	c, reporter, ok := s.contentReporter(w, r)
+	if !ok {
+		return
+	}
+	id, ok := parseID(w, "request_id", requestID)
+	if !ok {
+		return
+	}
+	var body RequestReportRequest
+	if !decode(w, r, &body) {
+		return
+	}
+	var franked *contentreports.RequestFranked
+	if body.Franked != nil {
+		key, err := base64.RawStdEncoding.DecodeString(body.Franked.FrankingKey)
+		if err != nil || len(key) != franking.FrankingKeyLen {
+			WriteProblem(w, http.StatusUnprocessableEntity, ErrorCodeValidationFailed, ProblemError{Field: "franked", Message: "franking_key must be 32 bytes of unpadded base64"})
+			return
+		}
+		franked = &contentreports.RequestFranked{Text: body.Franked.Text, Key: key}
+	}
+	reject := body.Reject != nil && *body.Reject
+	if err := c.ReportRequest(r.Context(), reporter, id, string(body.Reason), body.Note, franked, reject); err != nil {
+		s.fail(w, r, "report request", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

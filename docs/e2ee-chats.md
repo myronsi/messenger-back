@@ -143,6 +143,15 @@ The server cannot read an encrypted message, so a report proves its text with me
 4. The report copy marks encrypted messages with `encrypted: true`; checked ones carry their text and
    `verified: true`. messenger-moderation shows them as verified content; an encrypted message without checked
    text shows no text.
+5. A pending encrypted request has no message yet: its envelope and commitment wait in `approval_requests.envelope`.
+   The recipient reports it with `POST /requests/{request_id}/report` and `franked` = `{text, franking_key}` (the
+   first message of a request is always text). The server checks `HMAC-SHA-256(franking key, text)` against the
+   commitment stored with the request and saves the text in the report copy, so a later rejection, which deletes
+   the envelope, keeps the evidence. There is no server tag on a request: the row is the evidence. The server writes
+   it in the transaction that creates the request, from the requester's authenticated call, and nothing changes it
+   until the request is answered; a tag would only guard against someone who can write to the database, and they
+   could change the report itself as well. Requests made before this feature stay reportable with text. After
+   approval the message is stamped on send like any other and reported with the message report.
 
 The server key comes from `E2EE_FRANKING_KEY` (`<key id>:<base64 key>`, at least 32 bytes). To rotate, set a new
 key with a new id and move the old one to `E2EE_FRANKING_OLD_KEYS`, so stamps made with it still verify. Without a

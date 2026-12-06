@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.79
+  version: 2.1.0-alpha.80
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -3501,6 +3501,47 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+
+  /requests/{request_id}/report:
+    parameters:
+      - $ref: "#/components/parameters/ClientVersion"
+      - $ref: "#/components/parameters/ClientApiVersion"
+      - $ref: "#/components/parameters/RequestId"
+    post:
+      tags: [requests]
+      operationId: reportRequest
+      summary: Report a message request
+      description: |
+        Sends a pending direct-message request in the caller's Requests folder to moderation, so its first message
+        can be reported before the chat exists. Only the recipient of a pending `direct_message` request may report
+        it; any other request, an answered one or a group invitation is `404`. The report keeps a copy of the
+        request's message (requester, time, text) with the requester as the reported person; moderators see only
+        this copy, it stays when the request is rejected later, and it is deleted after 6 months. Reason, note,
+        one report per reporter and request, and the shared limit of 20 a day (`429`) work as for message reports.
+
+        For an encrypted request (`ApprovalRequest.preview_encrypted`) the server has no text: the recipient sends
+        it with `franked`, which the server checks against the franking commitment stored with the request; only
+        checked text reaches moderation, marked as verified (`docs/e2ee-chats.md`). A text that does not check out
+        is `422` (field `franked`); without `franked` moderation sees that the message was encrypted. A plain
+        request sends its `preview` without `franked` (`422` with it).
+
+        `reject: true` also rejects the request after the report is saved, like `POST /requests/{request_id}/reject`.
+        A request answered in the meantime is `409`; the report is saved anyway.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestReportRequest" }
+      responses:
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "204":
+          description: Reported (and rejected with `reject`)
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   # -------------------------------------------------------------- groups
   /groups:
@@ -10227,6 +10268,39 @@ components:
         commitment: { type: string, description: "The sender's commitment, unpadded base64" }
         tag: { type: string, description: "The server's tag, unpadded base64" }
         key_id: { type: string, description: Which server key made the tag }
+    RequestReportRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { $ref: "#/components/schemas/ContentReportReason" }
+        note:
+          type: [string, "null"]
+          maxLength: 1000
+          description: |
+            Details for moderation, never shown to the requester. Required for `illegal`: why the content is illegal,
+            for example which law it breaks.
+        franked: { $ref: "#/components/schemas/FrankedRequest" }
+        reject:
+          type: boolean
+          default: false
+          description: Also reject the request once the report is saved.
+      additionalProperties: false
+    FrankedRequest:
+      type: object
+      description: |
+        The decrypted first message of an encrypted request and its franking key. The first message of a request is
+        always text.
+      required: [text, franking_key]
+      properties:
+        text:
+          type: string
+          maxLength: 4096
+          description: The decrypted text, exactly as the requester committed to it.
+        franking_key:
+          type: string
+          pattern: "^[A-Za-z0-9+/]{43}$"
+          description: The 32-byte franking key from inside the ciphertext, unpadded base64.
+      additionalProperties: false
     FrankedMessage:
       type: object
       description: "`text` for a `text` message, `content` for a `file` or `voice` message."

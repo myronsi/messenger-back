@@ -2,6 +2,13 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.80
+
+- `POST /requests/{request_id}/report` (`RequestReportRequest`): the recipient reports a pending direct-message
+  request, so its first message reaches moderation before the chat exists. An encrypted request sends the decrypted
+  text with `franked` (`FrankedRequest`: `text`, `franking_key`), which the server checks against the commitment
+  stored with the request; `reject: true` also rejects it. The report keeps its copy after a reject.
+
 ## 2.1.0-alpha.79
 
 - `SystemEvent.joined_by_link`: `true` on a `member_joined` line when the member joined through an invite link, so

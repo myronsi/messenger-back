@@ -13,6 +13,7 @@ import (
 const (
 	ContentReportMessage = "message"
 	ContentReportGroup   = "group"
+	ContentReportRequest = "request"
 )
 
 type ContentReport struct {
