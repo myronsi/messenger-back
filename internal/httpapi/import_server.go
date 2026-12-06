@@ -11,13 +11,20 @@ import (
 
 func presentImportSender(s postgres.ImportSender) ChatImportSender {
 	return ChatImportSender{
-		Key: s.Key, Name: s.Name, MessageCount: s.MessageCount, State: ImportSenderState(s.State), UserId: formatIDPtr(s.AssignedUserID),
+		Key: s.Key, Name: optionalName(s.Name), MessageCount: s.MessageCount, State: ImportSenderState(s.State), UserId: formatIDPtr(s.AssignedUserID),
 	}
+}
+
+func optionalName(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func presentChatImport(ci messages.ChatImport) ChatImport {
 	out := ChatImport{
-		Id: FormatID(ci.ID), ChatId: FormatID(ci.ChatID), Source: ImportSource(ci.Source), State: ChatImportState(ci.State),
+		Id: FormatID(ci.ID), ChatId: FormatID(ci.ChatID), Encrypted: ci.Encrypted, Source: ImportSource(ci.Source), State: ChatImportState(ci.State),
 		MessageCount: ci.MessageCount, FileCount: ci.FileCount, FirstAt: utc(ci.FirstAt), LastAt: utc(ci.LastAt),
 		NextIndex: ci.NextIndex, ImportedBy: formatIDPtr(ci.ImportedBy), CreatedAt: utc(ci.CreatedAt),
 		Senders: make([]ChatImportSender, len(ci.Senders)),
@@ -72,7 +79,7 @@ func (m *MessageServer) StartChatImport(w http.ResponseWriter, r *http.Request, 
 		FirstAt: body.FirstAt, LastAt: body.LastAt, Senders: make([]messages.ImportSenderInput, len(body.Senders)),
 	}
 	for i, s := range body.Senders {
-		in := messages.ImportSenderInput{Key: s.Key, Name: s.Name, MessageCount: s.MessageCount, Me: s.Me != nil && *s.Me}
+		in := messages.ImportSenderInput{Key: s.Key, Name: deref(s.Name), MessageCount: s.MessageCount, Me: s.Me != nil && *s.Me}
 		if s.UserId != nil {
 			uid, ok := parseID(w, "senders.user_id", *s.UserId)
 			if !ok {
@@ -153,6 +160,13 @@ func (m *MessageServer) AddImportedMessages(w http.ResponseWriter, r *http.Reque
 		}
 		if in.AttachmentIds != nil {
 			msg.AttachmentIDs = append([]uuid.UUID(nil), *in.AttachmentIds...)
+		}
+		if in.Encrypted != nil {
+			e := envelopeFrom(*in.Encrypted)
+			msg.Encrypted, msg.SessionID, msg.Commitment = &e, p.SessionID, deref(in.FrankingCommitment)
+		}
+		if in.AttachmentParts != nil {
+			msg.Parts = append([]uuid.UUID(nil), *in.AttachmentParts...)
 		}
 		batch[i] = msg
 	}

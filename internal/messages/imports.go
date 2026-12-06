@@ -22,6 +22,7 @@ const (
 	MaxImportMessages = 500000
 	MaxImportFiles    = 5000
 	MaxImportBatch    = 500
+	MaxImportBytes    = 900 << 10
 	MaxImportSenders  = 200
 	maxImportName     = 128
 	importWindowTries = 5
@@ -46,6 +47,7 @@ var (
 	ErrImportRunning = fmt.Errorf("%w: an import of this chat is running", ErrConflict)
 	ErrImportBusy    = fmt.Errorf("%w: another import of yours is still running; finish or remove it first", ErrConflict)
 	ErrImportIndex   = fmt.Errorf("%w: the batch does not continue the import", ErrConflict)
+	ErrTooLarge      = errors.New("too large")
 )
 
 var importKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -71,6 +73,7 @@ type StartImport struct {
 	FirstAt      time.Time
 	LastAt       time.Time
 	Senders      []ImportSenderInput
+	Encrypted    bool
 }
 
 type ImportedMessage struct {
@@ -82,6 +85,10 @@ type ImportedMessage struct {
 	AttachmentIDs []uuid.UUID
 	StickerID     *int64
 	ReplyToIndex  *int
+	Encrypted     *Envelope
+	Commitment    string
+	Parts         []uuid.UUID
+	SessionID     uuid.UUID
 }
 
 type ChatImport struct {
@@ -134,7 +141,11 @@ func (r StartImport) validate() error {
 			return invalid("sender keys must be unique")
 		}
 		keys[snd.Key] = true
-		if name := strings.TrimSpace(snd.Name); name == "" || utf8.RuneCountInString(name) > maxImportName || !utf8.ValidString(name) {
+		if r.Encrypted {
+			if snd.Name != "" {
+				return invalid("an encrypted import has opaque sender keys and no names")
+			}
+		} else if name := strings.TrimSpace(snd.Name); name == "" || utf8.RuneCountInString(name) > maxImportName || !utf8.ValidString(name) {
 			return invalid("a sender name must be 1 to %d characters", maxImportName)
 		}
 		if snd.MessageCount < 0 || snd.MessageCount > r.MessageCount {
@@ -180,9 +191,6 @@ func (s *Service) StartImport(ctx context.Context, r StartImport) (ChatImport, e
 	if err != nil {
 		return ChatImport{}, err
 	}
-	if err := r.validate(); err != nil {
-		return ChatImport{}, err
-	}
 	if err := s.requireMember(ctx, r.ChatID, r.UserID); err != nil {
 		return ChatImport{}, err
 	}
@@ -190,8 +198,12 @@ func (s *Service) StartImport(ctx context.Context, r StartImport) (ChatImport, e
 	if err != nil {
 		return ChatImport{}, err
 	}
-	if pc.chat.EncryptedSince != nil {
+	if pc.chat.EncryptedSince != nil && !pc.chat.Encrypted() {
 		return ChatImport{}, ErrChatEncrypted
+	}
+	r.Encrypted = pc.chat.Encrypted()
+	if err := r.validate(); err != nil {
+		return ChatImport{}, err
 	}
 	if err := s.requireMayImport(ctx, r.UserID, pc); err != nil {
 		return ChatImport{}, err
@@ -223,7 +235,7 @@ func (s *Service) StartImport(ctx context.Context, r StartImport) (ChatImport, e
 			ChatID: r.ChatID, ImportedBy: r.UserID, Source: r.Source, MessageCount: r.MessageCount, FileCount: r.FileCount,
 			FirstAt: r.FirstAt.UTC(), LastAt: r.LastAt.UTC(), LowerBound: lower,
 			FirstMessageID: layout.id(0), LastMessageID: layout.id(positions - 1),
-			Senders: senders, Windows: layout.windows,
+			Senders: senders, Windows: layout.windows, Encrypted: r.Encrypted,
 		})
 		if errors.Is(err, postgres.ErrWindowTaken) && try < importWindowTries {
 			continue
@@ -373,6 +385,9 @@ func (s *Service) AddImportBatch(ctx context.Context, userID, importID int64, fr
 	if len(batch) == 0 || len(batch) > MaxImportBatch {
 		return 0, invalid("messages must contain 1 to %d items", MaxImportBatch)
 	}
+	if importBytes(batch) > MaxImportBytes {
+		return 0, fmt.Errorf("%w: the envelopes of a batch may have at most %d bytes", ErrTooLarge, MaxImportBytes)
+	}
 	imp, err := s.ownImport(ctx, repo, userID, importID)
 	if err != nil {
 		return 0, err
@@ -382,7 +397,9 @@ func (s *Service) AddImportBatch(ctx context.Context, userID, importID int64, fr
 	}
 	if chat, err := s.d.Store.Chats().Get(ctx, imp.ChatID); err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	} else if chat.EncryptedSince != nil {
+	} else if imp.Encrypted && !chat.Encrypted() {
+		return 0, ErrChatNotEncrypted
+	} else if !imp.Encrypted && chat.EncryptedSince != nil {
 		return 0, ErrChatEncrypted
 	}
 	if from < imp.NextIndex && from+len(batch) <= imp.NextIndex {
@@ -445,8 +462,14 @@ func (s *Service) importedMessage(ctx context.Context, imp postgres.ChatImport, 
 	if in.ReplyToIndex != nil && (*in.ReplyToIndex < 0 || *in.ReplyToIndex >= index) {
 		return scylla.Message{}, invalid("message %d: reply_to_index must point to an earlier message", index)
 	}
+	if imp.Encrypted != (in.Encrypted != nil) {
+		return scylla.Message{}, invalid("message %d: an import is either all envelopes (encrypted chats) or all plain messages", index)
+	}
 	id := positionID(windows, index+1)
 	m := scylla.Message{ChatID: imp.ChatID, ID: id, CreatedAt: ids.Time(id), Import: &scylla.Import{ID: imp.ID, SenderKey: in.SenderKey, OriginalAt: in.OriginalAt.UTC()}}
+	if imp.Encrypted {
+		return s.encryptedImported(ctx, imp, windows, keys, index, in, m)
+	}
 	if in.Type == ImportTypeNote {
 		if in.Content == nil || strings.TrimSpace(*in.Content) == "" || len(in.AttachmentIDs) > 0 {
 			return scylla.Message{}, invalid("message %d: a note needs content and has no attachment", index)

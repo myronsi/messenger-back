@@ -2,6 +2,22 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.77
+
+- New direct chats between two people who finished end-to-end encryption setup start encrypted (E2EE milestone 5,
+  `docs/e2ee-chats.md`), and so does "Saved Messages" for a set-up user. `CreateChatRequest.initial_encrypted`
+  (`InitialEncrypted`: envelope and franking commitment) carries the first message; a plain `initial_message` then
+  answers `409` `chat_encrypted`, `initial_encrypted` when either person has no setup `409` `chat_not_encrypted`.
+  `POST /chats` lists `409`.
+- Requests between two set-up people reserve the chat id: `ApprovalRequest.chat_id` and
+  `ApprovalRequest.preview_encrypted` (also in WebSocket `approval_request_created`). Approval opens the chat under
+  that id, encrypted, with the envelope as the requester's first message.
+- Encrypted imports (`docs/chat-import.md`): `ChatImport.encrypted`; `StartChatImportSender.name` is optional (absent
+  in encrypted chats) and `ChatImportSender.name` nullable (also in WebSocket `import_sender_update`);
+  `ImportedMessage.encrypted`, `franking_commitment` and `attachment_parts`; `PUT /imports/{import_id}/messages`
+  answers `413` over 900 KB of envelopes. `MessageImport.sender_key` is new; `sender_name` is absent in encrypted
+  imports.
+
 ## 2.1.0-alpha.76
 
 - Sealed polls in encrypted chats (E2EE milestone 5, `docs/message-types.md`): `SendMessageRequest.sealed_poll`

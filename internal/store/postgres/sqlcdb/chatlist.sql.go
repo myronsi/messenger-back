@@ -128,12 +128,11 @@ func (q *Queries) ClearedBounds(ctx context.Context, arg ClearedBoundsParams) ([
 	return items, nil
 }
 
-const closeDirectRequests = `-- name: CloseDirectRequests :many
+const closeDirectRequests = `-- name: CloseDirectRequests :exec
 UPDATE approval_requests
-SET status = 'approved', responded_at = now()
+SET status = 'approved', responded_at = now(), envelope = NULL
 WHERE type = 'direct_message' AND status = 'pending'
   AND ((requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1))
-RETURNING id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at
 `
 
 type CloseDirectRequestsParams struct {
@@ -142,34 +141,9 @@ type CloseDirectRequestsParams struct {
 }
 
 // The pair has a chat now: pending direct-message requests between them, in either direction, are done.
-func (q *Queries) CloseDirectRequests(ctx context.Context, arg CloseDirectRequestsParams) ([]ApprovalRequest, error) {
-	rows, err := q.db.Query(ctx, closeDirectRequests, arg.A, arg.B)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ApprovalRequest{}
-	for rows.Next() {
-		var i ApprovalRequest
-		if err := rows.Scan(
-			&i.ID,
-			&i.Type,
-			&i.RequesterID,
-			&i.RecipientID,
-			&i.Status,
-			&i.MessageText,
-			&i.ChatID,
-			&i.CreatedAt,
-			&i.RespondedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) CloseDirectRequests(ctx context.Context, arg CloseDirectRequestsParams) error {
+	_, err := q.db.Exec(ctx, closeDirectRequests, arg.A, arg.B)
+	return err
 }
 
 const countChatRequests = `-- name: CountChatRequests :one
@@ -201,35 +175,48 @@ func (q *Queries) CountPins(ctx context.Context, userID int64) (int64, error) {
 }
 
 const createDirectRequest = `-- name: CreateDirectRequest :one
-INSERT INTO approval_requests (type, requester_id, recipient_id, message_text)
-VALUES ('direct_message', $1, $2, $3)
+INSERT INTO approval_requests (type, requester_id, recipient_id, message_text, envelope, reserved_chat_id)
+VALUES ('direct_message', $1, $2, $3, $4,
+        CASE WHEN $5::boolean THEN nextval(pg_get_serial_sequence('chats', 'id')) END)
 ON CONFLICT (requester_id, recipient_id) WHERE status = 'pending' AND type = 'direct_message'
-DO UPDATE SET message_text = COALESCE(approval_requests.message_text, EXCLUDED.message_text)
-RETURNING id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, (xmax = 0) AS created
+DO UPDATE SET message_text = COALESCE(approval_requests.message_text, EXCLUDED.message_text),
+              envelope = COALESCE(approval_requests.envelope, EXCLUDED.envelope),
+              reserved_chat_id = COALESCE(approval_requests.reserved_chat_id, EXCLUDED.reserved_chat_id)
+RETURNING id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope, (xmax = 0) AS created
 `
 
 type CreateDirectRequestParams struct {
 	RequesterID int64
 	RecipientID int64
 	MessageText *string
+	Envelope    *string
+	Reserve     bool
 }
 
 type CreateDirectRequestRow struct {
-	ID          int64
-	Type        string
-	RequesterID int64
-	RecipientID int64
-	Status      string
-	MessageText *string
-	ChatID      *int64
-	CreatedAt   time.Time
-	RespondedAt *time.Time
-	Created     bool
+	ID             int64
+	Type           string
+	RequesterID    int64
+	RecipientID    int64
+	Status         string
+	MessageText    *string
+	ChatID         *int64
+	CreatedAt      time.Time
+	RespondedAt    *time.Time
+	ReservedChatID *int64
+	Envelope       *string
+	Created        bool
 }
 
 // A pending request of the same pair is reused (the unique index allows one), so asking twice is harmless.
 func (q *Queries) CreateDirectRequest(ctx context.Context, arg CreateDirectRequestParams) (CreateDirectRequestRow, error) {
-	row := q.db.QueryRow(ctx, createDirectRequest, arg.RequesterID, arg.RecipientID, arg.MessageText)
+	row := q.db.QueryRow(ctx, createDirectRequest,
+		arg.RequesterID,
+		arg.RecipientID,
+		arg.MessageText,
+		arg.Envelope,
+		arg.Reserve,
+	)
 	var i CreateDirectRequestRow
 	err := row.Scan(
 		&i.ID,
@@ -241,13 +228,15 @@ func (q *Queries) CreateDirectRequest(ctx context.Context, arg CreateDirectReque
 		&i.ChatID,
 		&i.CreatedAt,
 		&i.RespondedAt,
+		&i.ReservedChatID,
+		&i.Envelope,
 		&i.Created,
 	)
 	return i, err
 }
 
 const getApprovalRequest = `-- name: GetApprovalRequest :one
-SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at FROM approval_requests WHERE id = $1
+SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope FROM approval_requests WHERE id = $1
 `
 
 func (q *Queries) GetApprovalRequest(ctx context.Context, id int64) (ApprovalRequest, error) {
@@ -263,6 +252,8 @@ func (q *Queries) GetApprovalRequest(ctx context.Context, id int64) (ApprovalReq
 		&i.ChatID,
 		&i.CreatedAt,
 		&i.RespondedAt,
+		&i.ReservedChatID,
+		&i.Envelope,
 	)
 	return i, err
 }
@@ -751,8 +742,52 @@ func (q *Queries) ListOtherParticipants(ctx context.Context, arg ListOtherPartic
 	return items, nil
 }
 
+const listPendingDirectRequests = `-- name: ListPendingDirectRequests :many
+SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope FROM approval_requests
+WHERE type = 'direct_message' AND status = 'pending'
+  AND ((requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1))
+ORDER BY id
+`
+
+type ListPendingDirectRequestsParams struct {
+	A int64
+	B int64
+}
+
+func (q *Queries) ListPendingDirectRequests(ctx context.Context, arg ListPendingDirectRequestsParams) ([]ApprovalRequest, error) {
+	rows, err := q.db.Query(ctx, listPendingDirectRequests, arg.A, arg.B)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApprovalRequest{}
+	for rows.Next() {
+		var i ApprovalRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.RequesterID,
+			&i.RecipientID,
+			&i.Status,
+			&i.MessageText,
+			&i.ChatID,
+			&i.CreatedAt,
+			&i.RespondedAt,
+			&i.ReservedChatID,
+			&i.Envelope,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingRequests = `-- name: ListPendingRequests :many
-SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at FROM approval_requests
+SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope FROM approval_requests
 WHERE recipient_id = $1 AND status = 'pending'
   AND ($2::bigint IS NULL OR id < $2::bigint)
 ORDER BY id DESC
@@ -785,6 +820,8 @@ func (q *Queries) ListPendingRequests(ctx context.Context, arg ListPendingReques
 			&i.ChatID,
 			&i.CreatedAt,
 			&i.RespondedAt,
+			&i.ReservedChatID,
+			&i.Envelope,
 		); err != nil {
 			return nil, err
 		}
@@ -824,7 +861,7 @@ func (q *Queries) ListPinnedChatIDs(ctx context.Context, userID int64) ([]int64,
 }
 
 const lockApprovalRequest = `-- name: LockApprovalRequest :one
-SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at FROM approval_requests WHERE id = $1 FOR UPDATE
+SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope FROM approval_requests WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockApprovalRequest(ctx context.Context, id int64) (ApprovalRequest, error) {
@@ -840,6 +877,8 @@ func (q *Queries) LockApprovalRequest(ctx context.Context, id int64) (ApprovalRe
 		&i.ChatID,
 		&i.CreatedAt,
 		&i.RespondedAt,
+		&i.ReservedChatID,
+		&i.Envelope,
 	)
 	return i, err
 }
@@ -853,6 +892,51 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 func (q *Queries) LockDirectPair(ctx context.Context, directKey string) error {
 	_, err := q.db.Exec(ctx, lockDirectPair, directKey)
 	return err
+}
+
+const lockPendingDirectRequests = `-- name: LockPendingDirectRequests :many
+SELECT id, type, requester_id, recipient_id, status, message_text, chat_id, created_at, responded_at, reserved_chat_id, envelope FROM approval_requests
+WHERE type = 'direct_message' AND status = 'pending'
+  AND ((requester_id = $1 AND recipient_id = $2) OR (requester_id = $2 AND recipient_id = $1))
+ORDER BY id
+FOR UPDATE
+`
+
+type LockPendingDirectRequestsParams struct {
+	A int64
+	B int64
+}
+
+func (q *Queries) LockPendingDirectRequests(ctx context.Context, arg LockPendingDirectRequestsParams) ([]ApprovalRequest, error) {
+	rows, err := q.db.Query(ctx, lockPendingDirectRequests, arg.A, arg.B)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApprovalRequest{}
+	for rows.Next() {
+		var i ApprovalRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.RequesterID,
+			&i.RecipientID,
+			&i.Status,
+			&i.MessageText,
+			&i.ChatID,
+			&i.CreatedAt,
+			&i.RespondedAt,
+			&i.ReservedChatID,
+			&i.Envelope,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markChatRequest = `-- name: MarkChatRequest :exec
@@ -889,7 +973,7 @@ func (q *Queries) PinChat(ctx context.Context, arg PinChatParams) (int64, error)
 }
 
 const respondToRequest = `-- name: RespondToRequest :execrows
-UPDATE approval_requests SET status = $1, responded_at = now() WHERE id = $2 AND status = 'pending'
+UPDATE approval_requests SET status = $1, responded_at = now(), envelope = NULL WHERE id = $2 AND status = 'pending'
 `
 
 type RespondToRequestParams struct {

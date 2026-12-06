@@ -287,15 +287,26 @@ const (
 
 // ApprovalRequest asks a user to accept a direct chat or a group invitation.
 type ApprovalRequest struct {
-	ID          int64
-	Type        string
+	ID             int64
+	Type           string
+	RequesterID    int64
+	RecipientID    int64
+	Status         string
+	MessageText    *string
+	ChatID         *int64
+	ReservedChatID *int64
+	Envelope       *string
+	CreatedAt      time.Time
+	RespondedAt    *time.Time
+}
+
+type DirectRequest struct {
 	RequesterID int64
 	RecipientID int64
-	Status      string
 	MessageText *string
-	ChatID      *int64
-	CreatedAt   time.Time
-	RespondedAt *time.Time
+	Envelope    *string
+	Ready       bool
+	Want        *bool
 }
 
 // Participant is a user's membership of a chat.
@@ -379,7 +390,7 @@ type ChatRepository interface {
 	Delete(ctx context.Context, chatID int64) (attachmentKeys []string, err error)
 
 	// OpenDirect is CreateDirect that also closes the pair's pending direct-message requests and returns them.
-	OpenDirect(ctx context.Context, creatorID, otherID int64, otherAsRequest bool) (chat Chat, created bool, closed []ApprovalRequest, err error)
+	OpenDirect(ctx context.Context, creatorID, otherID int64, otherAsRequest, ready bool, want *bool) (chat Chat, created bool, closed []ApprovalRequest, err error)
 	// DirectBetween returns the direct chat of two users (ErrNotFound when they have none).
 	DirectBetween(ctx context.Context, a, b int64) (Chat, error)
 	// TouchActivity records a new message: the chat moves up in its members' lists.
@@ -443,14 +454,15 @@ type ChatRepository interface {
 type ApprovalRepository interface {
 	// RequestDirect asks the recipient for a direct chat; a pending request of the pair is returned as it is
 	// (created false). ErrConflict: the pair has a chat (opened meanwhile).
-	RequestDirect(ctx context.Context, requesterID, recipientID int64, message *string) (req ApprovalRequest, created bool, err error)
+	RequestDirect(ctx context.Context, r DirectRequest) (req ApprovalRequest, created bool, err error)
 	Get(ctx context.Context, id int64) (ApprovalRequest, error)
+	PendingBetween(ctx context.Context, a, b int64) ([]ApprovalRequest, error)
 	// Pending is the recipient's inbox, newest first, before the request id (0: from the start).
 	Pending(ctx context.Context, recipientID, beforeID int64, limit int) ([]ApprovalRequest, error)
 	// ApproveDirect accepts a pending direct-message request of the recipient and returns the chat it opens
 	// (created false when the pair had one) and the other requests of the pair it closed. ErrNotFound: no
 	// such direct-message request for this recipient; ErrConflict: it was answered already.
-	ApproveDirect(ctx context.Context, id, recipientID int64) (req ApprovalRequest, chat Chat, created bool, closed []ApprovalRequest, err error)
+	ApproveDirect(ctx context.Context, id, recipientID int64, encrypt bool) (req ApprovalRequest, chat Chat, created bool, closed []ApprovalRequest, err error)
 	// ApproveInvite accepts a pending group invitation of the recipient: they join the group.
 	// joined is false when the user was in the group already. ErrForbidden: the inviter can no longer add
 	// members (left, removed or no longer an admin).
