@@ -2,6 +2,13 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.91
+
+- `ClientSettings.link_previews` (required, boolean or `null`): the "Link previews" switch, synced across the
+  user's devices (L108). `null` until a device saved it; a client then keeps its own value (on by default) and may
+  send it once. `PATCH /me/client-settings` accepts `link_previews: true | false`; last write wins.
+- The `client_settings_updated` event carries the field.
+
 ## 2.1.0-alpha.88
 
 - Encrypted stickers carry nothing in cleartext. A `sticker` message with `encrypted` (send, app forward, encrypted
