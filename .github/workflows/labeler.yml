@@ -1,9 +1,7 @@
 name: Label API changes
 
-# pull_request_target so the label can be set on pull requests from forks. The workflow
-# never checks out or runs code from the pull request: labeler only reads the changed file names.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
