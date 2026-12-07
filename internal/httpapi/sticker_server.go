@@ -55,6 +55,10 @@ func (s *StickerServer) presentPack(p stickers.Pack, viewerID int64) StickerPack
 		IsMine: stickers.IsMine(p.StickerPack, viewerID), IsHidden: p.Hidden, OwnerId: formatIDPtr(p.OwnerID),
 		Slug: p.Slug, Stickers: make([]Sticker, 0, len(p.Stickers)), Version: int(p.Version),
 	}
+	if p.Deleted {
+		deleted := true
+		out.IsDeleted = &deleted
+	}
 	for _, st := range p.Stickers {
 		out.Stickers = append(out.Stickers, PresentSticker(st, s.o.BasePath))
 	}
@@ -82,7 +86,7 @@ func (s *StickerServer) ListStickerPacks(w http.ResponseWriter, r *http.Request,
 	writeJSONCached(w, r, out)
 }
 
-func (s *StickerServer) GetStickerPack(w http.ResponseWriter, r *http.Request, packID StickerPackId, _ GetStickerPackParams) {
+func (s *StickerServer) GetStickerPack(w http.ResponseWriter, r *http.Request, packID StickerPackId, params GetStickerPackParams) {
 	p, ok := principalOr401(w, r)
 	if !ok {
 		return
@@ -91,7 +95,13 @@ func (s *StickerServer) GetStickerPack(w http.ResponseWriter, r *http.Request, p
 	if !ok {
 		return
 	}
-	pack, err := s.o.Service.Pack(r.Context(), p.UserID, id)
+	var pack stickers.Pack
+	var err error
+	if params.Slug != nil {
+		pack, err = s.o.Service.SharedPack(r.Context(), p.UserID, id, *params.Slug)
+	} else {
+		pack, err = s.o.Service.Pack(r.Context(), p.UserID, id)
+	}
 	if err != nil {
 		s.fail(w, r, "get sticker pack", err)
 		return

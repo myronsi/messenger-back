@@ -2,6 +2,19 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.88
+
+- Encrypted stickers carry nothing in cleartext. A `sticker` message with `encrypted` (send, app forward, encrypted
+  import) has only the envelope: no `sticker_id`, no attachment, no `content`. A cleartext `sticker_id` with
+  `encrypted` answers `422`. The envelope carries the pack id, pack slug (missing for built-in packs), sticker id and
+  emoji. `Message.sticker` and `Message.attachment` are never set on an encrypted sticker message, in history,
+  previews and events. Encrypted sends no longer update `GET /stickers/recent`.
+- `GET /stickers/packs/{pack_id}?slug=`: with the pack's `slug`, any signed-in user loads a user pack and all its
+  stickers, also after the owner deleted it or the account, without opening the link (the pack cannot be added or
+  sent from that way). A wrong slug or a pack hidden after reports answers `404`; the app then shows the emoji.
+- `StickerPack.is_deleted`: true only on a deleted pack returned through `slug`.
+- `ImportedMessageType` `sticker` is allowed in encrypted imports, with the envelope only.
+
 ## 2.1.0-alpha.87
 
 - `ClientSettings.e2ee_setup_prompted_at` (date-time or `null`, always present) and

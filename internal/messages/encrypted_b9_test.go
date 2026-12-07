@@ -231,21 +231,32 @@ func TestEncryptedStickersAndAppForwards(t *testing.T) {
 	env := envelope(device, "x")
 	sticker := f.ownSticker(alice)
 
-	stickerReq := func(chatID int64, temp string, id int64) messages.SendRequest {
-		return messages.SendRequest{ChatID: chatID, SenderID: alice, ClientTempID: temp, Type: scylla.TypeSticker, StickerID: &id, Encrypted: &env, SessionID: device, FrankingCommitment: testCommitment}
+	stickerReq := func(chatID int64, temp string) messages.SendRequest {
+		return messages.SendRequest{ChatID: chatID, SenderID: alice, ClientTempID: temp, Type: scylla.TypeSticker, Encrypted: &env, SessionID: device, FrankingCommitment: testCommitment}
 	}
-	sent, err := f.svc.Send(ctx, stickerReq(chat.ID, "st", sticker))
+	sent, err := f.svc.Send(ctx, stickerReq(chat.ID, "st"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sent.Message.StickerID == nil || *sent.Message.StickerID != sticker || sent.Message.Content != nil || sent.Message.Envelope == nil {
-		t.Fatalf("sticker envelope stored as %+v", sent.Message)
+	if m := sent.Message; m.StickerID != nil || m.AttachmentID != nil || m.Content != nil || m.Envelope == nil {
+		t.Fatalf("sticker envelope stored as %+v", m)
 	}
-	if _, err := f.svc.Send(ctx, stickerReq(chat.ID, "st2", sticker+999999)); !errors.Is(err, messages.ErrInvalid) {
-		t.Fatalf("unknown sticker: %v", err)
+	leaky := stickerReq(chat.ID, "st2")
+	leaky.StickerID = &sticker
+	if _, err := f.svc.Send(ctx, leaky); !errors.Is(err, messages.ErrInvalid) {
+		t.Fatalf("cleartext sticker_id next to the envelope: %v", err)
 	}
-	if _, err := f.svc.Send(ctx, stickerReq(plain.ID, "st3", sticker)); !errors.Is(err, messages.ErrChatNotEncrypted) {
+	withFile := stickerReq(chat.ID, "st2b")
+	upload0 := f.encryptedUpload(alice)
+	withFile.AttachmentID = &upload0
+	if _, err := f.svc.Send(ctx, withFile); !errors.Is(err, messages.ErrInvalid) {
+		t.Fatalf("encrypted sticker with an attachment: %v", err)
+	}
+	if _, err := f.svc.Send(ctx, stickerReq(plain.ID, "st3")); !errors.Is(err, messages.ErrChatNotEncrypted) {
 		t.Fatalf("sticker envelope in a plain chat: %v", err)
+	}
+	if recent, err := f.pg.Stickers().Recent(ctx, alice, 20); err != nil || len(recent) != 0 {
+		t.Fatalf("an encrypted sticker told the server which sticker it was: %v %v", recent, err)
 	}
 	if _, err := f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: "st4", Type: scylla.TypeSticker, StickerID: &sticker}); !errors.Is(err, messages.ErrChatEncrypted) {
 		t.Fatalf("plain sticker in an encrypted chat: %v", err)

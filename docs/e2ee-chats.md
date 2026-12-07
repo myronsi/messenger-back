@@ -74,7 +74,7 @@ After the switch the chat takes only encrypted messages: `text`, and from milest
 with encrypted uploads ([e2ee-media.md](e2ee-media.md)):
 
 - `SendMessageRequest.encrypted` (HTTP) or `data.encrypted` of the WebSocket `message` event carries an `E2EEEnvelope`: `algorithm` (`m.megolm.v1.aes-sha2`), `ciphertext` (unpadded base64, at most 24576 characters), `session_id`, `sender_key` (1 to 128 printable ASCII characters each) and `device_id`, which must be the sending session.
-- An encrypted message has no `content`, drawings, poll, contact or location, takes only encrypted uploads, and is not a comment. `reply_to` works as usual. A `sticker` message is the one exception for cleartext: see [Stickers](#stickers). A `poll` message is a sealed poll with the cleartext `sealed_poll` next to the envelope ([message-types.md](message-types.md#sealed-polls-encrypted-chats)).
+- An encrypted message has no `content`, drawings, poll, contact or location, takes only encrypted uploads, and is not a comment. `reply_to` works as usual. A `sticker` message carries nothing but the envelope: see [Stickers](#stickers). A `poll` message is a sealed poll with the cleartext `sealed_poll` next to the envelope ([message-types.md](message-types.md#sealed-polls-encrypted-chats)).
 - The server keeps the cleartext metadata it needs: type, reply-to, mentions and the `@all` flag, edit and delete markers. `mentions` (at most 50 unique ids) and `mentions_all` are sent next to the envelope because the server cannot read the text. Only members count, the sender never; `mentions_all` counts only in groups and only for owners and admins, as `@all` in text does.
 - The envelope is stored as JSON in the ScyllaDB column `envelope` of `messages` and `thread_messages`; `content` stays `null`. `Message.encrypted` and the deprecated `ReplyPreview.encrypted` carry it to clients in history, chat-list previews and events. See [Previews](#previews) for the size cap.
 
@@ -101,7 +101,17 @@ A reaction in an encrypted chat is an envelope too: a Megolm event with the emoj
 
 ## Stickers
 
-A `sticker` message in an encrypted chat sends the envelope plus the cleartext `sticker_id`, and no attachment. The server keeps every pack check (the sticker must be available to the sender; video stickers behave the same) and links the sticker image as usual, but it does not write the emoji into `content`. Stickers are sent over HTTP only, like plain stickers: the WebSocket `message` event takes no `sticker_id`.
+A `sticker` message in an encrypted chat is `type: sticker` with the envelope and `franking_commitment`, and nothing else: no `sticker_id`, no attachment, no `content`. The server does not learn which sticker was sent. Since contract 2.1.0-alpha.88:
+
+- A cleartext `sticker_id` next to `encrypted` answers `422`, so no client can leak it. This holds for sends, app forwards (`forwarded_from`) and encrypted imports, where a `sticker` is now allowed with the envelope only. Sticker messages cannot be edited, so edits carry no sticker either.
+- Inside the envelope the app puts `pack_id`, `pack_slug` (missing for built-in packs), `sticker_id` and `emoji`; the sender commits to that content like any other non-text content ([Franking](#franking-reports)).
+- Receivers load the whole pack with `GET /stickers/packs/{pack_id}?slug={pack_slug}`. With the matching slug any signed-in user gets the pack and every live sticker image, also after the owner deleted the pack or the account (`is_deleted: true`). It does not count as opening the share link: the pack cannot be added or sent from that way. Built-in packs need no slug.
+  - The slug is the pack's share token: 12 characters from a cryptographic random source, made by the server and never chosen by a person. So `pack_id` plus `slug` cannot be guessed, while pack ids alone are sequential.
+  - The server compares the slug in constant time. A wrong slug answers `404`, like an unknown pack.
+- When the pack is unavailable (`404`: wrong slug, or hidden after reports) or the sticker is no longer in it, the app shows the emoji from the envelope.
+- History, previews, search hits and events never carry `sticker` or `attachment` for an encrypted sticker message. Rows stored before alpha.88 (staging only; E2EE is not on in production) still hold `sticker_id` and the image id in ScyllaDB, but reading a message drops both, so they are never shown.
+- Recent stickers: encrypted sends do not touch `GET /stickers/recent`, because the server must not learn the sticker. A separate call to record a recent sticker would tell the server the same thing. The app keeps recent stickers from encrypted chats on the device; syncing them across devices is on the later list (L158).
+- Stickers are sent over HTTP only, like plain stickers: the WebSocket `message` event takes no stickers.
 
 ## Forwards by the app
 

@@ -19,8 +19,8 @@ func importBytes(batch []ImportedMessage) int {
 }
 
 func (s *Service) encryptedImported(ctx context.Context, imp postgres.ChatImport, windows []postgres.ImportWindow, keys map[string]bool, index int, in ImportedMessage, m scylla.Message) (scylla.Message, error) {
-	if in.Type == ImportTypeNote || in.Type == scylla.TypeSticker || in.StickerID != nil {
-		return scylla.Message{}, invalid("message %d: an encrypted import has no notes or stickers", index)
+	if in.Type == ImportTypeNote {
+		return scylla.Message{}, invalid("message %d: an encrypted import has no notes", index)
 	}
 	if !keys[in.SenderKey] {
 		return scylla.Message{}, invalid("message %d: sender_key is not a sender of the import", index)
@@ -32,6 +32,7 @@ func (s *Service) encryptedImported(ctx context.Context, imp postgres.ChatImport
 	req := SendRequest{
 		ChatID: imp.ChatID, SenderID: sender, ClientTempID: "import", Type: in.Type, Content: in.Content,
 		Encrypted: in.Encrypted, SessionID: in.SessionID, FrankingCommitment: in.Commitment, Parts: in.Parts,
+		StickerID: in.StickerID,
 	}
 	switch len(in.AttachmentIDs) {
 	case 0:

@@ -148,21 +148,18 @@ func validateEncryptedSend(r SendRequest) error {
 	if err := validateSealedPollShape(r); err != nil {
 		return err
 	}
+	if r.StickerID != nil {
+		return invalid("an encrypted message has no sticker_id: an encrypted sticker is only in the envelope")
+	}
 	switch r.Type {
 	case scylla.TypePoll:
 	case scylla.TypeSticker:
-		if r.StickerID == nil {
-			return invalid("a sticker message needs sticker_id")
-		}
 		if r.AttachmentID != nil || r.AlbumIDs != nil || r.Parts != nil {
 			return invalid("a sticker message has no attachment")
 		}
 	default:
 		if err := validateEncryptedUploads(r); err != nil {
 			return err
-		}
-		if r.StickerID != nil {
-			return invalid("only a sticker message has sticker_id")
 		}
 	}
 	if r.Content != nil || len(r.Drawings) > 0 || r.Poll != nil || r.Contact != nil || r.Location != nil {

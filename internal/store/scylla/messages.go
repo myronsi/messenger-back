@@ -311,6 +311,9 @@ func scanMessageWith(chatID int64, scan func(dest ...any) bool, extra ...any) (M
 	if m.Deleted {
 		m.Content, m.AttachmentID, m.AlbumIDs, m.StickerID, m.Mentions, m.MentionsAll, m.Payload = nil, nil, nil, nil, nil, false, nil
 	}
+	if m.Type == TypeSticker && m.Envelope != nil {
+		m.StickerID, m.AttachmentID, m.AlbumIDs = nil, nil, nil
+	}
 	return m, true
 }
 

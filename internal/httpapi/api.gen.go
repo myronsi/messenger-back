@@ -3952,7 +3952,8 @@ type ImportedMessage struct {
 	Content         *string          `json:"content,omitempty"`
 
 	// Encrypted Encrypted imports only, and there on every message: the envelope instead of `content` (`type` `text`,
-	// `file` or `voice`; no `note` or `sticker`). `device_id` is the importing session.
+	// `file`, `voice` or `sticker`; no `note`). A `sticker` has nothing but the envelope. `device_id` is the
+	// importing session.
 	Encrypted *E2EEEnvelope `json:"encrypted,omitempty"`
 
 	// FrankingCommitment Required with `encrypted`; stamped like a sent message.
@@ -3970,20 +3971,24 @@ type ImportedMessage struct {
 	// SenderKey Required except for `note`.
 	SenderKey *ImportSenderKey `json:"sender_key,omitempty"`
 
-	// StickerId The sticker of a `sticker` message; the server sets `content` to the sticker's emoji.
+	// StickerId The sticker of a `sticker` message; the server sets `content` to the sticker's emoji. Never in an
+	// encrypted import (`422`).
+	//
 	//
 	// Examples: 7217400317439950848
 	StickerId *Id `json:"sticker_id,omitempty"`
 
 	// Type `note`: a line of the export that is not a message (for example that someone joined), shown as a system message.
 	// `sticker`: a sticker the importer may send (usually from a pack the importer made from the export's stickers),
-	// with `sticker_id` and no `content` or `attachment_ids`.
+	// with `sticker_id` and no `content` or `attachment_ids`. In an encrypted import only the envelope, as for an
+	// encrypted send: `sticker_id` answers `422`.
 	Type ImportedMessageType `json:"type"`
 }
 
 // ImportedMessageType `note`: a line of the export that is not a message (for example that someone joined), shown as a system message.
 // `sticker`: a sticker the importer may send (usually from a pack the importer made from the export's stickers),
-// with `sticker_id` and no `content` or `attachment_ids`.
+// with `sticker_id` and no `content` or `attachment_ids`. In an encrypted import only the envelope, as for an
+// encrypted send: `sticker_id` answers `422`.
 type ImportedMessageType string
 
 // InitialEncrypted The first message of a direct chat or request between two people who both finished end-to-end encryption
@@ -4308,7 +4313,8 @@ type Message struct {
 	Signature *string `json:"signature,omitempty"`
 
 	// Sticker The sticker of a `sticker` message; absent for other types and when deleted. `attachment` carries the
-	// same image, so older clients show a sticker as a picture.
+	// same image, so older clients show a sticker as a picture. Never set on an encrypted message (`encrypted`):
+	// there the sticker is only inside the envelope, and the message has no `attachment` either.
 	Sticker *Sticker `json:"sticker,omitempty"`
 
 	// SystemEvent What a `system` message records; set on system messages only, whose `content` is then `null`. The names
@@ -5430,8 +5436,9 @@ type SendMessageRequest struct {
 
 	// Encrypted The only way to send to an encrypted chat, and refused (`409 chat_not_encrypted`) in other chats. With
 	// `type: text`, or with `type: file` or `voice` and the message's encrypted uploads (`attachment_id` or
-	// `attachment_ids`, plus `attachment_parts`), or with `type: sticker` and the cleartext `sticker_id` (the
-	// pack checks apply; `content` stays empty); never with `content`, drawings, poll, contact or location.
+	// `attachment_ids`, plus `attachment_parts`), or with `type: sticker` and nothing else (the sticker is only
+	// inside the envelope; a cleartext `sticker_id` answers `422`); never with `content`, drawings, poll,
+	// contact or location.
 	// `reply_to` works as usual, and `forwarded_from` marks an app forward. In an encrypted chat a request without it answers
 	// `409 chat_encrypted`, and so does an envelope with a plain upload; an encrypted upload in another chat
 	// answers `409 chat_not_encrypted`. An album holds only declared `image` and `video` files, a voice
@@ -5474,7 +5481,8 @@ type SendMessageRequest struct {
 
 	// StickerId The sticker of a `sticker` message, from any pack that is not deleted. Sticker messages have no content,
 	// attachment or drawings; the server sets `content` to the sticker's emoji. Send stickers with this
-	// operation; the WebSocket `message` event does not take them.
+	// operation; the WebSocket `message` event does not take them. Never with `encrypted` (`422`): an
+	// encrypted sticker carries its pack id, pack slug, sticker id and emoji inside the envelope only.
 	//
 	//
 	// Examples: 7217400317439950848
@@ -5720,6 +5728,11 @@ type StickerPack struct {
 	//
 	// Examples: 7217400317439950848
 	Id Id `json:"id"`
+
+	// IsDeleted The owner deleted the pack or the account. Only `GET /stickers/packs/{pack_id}` with `slug` returns such
+	// a pack, so encrypted chats keep showing its stickers; it cannot be added or sent from. Missing means
+	// false.
+	IsDeleted *bool `json:"is_deleted,omitempty"`
 
 	// IsHidden Hidden after reports; only the owner sees such a pack, and nobody can send from it.
 	IsHidden bool `json:"is_hidden"`
@@ -9002,6 +9015,8 @@ type DeleteStickerPackParams struct {
 
 // GetStickerPackParams defines parameters for GetStickerPack.
 type GetStickerPackParams struct {
+	Slug *StickerPackSlug `form:"slug,omitempty" json:"slug,omitempty"`
+
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
@@ -28530,6 +28545,19 @@ func (siw *ServerInterfaceWrapper) GetStickerPack(w http.ResponseWriter, r *http
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetStickerPackParams
+
+	// ------------- Optional query parameter "slug" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "slug", r.URL.Query(), &params.Slug, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "slug"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		}
+		return
+	}
 
 	headers := r.Header
 
