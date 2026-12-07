@@ -55,6 +55,11 @@ commitment are stored in `approval_requests.envelope` and shown to the recipient
 recipient's client check the text and franking key it would report; the server stamp comes only when the request is
 approved and the envelope becomes a message.
 
+A pair has at most one pending request. Asking again (`POST /chats` for the same person) reuses it and
+fills only fields that are still empty (`message_text`, `envelope`, `reserved_chat_id`), so a request made without a
+first message can get its envelope later, once, and only from the requester. The report copy of a request uses the
+request's `created_at` as `sent_at`, also when the envelope came later.
+
 | Event | What happens to the envelope |
 |---|---|
 | approval | the chat is created under the reserved id, encrypted from the start; the envelope becomes the requester's first message (stamped as on send) and is deleted from the request in the same transaction |
