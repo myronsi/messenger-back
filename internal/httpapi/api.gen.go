@@ -869,6 +869,7 @@ const (
 	ErrorCodeSessionLimitReached      ErrorCode = "session_limit_reached"
 	ErrorCodeSessionTooNew            ErrorCode = "session_too_new"
 	ErrorCodeStaleEpoch               ErrorCode = "stale_epoch"
+	ErrorCodeStrongReauthRequired     ErrorCode = "strong_reauth_required"
 	ErrorCodeTokenExpired             ErrorCode = "token_expired"
 	ErrorCodeTwoFactorRequired        ErrorCode = "two_factor_required"
 	ErrorCodeUnauthenticated          ErrorCode = "unauthenticated"
@@ -947,6 +948,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeSessionTooNew:
 		return true
 	case ErrorCodeStaleEpoch:
+		return true
+	case ErrorCodeStrongReauthRequired:
 		return true
 	case ErrorCodeTokenExpired:
 		return true
@@ -3428,6 +3431,11 @@ type E2EEReauth struct {
 type E2EEReauthGrant struct {
 	// ExpiresIn Seconds the grant lasts
 	ExpiresIn int `json:"expires_in"`
+
+	// Strong `true` when this re-auth used a two-factor code with two-factor on for at least 24 hours, or the verifier of
+	// a recovery key set at least 24 hours ago. Only a strong grant allows replacing cross-signing keys, creating a
+	// backup over an existing one and deleting a backup.
+	Strong bool `json:"strong"`
 }
 
 // E2EERequestFranking The franking commitment of an encrypted request's first message. A request has no server stamp (`tag`,

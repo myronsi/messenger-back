@@ -26,6 +26,7 @@ var (
 	ErrConflict         = errors.New("conflict")
 	ErrLimit            = errors.New("limit reached")
 	ErrReauthRequired   = errors.New("reauthentication required")
+	ErrStrongReauth     = errors.New("reauthentication with two-factor or the recovery key required")
 	ErrOnboardingClosed = errors.New("end-to-end encryption onboarding is stopped on this server")
 )
 
@@ -117,6 +118,7 @@ type Principal struct {
 type Reauthenticator interface {
 	Reauthenticate(ctx context.Context, userID int64, sessionID uuid.UUID, password, recoveryVerifier, code string) (time.Duration, error)
 	ReauthGranted(ctx context.Context, userID int64, sessionID uuid.UUID) (bool, error)
+	StrongReauthGranted(ctx context.Context, userID int64, sessionID uuid.UUID) (bool, error)
 }
 
 type Notifier interface {
@@ -188,6 +190,20 @@ func (s *Service) reauthenticate(ctx context.Context, p Principal, a *Reauth) er
 	return nil
 }
 
+func (s *Service) strongReauthenticate(ctx context.Context, p Principal, a *Reauth) error {
+	if err := s.reauthenticate(ctx, p, a); err != nil {
+		return err
+	}
+	strong, err := s.reauth.StrongReauthGranted(ctx, p.UserID, p.SessionID)
+	if err != nil {
+		return err
+	}
+	if !strong {
+		return ErrStrongReauth
+	}
+	return nil
+}
+
 func (s *Service) Reauthenticate(ctx context.Context, p Principal, a Reauth) (ReauthGrant, error) {
 	if s.reauth == nil || a.Password == "" && a.RecoveryVerifier == "" {
 		return ReauthGrant{}, ErrReauthRequired
@@ -202,7 +218,11 @@ func (s *Service) Reauthenticate(ctx context.Context, p Principal, a Reauth) (Re
 	if ttl <= 0 {
 		return ReauthGrant{}, errors.New("re-auth grant not stored")
 	}
-	return ReauthGrant{ExpiresIn: int(ttl / time.Second)}, nil
+	strong, err := s.reauth.StrongReauthGranted(ctx, p.UserID, p.SessionID)
+	if err != nil {
+		return ReauthGrant{}, err
+	}
+	return ReauthGrant{ExpiresIn: int(ttl / time.Second), Strong: strong}, nil
 }
 
 func (s *Service) deviceListChanged(ctx context.Context, userIDs ...int64) {
@@ -708,7 +728,7 @@ func (s *Service) UploadSigningKeys(ctx context.Context, p Principal, req Signin
 		return nil
 	}
 	if replacing {
-		if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
+		if err := s.strongReauthenticate(ctx, p, req.Auth); err != nil {
 			return err
 		}
 	}
@@ -1123,7 +1143,7 @@ func (s *Service) CreateBackup(ctx context.Context, p Principal, req BackupVersi
 	case err != nil:
 		return BackupVersionCreated{}, err
 	default:
-		if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
+		if err := s.strongReauthenticate(ctx, p, req.Auth); err != nil {
 			return BackupVersionCreated{}, err
 		}
 		expected = &current.Version
@@ -1200,7 +1220,7 @@ func (s *Service) DeleteBackup(ctx context.Context, p Principal, version string,
 	if _, err := s.repo.Backup(ctx, p.UserID, v); err != nil {
 		return storeError(err)
 	}
-	if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
+	if err := s.strongReauthenticate(ctx, p, req.Auth); err != nil {
 		return err
 	}
 	return storeError(s.repo.DeleteBackup(ctx, p.UserID, v))

@@ -31,7 +31,7 @@ func (q *Queries) DeleteRecoveryCodes(ctx context.Context, userID int64) error {
 
 const disableTwoFactor = `-- name: DisableTwoFactor :execrows
 UPDATE user_security_settings
-SET two_factor_enabled = FALSE, two_factor_secret = NULL, pending_two_factor_secret = NULL
+SET two_factor_enabled = FALSE, two_factor_enabled_at = NULL, two_factor_secret = NULL, pending_two_factor_secret = NULL
 WHERE user_id = $1
 `
 
@@ -46,6 +46,7 @@ func (q *Queries) DisableTwoFactor(ctx context.Context, userID int64) (int64, er
 const enableTwoFactor = `-- name: EnableTwoFactor :execrows
 UPDATE user_security_settings
 SET two_factor_enabled = TRUE,
+    two_factor_enabled_at = now(),
     two_factor_secret = pending_two_factor_secret,
     pending_two_factor_secret = NULL
 WHERE user_id = $1 AND NOT two_factor_enabled AND pending_two_factor_secret = $2
@@ -75,7 +76,7 @@ func (q *Queries) EnsureSecuritySettings(ctx context.Context, userID int64) erro
 }
 
 const getSecuritySettings = `-- name: GetSecuritySettings :one
-SELECT user_id, session_duration_days, two_factor_enabled, two_factor_secret, pending_two_factor_secret, updated_at, recovery_locked_until, recovery_requests_blocked_until FROM user_security_settings WHERE user_id = $1
+SELECT user_id, session_duration_days, two_factor_enabled, two_factor_secret, pending_two_factor_secret, updated_at, recovery_locked_until, recovery_requests_blocked_until, two_factor_enabled_at FROM user_security_settings WHERE user_id = $1
 `
 
 func (q *Queries) GetSecuritySettings(ctx context.Context, userID int64) (UserSecuritySetting, error) {
@@ -90,6 +91,7 @@ func (q *Queries) GetSecuritySettings(ctx context.Context, userID int64) (UserSe
 		&i.UpdatedAt,
 		&i.RecoveryLockedUntil,
 		&i.RecoveryRequestsBlockedUntil,
+		&i.TwoFactorEnabledAt,
 	)
 	return i, err
 }

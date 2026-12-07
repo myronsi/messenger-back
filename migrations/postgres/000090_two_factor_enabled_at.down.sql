@@ -1,0 +1,1 @@
+ALTER TABLE user_security_settings DROP COLUMN two_factor_enabled_at;

@@ -28,6 +28,10 @@ func (refuseReauth) Reauthenticate(context.Context, int64, uuid.UUID, string, st
 
 func (refuseReauth) ReauthGranted(context.Context, int64, uuid.UUID) (bool, error) { return false, nil }
 
+func (refuseReauth) StrongReauthGranted(context.Context, int64, uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 func verifySignature(t *testing.T, raw json.RawMessage, mxid, keyID, public string) {
 	t.Helper()
 	var obj map[string]any
