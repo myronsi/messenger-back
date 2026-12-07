@@ -217,7 +217,14 @@ func (r chatRepo) Get(ctx context.Context, id int64) (Chat, error) {
 func (r chatRepo) Encrypt(ctx context.Context, id int64) (Chat, bool, error) {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
-	c, err := r.s.q.EncryptChat(ctx, id)
+	var c sqlcdb.Chat
+	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+		var err error
+		if c, err = q.EncryptChat(ctx, id); err != nil {
+			return err
+		}
+		return q.DeleteChatUnsentMessages(ctx, id)
+	})
 	if err == nil {
 		return chatFrom(c), true, nil
 	}

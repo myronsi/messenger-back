@@ -60,6 +60,10 @@ func (m *MessageServer) ClosePoll(w http.ResponseWriter, r *http.Request, chatID
 		return
 	}
 	noStore(w)
+	if view.Poll.Encrypted {
+		writeJSONStatus(w, http.StatusOK, PresentSealedPoll(view))
+		return
+	}
 	writeJSONStatus(w, http.StatusOK, PresentPoll(view))
 }
 

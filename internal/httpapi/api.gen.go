@@ -7371,6 +7371,11 @@ type ClosePollParams struct {
 	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
 }
 
+// ClosePoll200JSONResponseBody defines parameters for ClosePoll.
+type ClosePoll200JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // VoteSealedPollParams defines parameters for VoteSealedPoll.
 type VoteSealedPollParams struct {
 	// XClientVersion Version of the client app, for logs and the per-client metric.
@@ -10379,6 +10384,68 @@ func (t VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) MarshalJSON
 }
 
 func (t *VerifyPasskeyLogin409ApplicationProblemPlusJSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPoll returns the union data inside the ClosePoll200JSONResponseBody as a Poll
+func (t ClosePoll200JSONResponseBody) AsPoll() (Poll, error) {
+	var body Poll
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPoll overwrites any union data inside the ClosePoll200JSONResponseBody as the provided Poll
+func (t *ClosePoll200JSONResponseBody) FromPoll(v Poll) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePoll performs a merge with any union data inside the ClosePoll200JSONResponseBody, using the provided Poll
+func (t *ClosePoll200JSONResponseBody) MergePoll(v Poll) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSealedPoll returns the union data inside the ClosePoll200JSONResponseBody as a SealedPoll
+func (t ClosePoll200JSONResponseBody) AsSealedPoll() (SealedPoll, error) {
+	var body SealedPoll
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSealedPoll overwrites any union data inside the ClosePoll200JSONResponseBody as the provided SealedPoll
+func (t *ClosePoll200JSONResponseBody) FromSealedPoll(v SealedPoll) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSealedPoll performs a merge with any union data inside the ClosePoll200JSONResponseBody, using the provided SealedPoll
+func (t *ClosePoll200JSONResponseBody) MergeSealedPoll(v SealedPoll) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ClosePoll200JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ClosePoll200JSONResponseBody) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -39331,12 +39398,12 @@ type ClosePollResponseObject interface {
 	VisitClosePollResponse(w http.ResponseWriter) error
 }
 
-type ClosePoll200JSONResponse Poll
+type ClosePoll200JSONResponse = ClosePoll200JSONResponseBody
 
 func (response ClosePoll200JSONResponse) VisitClosePollResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+	if err := json.NewEncoder(&buf).Encode(response.union); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")

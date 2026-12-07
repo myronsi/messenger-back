@@ -445,6 +445,11 @@ func (s *Service) forwardCopy(ctx context.Context, sender, chatID int64, members
 	if err := s.d.Messages.Insert(ctx, m); err != nil {
 		return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	if !channel {
+		if err := s.switchedMeanwhile(ctx, m); err != nil {
+			return scylla.Message{}, err
+		}
+	}
 	s.notificationReady(ctx, m)
 	s.delivered(ctx, m, members, "", channel)
 	return m, nil

@@ -51,7 +51,7 @@ func (r unsentRepo) Save(ctx context.Context, m UnsentMessage) error {
 	if ids == nil {
 		ids = []uuid.UUID{}
 	}
-	if err := r.s.q.UpsertUnsentMessage(ctx, sqlcdb.UpsertUnsentMessageParams{
+	if _, err := r.s.q.UpsertUnsentMessage(ctx, sqlcdb.UpsertUnsentMessageParams{
 		UserID: m.UserID, ChatID: m.ChatID, ClientTempID: m.ClientTempID, Type: m.Type, Content: m.Content, ReplyTo: m.ReplyTo,
 		AttachmentIds: ids, Drawings: m.Drawings, StickerID: m.StickerID, Payload: m.Payload, ErrorCode: m.ErrorCode,
 	}); err != nil {

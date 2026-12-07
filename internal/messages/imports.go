@@ -543,6 +543,13 @@ func (s *Service) FinishImport(ctx context.Context, userID, importID int64) (Cha
 	if imp.State != postgres.ImportRunning || imp.NextIndex != imp.MessageCount {
 		return ChatImport{}, invalid("the import is not complete")
 	}
+	if chat, err := s.d.Store.Chats().Get(ctx, imp.ChatID); err != nil {
+		return ChatImport{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	} else if imp.Encrypted && !chat.Encrypted() {
+		return ChatImport{}, ErrChatNotEncrypted
+	} else if !imp.Encrypted && chat.EncryptedSince != nil {
+		return ChatImport{}, ErrChatEncrypted
+	}
 	windows, err := repo.Windows(ctx, importID)
 	if err != nil {
 		return ChatImport{}, fmt.Errorf("%w: %w", ErrUnavailable, err)

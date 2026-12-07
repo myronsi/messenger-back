@@ -62,6 +62,9 @@ func (r chatRepo) EncryptGroupAs(ctx context.Context, chatID, actorID int64) (Ch
 			return err
 		}
 		chat, switched = chatFrom(c), true
+		if err := q.DeleteChatUnsentMessages(ctx, chatID); err != nil {
+			return err
+		}
 		notReady, err = q.ListNotReadyMembers(ctx, chatID)
 		if err != nil {
 			return err

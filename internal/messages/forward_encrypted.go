@@ -2,7 +2,9 @@ package messages
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/myronsi/messenger-back/internal/store/scylla"
 )
@@ -53,6 +55,27 @@ func (s *Service) switchedMeanwhile(ctx context.Context, m scylla.Message) error
 		return nil
 	}
 	if err := s.d.Messages.Delete(ctx, m.ChatID, m.ID); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if err := s.unlink(ctx, m); err != nil {
+		return err
+	}
+	return ErrChatEncrypted
+}
+
+func (s *Service) editSwitchedMeanwhile(ctx context.Context, before scylla.Message, at time.Time) error {
+	chat, err := s.d.Store.Chats().Get(ctx, before.ChatID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if !chat.Encrypted() {
+		return nil
+	}
+	old := ""
+	if before.Content != nil {
+		old = *before.Content
+	}
+	if err := s.d.Messages.Edit(ctx, before.ChatID, before.ID, old, at, before.Mentions, before.MentionsAll); err != nil && !errors.Is(err, scylla.ErrNotFound) {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return ErrChatEncrypted
