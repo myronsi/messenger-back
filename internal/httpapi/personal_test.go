@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -313,5 +314,47 @@ func TestPlaylists(t *testing.T) {
 	}
 	if r := e.do(t, request{method: http.MethodPost, path: path, token: alice.access, body: map[string]any{"name": "one too many"}}); r.Code != http.StatusConflict || r.json()["code"] != "limit_reached" {
 		t.Fatalf("limit: %d %s", r.Code, r.Body)
+	}
+}
+
+func TestE2EESetupPromptedAtKeepsTheFirstValue(t *testing.T) {
+	e := newChatEnv(t)
+	alice, bob := e.register(t, "alice"), e.register(t, "bob")
+	patch := func(s session, body any) reply {
+		return e.do(t, request{method: http.MethodPatch, path: "/me/client-settings", token: s.access, body: body})
+	}
+	prompted := func(r reply) any {
+		v, ok := r.json()["e2ee_setup_prompted_at"]
+		if !ok {
+			t.Fatalf("e2ee_setup_prompted_at is missing: %s", r.Body)
+		}
+		return v
+	}
+
+	r := e.do(t, request{method: http.MethodGet, path: "/me/client-settings", token: alice.access})
+	if r.Code != http.StatusOK || prompted(r) != nil {
+		t.Fatalf("fresh settings: %d %s", r.Code, r.Body)
+	}
+	first := "2026-12-01T09:30:00Z"
+	if r = patch(alice, map[string]any{"e2ee_setup_prompted_at": first}); r.Code != http.StatusOK || prompted(r) != first {
+		t.Fatalf("first value: %d %s", r.Code, r.Body)
+	}
+	if r = patch(alice, map[string]any{"e2ee_setup_prompted_at": "2026-12-05T09:30:00Z"}); r.Code != http.StatusOK || prompted(r) != first {
+		t.Fatalf("a later value moved it: %d %s", r.Code, r.Body)
+	}
+	if r = patch(alice, map[string]any{"e2ee_setup_prompted_at": nil, "recent_emoji": []string{"😀"}}); r.Code != http.StatusOK || prompted(r) != first {
+		t.Fatalf("null cleared it: %d %s", r.Code, r.Body)
+	}
+	if r = patch(alice, map[string]any{"recent_reactions": []string{"👍"}}); prompted(r) != first {
+		t.Fatalf("another part dropped it: %s", r.Body)
+	}
+	if r = e.do(t, request{method: http.MethodGet, path: "/me/client-settings", token: alice.access}); prompted(r) != first {
+		t.Fatalf("stored value: %s", r.Body)
+	}
+
+	r = patch(bob, map[string]any{"e2ee_setup_prompted_at": time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)})
+	at, err := time.Parse(time.RFC3339Nano, prompted(r).(string))
+	if r.Code != http.StatusOK || err != nil || at.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("a future time was kept: %d %s", r.Code, r.Body)
 	}
 }

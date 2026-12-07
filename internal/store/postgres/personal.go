@@ -21,6 +21,7 @@ type ClientSettings struct {
 	Appearance      json.RawMessage
 	RecentEmoji     []string
 	RecentReactions []string
+	SetupPromptedAt *time.Time
 	Version         int64
 	UpdatedAt       *time.Time
 }
@@ -29,6 +30,7 @@ type ClientSettingsPatch struct {
 	Appearance      json.RawMessage
 	RecentEmoji     *[]string
 	RecentReactions *[]string
+	SetupPromptedAt *time.Time
 }
 
 type Wallpaper struct {
@@ -90,7 +92,7 @@ type personalRepo struct{ s *Store }
 func (r personalRepo) ClientSettings(ctx context.Context, userID int64) (ClientSettings, error) {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
-	out, err := scanClientSettings(r.s.pool.QueryRow(ctx, `SELECT appearance, recent_emoji, recent_reactions, version, updated_at
+	out, err := scanClientSettings(r.s.pool.QueryRow(ctx, `SELECT appearance, recent_emoji, recent_reactions, e2ee_setup_prompted_at, version, updated_at
 FROM user_client_settings WHERE user_id = $1`, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ClientSettings{RecentEmoji: []string{}, RecentReactions: []string{}}, nil
@@ -112,15 +114,16 @@ func (r personalRepo) UpdateClientSettings(ctx context.Context, userID int64, p 
 	if p.RecentReactions != nil {
 		reactions = *p.RecentReactions
 	}
-	out, err := scanClientSettings(r.s.pool.QueryRow(ctx, `INSERT INTO user_client_settings AS s (user_id, appearance, recent_emoji, recent_reactions, version, updated_at)
-VALUES ($1, $2::jsonb, COALESCE($3::text[], '{}'), COALESCE($4::text[], '{}'), 1, now())
+	out, err := scanClientSettings(r.s.pool.QueryRow(ctx, `INSERT INTO user_client_settings AS s (user_id, appearance, recent_emoji, recent_reactions, e2ee_setup_prompted_at, version, updated_at)
+VALUES ($1, $2::jsonb, COALESCE($3::text[], '{}'), COALESCE($4::text[], '{}'), LEAST($5::timestamptz, now()), 1, now())
 ON CONFLICT (user_id) DO UPDATE SET
     appearance = COALESCE($2::jsonb, s.appearance),
     recent_emoji = COALESCE($3::text[], s.recent_emoji),
     recent_reactions = COALESCE($4::text[], s.recent_reactions),
+    e2ee_setup_prompted_at = COALESCE(s.e2ee_setup_prompted_at, LEAST($5::timestamptz, now())),
     version = s.version + 1,
     updated_at = now()
-RETURNING appearance, recent_emoji, recent_reactions, version, updated_at`, userID, appearance, emoji, reactions))
+RETURNING appearance, recent_emoji, recent_reactions, e2ee_setup_prompted_at, version, updated_at`, userID, appearance, emoji, reactions, p.SetupPromptedAt))
 	return out, mapError(err)
 }
 
@@ -128,7 +131,7 @@ func scanClientSettings(row pgx.Row) (ClientSettings, error) {
 	var out ClientSettings
 	var appearance []byte
 	var at time.Time
-	if err := row.Scan(&appearance, &out.RecentEmoji, &out.RecentReactions, &out.Version, &at); err != nil {
+	if err := row.Scan(&appearance, &out.RecentEmoji, &out.RecentReactions, &out.SetupPromptedAt, &out.Version, &at); err != nil {
 		return ClientSettings{}, err
 	}
 	if appearance != nil {

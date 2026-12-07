@@ -211,19 +211,39 @@ func (c *SessionCache) Revoke(ctx context.Context, ids ...uuid.UUID) error {
 
 func (c *SessionCache) grantKey(id uuid.UUID) string { return c.ns + ":reauth:" + id.String() }
 
+const signInGrantSuffix = ":signin"
+
 func (c *SessionCache) Grant(ctx context.Context, id uuid.UUID, userID int64, ttl time.Duration) error {
 	return c.rdb.Set(ctx, c.grantKey(id), strconv.FormatInt(userID, 10), ttl).Err()
 }
 
-func (c *SessionCache) Granted(ctx context.Context, id uuid.UUID, userID int64) (bool, error) {
+func (c *SessionCache) GrantSignIn(ctx context.Context, id uuid.UUID, userID int64, ttl time.Duration) error {
+	return c.rdb.Set(ctx, c.grantKey(id), strconv.FormatInt(userID, 10)+signInGrantSuffix, ttl).Err()
+}
+
+func (c *SessionCache) grantValue(ctx context.Context, id uuid.UUID) (string, error) {
 	v, err := c.rdb.Get(ctx, c.grantKey(id)).Result()
 	if errors.Is(err, goredis.Nil) {
-		return false, nil
+		return "", nil
 	}
+	return v, err
+}
+
+func (c *SessionCache) Granted(ctx context.Context, id uuid.UUID, userID int64) (bool, error) {
+	v, err := c.grantValue(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	return v == strconv.FormatInt(userID, 10), nil
+	uid := strconv.FormatInt(userID, 10)
+	return v == uid || v == uid+signInGrantSuffix, nil
+}
+
+func (c *SessionCache) SignInGranted(ctx context.Context, id uuid.UUID, userID int64) (bool, error) {
+	v, err := c.grantValue(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return v == strconv.FormatInt(userID, 10)+signInGrantSuffix, nil
 }
 
 // ShouldTouch reports true at most once per touchEvery for a session.

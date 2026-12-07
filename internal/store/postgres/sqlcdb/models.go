@@ -886,12 +886,13 @@ type UserChatPin struct {
 }
 
 type UserClientSetting struct {
-	UserID          int64
-	Appearance      []byte
-	RecentEmoji     []string
-	RecentReactions []string
-	Version         int64
-	UpdatedAt       time.Time
+	UserID              int64
+	Appearance          []byte
+	RecentEmoji         []string
+	RecentReactions     []string
+	Version             int64
+	UpdatedAt           time.Time
+	E2eeSetupPromptedAt *time.Time
 }
 
 type UserConnection struct {

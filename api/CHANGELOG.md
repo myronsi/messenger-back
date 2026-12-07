@@ -15,6 +15,17 @@ Contract changes only. The backend changelog is `CHANGELOG.md` in the repository
 - `StickerPack.is_deleted`: true only on a deleted pack returned through `slug`.
 - `ImportedMessageType` `sticker` is allowed in encrypted imports, with the envelope only.
 
+## 2.1.0-alpha.87
+
+- `ClientSettings.e2ee_setup_prompted_at` (date-time or `null`, always present) and
+  `UpdateClientSettingsRequest.e2ee_setup_prompted_at`: when a device first showed the history-protection setup
+  prompt to an account made before E2EE. The server keeps the first value written (later values are ignored, it
+  cannot be cleared, a future time is stored as now), so a second device continues the same 7 days.
+- `POST /me/recovery-key`: `password` is optional while the session holds the re-auth grant of a completed sign-in
+  (registration, password, two-factor or passkey sign-in; not QR, not during the 24 hours after a recovery). The
+  two-factor `code` is still required when two-factor is on. Without that grant a missing password answers
+  `403 invalid_credentials` as before.
+
 ## 2.1.0-alpha.86
 
 - `FrankedMessage.content` is accepted for every message type, not only `file` and `voice`: sealed polls, stickers,
