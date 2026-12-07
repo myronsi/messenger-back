@@ -79,8 +79,9 @@ column `chat_imports.encrypted`):
   `ChatImportSender.name` is `null`. The client keeps the names inside the envelopes. Suggesting a member for a key,
   confirming, declining and withdrawing work on the keys as for plain imports. `Message.import.sender_key` is the
   key; `sender_name` is absent.
-- Every message is an envelope (`encrypted`, `type` `text`, `file` or `voice`) with a `franking_commitment`, stamped
-  as on send; notes and stickers are refused. A plain message in an encrypted import, or an envelope in a plain one,
+- Every message is an envelope (`encrypted`, `type` `text`, `file`, `voice` or `sticker`) with a `franking_commitment`,
+  stamped as on send; notes are refused. A `sticker` is the envelope only: a cleartext `sticker_id` is `422`
+  ([e2ee-chats.md](e2ee-chats.md#stickers)). A plain message in an encrypted import, or an envelope in a plain one,
   is `422`.
 - Files are encrypted uploads made with `?import_id=` (its 1,200-a-minute limit), with `attachment_parts` for the
   encrypted thumbnails and display copies ([e2ee-media.md](e2ee-media.md)). Large files go through

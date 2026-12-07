@@ -2,6 +2,7 @@ package stickers
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 
@@ -96,6 +97,38 @@ func (s *Service) Pack(ctx context.Context, userID, packID int64) (Pack, error) 
 		return Pack{}, unavailable(err)
 	}
 	out := Pack{StickerPack: p, Installed: p.IsDefault, Stickers: items[packID]}
+	if installed != nil {
+		out.Installed = *installed
+	}
+	return out, nil
+}
+
+func (s *Service) SharedPack(ctx context.Context, userID, packID int64, slug string) (Pack, error) {
+	p, err := s.store.Pack(ctx, packID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return Pack{}, ErrNotFound
+	}
+	if err != nil {
+		return Pack{}, unavailable(err)
+	}
+	if p.BuiltinKey != nil {
+		return s.Pack(ctx, userID, packID)
+	}
+	if p.Slug == nil || subtle.ConstantTimeCompare([]byte(*p.Slug), []byte(slug)) != 1 || (p.Hidden && !IsMine(p, userID)) {
+		return Pack{}, ErrNotFound
+	}
+	items, err := s.store.PackStickers(ctx, []int64{packID})
+	if err != nil {
+		return Pack{}, unavailable(err)
+	}
+	out := Pack{StickerPack: p, Stickers: items[packID]}
+	if p.Deleted {
+		return out, nil
+	}
+	installed, err := s.store.Installation(ctx, userID, packID)
+	if err != nil {
+		return Pack{}, unavailable(err)
+	}
 	if installed != nil {
 		out.Installed = *installed
 	}

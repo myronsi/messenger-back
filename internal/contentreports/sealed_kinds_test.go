@@ -16,31 +16,8 @@ import (
 	"github.com/myronsi/messenger-back/internal/e2ee"
 	"github.com/myronsi/messenger-back/internal/messages"
 	"github.com/myronsi/messenger-back/internal/moderation"
-	"github.com/myronsi/messenger-back/internal/store/postgres"
 	"github.com/myronsi/messenger-back/internal/store/scylla"
 )
-
-func (f *fixture) sticker(owner int64) int64 {
-	f.t.Helper()
-	ctx := context.Background()
-	side := int32(512)
-	a, err := f.pg.Attachments().Create(ctx, postgres.NewAttachment{
-		UploaderID: &owner, Purpose: postgres.PurposeSticker, Kind: "image", Filename: "sticker.webp",
-		StorageKey: "stickers/" + uuid.NewString(), MimeType: "image/webp", Size: 100, Width: &side, Height: &side,
-	})
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	pack, err := f.pg.Stickers().CreatePack(ctx, owner, "Mine", "p"+uuid.NewString()[:8], 50)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	id, err := f.pg.Stickers().AddSticker(ctx, owner, pack.ID, a.ID, "🙂", 120)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return id
-}
 
 func (f *fixture) sendSealed(r messages.SendRequest, content map[string]any) (scylla.Message, contentreports.Franked) {
 	f.t.Helper()
@@ -85,10 +62,7 @@ func TestFrankedReportVerifiesEverySealedKind(t *testing.T) {
 	contact, contactFranked := f.sendSealed(send(scylla.TypeText), map[string]any{
 		"msgtype": "io.messenger.contact", "body": "Carol", "user_id": "42",
 	})
-	stickerReq := send(scylla.TypeSticker)
-	stickerID := f.sticker(alice)
-	stickerReq.StickerID = &stickerID
-	sticker, stickerFranked := f.sendSealed(stickerReq, map[string]any{"msgtype": "io.messenger.sticker", "body": "🙂"})
+	sticker, stickerFranked := f.sendSealed(send(scylla.TypeSticker), map[string]any{"msgtype": "io.messenger.sticker", "body": "🙂"})
 	pollReq := send(scylla.TypePoll)
 	pollReq.SealedPoll = &messages.SealedPollInput{}
 	poll, pollFranked := f.sendSealed(pollReq, map[string]any{

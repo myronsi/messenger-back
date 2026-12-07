@@ -15,7 +15,7 @@ func TestEncryptedImportOverHTTP(t *testing.T) {
 	}
 	start := func(chatID string, senders []map[string]any) reply {
 		return e.do(t, request{method: http.MethodPost, path: "/chats/" + chatID + "/imports", token: alice.access, body: map[string]any{
-			"source": "telegram", "message_count": 2, "file_count": 1,
+			"source": "telegram", "message_count": 3, "file_count": 1,
 			"first_at": "2020-01-01T10:00:00Z", "last_at": "2020-01-02T10:00:00Z", "senders": senders,
 		}})
 	}
@@ -23,7 +23,7 @@ func TestEncryptedImportOverHTTP(t *testing.T) {
 		t.Fatalf("names in an encrypted import: %d %s", r.Code, r.Body)
 	}
 	opaque := "Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg"
-	started := start(chat, []map[string]any{{"key": "k1", "message_count": 1, "me": true}, {"key": opaque, "message_count": 1, "user_id": bobID}})
+	started := start(chat, []map[string]any{{"key": "k1", "message_count": 2, "me": true}, {"key": opaque, "message_count": 1, "user_id": bobID}})
 	if started.Code != http.StatusCreated || started.json()["encrypted"] != true {
 		t.Fatalf("start: %d %s", started.Code, started.Body)
 	}
@@ -43,12 +43,16 @@ func TestEncryptedImportOverHTTP(t *testing.T) {
 	if r := put(map[string]any{"index": 0, "sender_key": "k1", "original_at": "2020-01-01T10:00:00Z", "type": "text", "encrypted": e.envelope(t, alice, "aGk")}); r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("envelope without commitment: %d %s", r.Code, r.Body)
 	}
+	if r := put(map[string]any{"index": 0, "sender_key": "k1", "original_at": "2020-01-01T10:00:00Z", "type": "sticker", "sticker_id": "1", "encrypted": e.envelope(t, alice, "c3Q"), "franking_commitment": testCommitment}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("cleartext sticker_id in an encrypted import: %d %s", r.Code, r.Body)
+	}
 	file := e.encryptedUpload(t, alice, "image", "")
 	ok := put(
 		map[string]any{"index": 0, "sender_key": "k1", "original_at": "2020-01-01T10:00:00Z", "type": "text", "encrypted": e.envelope(t, alice, "aGk"), "franking_commitment": testCommitment},
 		map[string]any{"index": 1, "sender_key": opaque, "original_at": "2020-01-02T10:00:00Z", "type": "file", "attachment_ids": []string{file}, "encrypted": e.envelope(t, alice, "cGlj"), "franking_commitment": testCommitment, "reply_to_index": 0},
+		map[string]any{"index": 2, "sender_key": "k1", "original_at": "2020-01-02T10:00:00Z", "type": "sticker", "encrypted": e.envelope(t, alice, "c3Q"), "franking_commitment": testCommitment},
 	)
-	if ok.Code != http.StatusOK || ok.json()["next_index"] != 2.0 {
+	if ok.Code != http.StatusOK || ok.json()["next_index"] != 3.0 {
 		t.Fatalf("batch: %d %s", ok.Code, ok.Body)
 	}
 	if r := e.do(t, request{method: http.MethodPost, path: "/imports/" + id + "/finish", token: alice.access}); r.Code != http.StatusOK {
@@ -62,8 +66,11 @@ func TestEncryptedImportOverHTTP(t *testing.T) {
 			imported = append(imported, m)
 		}
 	}
-	if len(imported) != 2 {
+	if len(imported) != 3 {
 		t.Fatalf("imported messages: %v", history)
+	}
+	if st := imported[2]; st["type"] != "sticker" || st["sticker"] != nil || st["attachment"] != nil || st["content"] != nil || st["encrypted"] == nil {
+		t.Fatalf("encrypted imported sticker %v", st)
 	}
 	header := e.do(t, request{method: http.MethodGet, path: "/imports/" + id, token: bob.access})
 	if header.Code != http.StatusOK || header.json()["header_message_id"] != imported[0]["id"] {
