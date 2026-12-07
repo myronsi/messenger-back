@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.55.0](https://github.com/myronsi/messenger-back/compare/v1.54.1...v1.55.0) (2026-12-07)
+
+
+### Features
+
+* **e2ee:** encrypted stickers only in the envelope, packs by id and slug (U5, alpha.88) ([#339](https://github.com/myronsi/messenger-back/issues/339)) ([2e80723](https://github.com/myronsi/messenger-back/commit/2e807230ad78cdf38065df17ddfa91f01f7577fe))
+
 ## [1.54.1](https://github.com/myronsi/messenger-back/compare/v1.54.0...v1.54.1) (2026-12-06)
 
 
