@@ -3,7 +3,6 @@ package internalapi
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,8 +28,12 @@ func (f *fakeReportFiles) OpenFile(_ context.Context, _ int64, n int) (contentre
 	if file.State != postgres.ReportFileVerified {
 		return contentreports.OpenedFile{}, contentreports.ErrFileNotVerified
 	}
-	return contentreports.OpenedFile{File: file, Body: io.NopCloser(strings.NewReader("<svg onload=alert(1)>"))}, nil
+	return contentreports.OpenedFile{File: file, Body: seekableBody{strings.NewReader("<svg onload=alert(1)>")}}, nil
 }
+
+type seekableBody struct{ *strings.Reader }
+
+func (seekableBody) Close() error { return nil }
 
 func (f *fakeReportFiles) ReleaseFiles(_ context.Context, reportID int64) (int64, error) {
 	f.released = append(f.released, reportID)
@@ -77,5 +80,38 @@ func TestReportFileRoutes(t *testing.T) {
 	}
 	if r := call(http.MethodDelete, "/content-reports/9/files"); r.Code != http.StatusOK || len(f.released) != 1 || f.released[0] != 9 {
 		t.Fatalf("release: %d %s", r.Code, r.Body)
+	}
+}
+
+func TestReportFileAnswersRanges(t *testing.T) {
+	f := &fakeReportFiles{files: []postgres.ContentReportFile{
+		{N: 0, AttachmentID: uuid.New(), Kind: "video", Filename: "v.mp4", ContentType: "video/mp4", Size: 21, State: postgres.ReportFileVerified},
+	}}
+	h := Handler(Options{Token: token, ReportFiles: f})
+	get := func(rangeHeader string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, BasePath+"/content-reports/9/files/0", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		if rangeHeader != "" {
+			req.Header.Set("Range", rangeHeader)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	whole := get("")
+	if whole.Code != http.StatusOK || whole.Body.String() != "<svg onload=alert(1)>" || whole.Header().Get("Accept-Ranges") != "bytes" || whole.Header().Get("Content-Length") != "21" {
+		t.Fatalf("whole: %d %v %q", whole.Code, whole.Header(), whole.Body)
+	}
+	part := get("bytes=5-10")
+	hd := part.Header()
+	if part.Code != http.StatusPartialContent || part.Body.String() != "onload" || hd.Get("Content-Range") != "bytes 5-10/21" ||
+		hd.Get("Content-Type") != "video/mp4" || hd.Get("Cache-Control") != "no-store" || hd.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("range: %d %v %q", part.Code, hd, part.Body)
+	}
+	if tail := get("bytes=15-"); tail.Code != http.StatusPartialContent || tail.Body.String() != "rt(1)>" {
+		t.Fatalf("open range: %d %q", tail.Code, tail.Body)
+	}
+	if past := get("bytes=50-60"); past.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("range past the end: %d", past.Code)
 	}
 }

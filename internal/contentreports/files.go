@@ -6,8 +6,10 @@ import (
 	"crypto/cipher"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"errors"
 	"io"
+	"math/bits"
 	"slices"
 
 	"github.com/myronsi/messenger-back/internal/media"
@@ -62,11 +64,6 @@ type OpenedFile struct {
 	Body io.ReadCloser
 }
 
-type decrypting struct {
-	io.Reader
-	io.Closer
-}
-
 func (s *Service) OpenFile(ctx context.Context, reportID int64, n int) (OpenedFile, error) {
 	if s.d.Storage == nil {
 		return OpenedFile{}, ErrNoStorage
@@ -102,8 +99,111 @@ func (s *Service) OpenFile(ctx context.Context, reportID int64, n int) (OpenedFi
 	if err != nil {
 		return OpenedFile{}, unavailable(err)
 	}
-	stream := cipher.NewCTR(block, secret[FileKeyBytes:])
-	return OpenedFile{File: f, Body: decrypting{cipher.StreamReader{S: stream, R: obj.Body}, obj.Body}}, nil
+	file := &decryptedFile{ctx: ctx, storage: s.d.Storage, key: f.StorageKey, size: f.Size, block: block}
+	copy(file.iv[:], secret[FileKeyBytes:])
+	file.start(obj.Body)
+	return OpenedFile{File: f, Body: file}, nil
+}
+
+type decryptedFile struct {
+	ctx     context.Context
+	storage Storage
+	key     string
+	size    int64
+	block   cipher.Block
+	iv      [aes.BlockSize]byte
+	off     int64
+	body    io.ReadCloser
+	stream  cipher.Stream
+}
+
+func (f *decryptedFile) start(body io.ReadCloser) {
+	counter := f.iv
+	blocks := f.off / aes.BlockSize
+	if blocks < 0 {
+		blocks = 0
+	}
+	low, carry := bits.Add64(binary.BigEndian.Uint64(counter[8:]), uint64(blocks), 0)
+	binary.BigEndian.PutUint64(counter[8:], low)
+	binary.BigEndian.PutUint64(counter[:8], binary.BigEndian.Uint64(counter[:8])+carry)
+	f.stream = cipher.NewCTR(f.block, counter[:])
+	if skip := int(f.off % aes.BlockSize); skip > 0 {
+		var junk [aes.BlockSize]byte
+		f.stream.XORKeyStream(junk[:skip], junk[:skip])
+	}
+	f.body = body
+}
+
+func (f *decryptedFile) open() error {
+	var obj media.Object
+	var err error
+	if ranged, ok := f.storage.(media.RangeStorage); ok {
+		obj, err = ranged.GetFrom(f.ctx, f.key, f.off)
+	} else {
+		obj, err = f.storage.Get(f.ctx, f.key)
+		if err == nil {
+			if _, err = io.CopyN(io.Discard, obj.Body, f.off); err != nil {
+				_ = obj.Body.Close()
+			}
+		}
+	}
+	if err != nil {
+		return unavailable(err)
+	}
+	f.start(obj.Body)
+	return nil
+}
+
+func (f *decryptedFile) Read(p []byte) (int, error) {
+	if f.off >= f.size {
+		return 0, io.EOF
+	}
+	if f.body == nil {
+		if err := f.open(); err != nil {
+			return 0, err
+		}
+	}
+	if rest := f.size - f.off; int64(len(p)) > rest {
+		p = p[:rest]
+	}
+	n, err := f.body.Read(p)
+	f.stream.XORKeyStream(p[:n], p[:n])
+	f.off += int64(n)
+	if errors.Is(err, io.EOF) && f.off < f.size {
+		err = io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+func (f *decryptedFile) Seek(offset int64, whence int) (int64, error) {
+	var abs int64
+	switch whence {
+	case io.SeekStart:
+		abs = offset
+	case io.SeekCurrent:
+		abs = f.off + offset
+	case io.SeekEnd:
+		abs = f.size + offset
+	default:
+		return 0, errors.New("contentreports: invalid whence")
+	}
+	if abs < 0 {
+		return 0, errors.New("contentreports: negative position")
+	}
+	if abs != f.off {
+		_ = f.Close()
+		f.off = abs
+	}
+	return abs, nil
+}
+
+func (f *decryptedFile) Close() error {
+	if f.body == nil {
+		return nil
+	}
+	err := f.body.Close()
+	f.body, f.stream = nil, nil
+	return err
 }
 
 func (s *Service) CheckFiles(ctx context.Context, batch int) (int, error) {
