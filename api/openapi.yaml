@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.86
+  version: 2.1.0-alpha.87
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -325,6 +325,13 @@ paths:
       description: |
         Success also opens the calling session's E2EE re-auth grant for 300 seconds, exactly like `POST /e2ee/reauth`,
         so a setup flow can write protected `e2ee` keys next without sending the same two-factor code again.
+
+        `password` may be left out while the session holds the grant that a completed sign-in opened (registration,
+        password, two-factor or passkey sign-in, or the session-limit step for one of those; never a QR sign-in, and
+        none during the 24 hours after an account recovery). A grant from `POST /e2ee/reauth` or from an earlier key
+        change does not count, and the key change ends the sign-in grant, so it skips the password once. `code` is
+        still required while two-factor is on. Without such a grant a missing password answers `403
+        invalid_credentials` as before.
       requestBody:
         required: true
         content:
@@ -8650,9 +8657,11 @@ components:
           description: The replacement key, made on the device; the response then has no `recovery_key`.
     ReplaceRecoveryKeyRequest:
       type: object
-      required: [password]
       properties:
-        password: { type: string, maxLength: 128 }
+        password:
+          type: string
+          maxLength: 128
+          description: Required unless the session holds the grant of a completed sign-in (see `replaceRecoveryKey`).
         code: { type: string, maxLength: 128 }
         recovery_verifier:
           allOf: [{ $ref: "#/components/schemas/RecoveryVerifier" }]
@@ -9318,11 +9327,18 @@ components:
       description: A Unicode emoji or a custom emoji token, exactly as the client inserts it.
     ClientSettings:
       type: object
-      required: [appearance, recent_emoji, recent_reactions, version, updated_at]
+      required: [appearance, recent_emoji, recent_reactions, e2ee_setup_prompted_at, version, updated_at]
       properties:
         appearance:
           oneOf:
             - $ref: "#/components/schemas/AppearanceSettings"
+            - type: "null"
+        e2ee_setup_prompted_at:
+          description: |
+            When a device first showed the history-protection setup prompt to this account; `null` until one did. The
+            server keeps the first value written, so every device counts the same 7 days from it.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
             - type: "null"
         recent_emoji:
           type: array
@@ -9349,6 +9365,12 @@ components:
       description: Only the parts to replace. Duplicates in the lists are dropped, keeping the first.
       properties:
         appearance: { $ref: "#/components/schemas/AppearanceSettings" }
+        e2ee_setup_prompted_at:
+          allOf: [{ $ref: "#/components/schemas/Timestamp" }]
+          description: |
+            Set once, when a device first shows the history-protection setup prompt. Only the first value is stored:
+            later values are ignored and it cannot be cleared. A time in the future is stored as the server's current
+            time.
         recent_emoji:
           type: array
           maxItems: 24

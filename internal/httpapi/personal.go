@@ -86,6 +86,10 @@ func presentClientSettings(s postgres.ClientSettings) ClientSettings {
 	if out.RecentReactions == nil {
 		out.RecentReactions = []RecentEmoji{}
 	}
+	if s.SetupPromptedAt != nil {
+		at := utc(*s.SetupPromptedAt)
+		out.E2eeSetupPromptedAt = &at
+	}
 	if s.Version > 0 && s.UpdatedAt != nil {
 		at := utc(*s.UpdatedAt)
 		out.UpdatedAt = &at
@@ -137,7 +141,7 @@ func cleanRecent(list []RecentEmoji, limit int) ([]string, bool) {
 
 func clientSettingsPatch(body UpdateClientSettingsRequest) (postgres.ClientSettingsPatch, *ProblemError) {
 	var patch postgres.ClientSettingsPatch
-	if body.Appearance == nil && body.RecentEmoji == nil && body.RecentReactions == nil {
+	if body.Appearance == nil && body.RecentEmoji == nil && body.RecentReactions == nil && body.E2eeSetupPromptedAt == nil {
 		return patch, &ProblemError{Field: "appearance", Message: "send at least one part"}
 	}
 	if body.Appearance != nil {
@@ -163,6 +167,10 @@ func clientSettingsPatch(body UpdateClientSettingsRequest) (postgres.ClientSetti
 			return patch, &ProblemError{Field: "recent_reactions", Message: "at most 8 reactions of 1 to 100 characters"}
 		}
 		patch.RecentReactions = &list
+	}
+	if body.E2eeSetupPromptedAt != nil {
+		at := *body.E2eeSetupPromptedAt
+		patch.SetupPromptedAt = &at
 	}
 	return patch, nil
 }

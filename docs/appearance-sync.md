@@ -8,6 +8,11 @@ Contract 2.1.0-alpha.50, migration `000059_appearance_sync`.
 emoji and the 8 most recent reactions. `PATCH /me/client-settings` replaces only the parts it sends (last write wins)
 and raises `version`. Every change goes to all of the user's sessions as `client_settings_updated`.
 
+`e2ee_setup_prompted_at` (migration 000087) is when a device first showed the history-protection setup prompt to an
+account made before E2EE. Unlike the other parts it is write-once: the first value sent is kept, later values and
+`null` are ignored, and a time in the future is stored as the server's current time. Every device reads it from
+`GET /me/client-settings` and counts the same 7 days from it.
+
 Theme and language are not stored here; they stay on each device. A device can also keep any appearance field for
 itself ("only on this device"); that choice never reaches the server.
 

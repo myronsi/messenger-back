@@ -160,7 +160,7 @@ func (s *Service) ReplaceRecoveryKey(ctx context.Context, c Client, p Principal,
 	if err != nil {
 		return "", err
 	}
-	proof, err := s.recoveryChangeProof(ctx, p, password, code)
+	proof, err := s.recoveryKeyProof(ctx, p, password, code)
 	if err != nil {
 		return "", err
 	}
@@ -175,6 +175,27 @@ func (s *Service) ReplaceRecoveryKey(ctx context.Context, c Client, p Principal,
 		s.log.WarnContext(ctx, "re-auth grant not opened after recovery key change", "err", err)
 	}
 	return key, nil
+}
+
+func (s *Service) recoveryKeyProof(ctx context.Context, p Principal, password, code string) (postgres.RecoveryProof, error) {
+	if password != "" {
+		return s.recoveryChangeProof(ctx, p, password, code)
+	}
+	signedIn, err := s.cache.SignInGranted(ctx, p.SessionID, p.UserID)
+	if err != nil {
+		return postgres.RecoveryProof{}, err
+	}
+	if !signedIn {
+		return s.recoveryChangeProof(ctx, p, password, code)
+	}
+	if err = s.recoveryChangesAllowed(ctx, p.UserID); err != nil {
+		return postgres.RecoveryProof{}, err
+	}
+	creds, err := s.store.Users().CredentialsByID(ctx, p.UserID)
+	if err != nil {
+		return postgres.RecoveryProof{}, err
+	}
+	return s.recoveryProofWith(ctx, p, creds.PasswordHash, code)
 }
 
 // RecoverWithKey has one public failure for unknown accounts, malformed/used keys

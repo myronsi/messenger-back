@@ -113,3 +113,20 @@ func TestTwoFactorRequiredOverHTTP(t *testing.T) {
 		t.Fatalf("key not usable after two_factor_required: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestRecoveryKeyWithoutPasswordRightAfterSignupOverHTTP(t *testing.T) {
+	e := newAuthEnv(t, 0, nil)
+	registered := e.post(t, "/auth/register", map[string]any{"username": "u1_http", "display_name": "U1 HTTP", "password": password})
+	if registered.Code != 201 {
+		t.Fatalf("registration status %d", registered.Code)
+	}
+	token := registered.json()["access_token"].(string)
+	first := e.do(t, request{method: http.MethodPost, path: "/me/recovery-key", token: token, body: map[string]any{}})
+	if first.Code != http.StatusOK || first.json()["recovery_key"] == nil {
+		t.Fatalf("without password after signup: %d %s", first.Code, first.Body)
+	}
+	again := e.do(t, request{method: http.MethodPost, path: "/me/recovery-key", token: token, body: map[string]any{}})
+	if again.Code != http.StatusForbidden || again.code() != "invalid_credentials" {
+		t.Fatalf("second time without password: %d %s", again.Code, again.Body)
+	}
+}
