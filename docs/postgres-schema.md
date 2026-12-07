@@ -36,6 +36,7 @@ users, chats and their participants, attachment metadata and the security log.
 | `000051_terms_acceptance` | `users.terms_version`, `terms_accepted_at` and `age_confirmed_at`, recorded at registration ([auth.md](auth.md#registration)) |
 | `000055_session_device_key` | `user_sessions.device_key_thumbprint` and `device_key_bound_at`: the device key a session is bound to ([auth.md](auth.md#device-bound-sessions)) |
 | `000059_appearance_sync` | `user_client_settings`, `chat_wallpapers`, `playlists`, `playlist_tracks`; `attachments.purpose` allows `chat_wallpaper` ([appearance-sync.md](appearance-sync.md)) |
+| `000087_e2ee_setup_prompted_at` | `user_client_settings.e2ee_setup_prompted_at`, kept from the first write ([appearance-sync.md](appearance-sync.md#synced-settings)) |
 
 Changes compared to v1:
 

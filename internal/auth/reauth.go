@@ -50,7 +50,7 @@ func (s *Service) openSignInGrant(ctx context.Context, sessionID uuid.UUID, uid 
 		s.log.WarnContext(ctx, "re-auth grant not opened after sign-in", "err", err)
 		return
 	}
-	if err = s.cache.Grant(ctx, sessionID, uid, ReauthGrantTTL); err != nil {
+	if err = s.cache.GrantSignIn(ctx, sessionID, uid, ReauthGrantTTL); err != nil {
 		s.log.WarnContext(ctx, "re-auth grant not opened after sign-in", "err", err)
 	}
 }

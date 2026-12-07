@@ -41,6 +41,15 @@ A successful re-auth opens a **grant** for the calling session: for 5 minutes (`
 
 Registration and every completed sign-in open the same grant for the new session: password sign-in without two-factor, the two-factor step (`POST /auth/login/2fa`), passkey sign-in, and `POST /auth/session-limit/resolve` for one of those. The grant starts only once the session exists, so a password waiting for its two-factor code opens nothing. A QR sign-in, an account recovery and any sign-in during the 24-hour delay after a recovery open no grant. A client can therefore set up or reset history protection right after signup or sign-in without asking for the password again; after 5 minutes it asks as before.
 
+| Grant opened by | Protected `e2ee` writes without `auth` | `POST /me/recovery-key` without `password` |
+|---|---|---|
+| Registration, password, two-factor or passkey sign-in, session-limit step for one of those | yes | yes, once: the key change replaces the sign-in grant with an ordinary one |
+| `POST /e2ee/reauth` (password or recovery verifier) | yes | no |
+| `POST /me/recovery-key` | yes | no |
+| QR sign-in, account recovery, sign-in during the 24 hours after a recovery | no grant | no |
+
+A sign-in grant is stored as `<user id>:signin` under the same Redis key; every other grant as `<user id>`. Without `password`, `POST /me/recovery-key` still needs `code` while two-factor is on (`401 two_factor_required`), and without a sign-in grant it answers `403 invalid_credentials` as before.
+
 `recovery_verifier` proves the recovery key without sending it. The client makes the key as 32 random bytes K and shows it as 52 base32 characters in groups of 4. It sends `verifier = HKDF-SHA-256(K, salt empty, info "messenger/recovery/login-verifier/v1", 32 bytes)` as unpadded base64url (43 characters) and derives the secret storage key with `info "messenger/recovery/secret-storage/v1"`, so the server never learns the storage key. Only keys made this way (`kind: device`, `docs/account-recovery.md`) can re-auth with a verifier; with a server-made key the client uses the password.
 
 Delete is a `POST` because it carries `auth` in the body.

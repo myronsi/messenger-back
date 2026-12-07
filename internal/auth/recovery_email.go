@@ -62,6 +62,10 @@ func (s *Service) recoveryChangeProof(ctx context.Context, p Principal, password
 	if err != nil {
 		return postgres.RecoveryProof{}, err
 	}
+	return s.recoveryProofWith(ctx, p, hash, code)
+}
+
+func (s *Service) recoveryProofWith(ctx context.Context, p Principal, hash, code string) (postgres.RecoveryProof, error) {
 	st, err := s.store.SecuritySettings().Get(ctx, p.UserID)
 	if err != nil {
 		return postgres.RecoveryProof{}, err

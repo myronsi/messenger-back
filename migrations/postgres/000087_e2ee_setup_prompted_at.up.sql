@@ -1,0 +1,1 @@
+ALTER TABLE user_client_settings ADD COLUMN e2ee_setup_prompted_at TIMESTAMPTZ;
