@@ -13,6 +13,7 @@ import (
 	"io"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -208,6 +209,9 @@ func TestReportedFilesOutliveTheChatAndTheSenderUntilReleased(t *testing.T) {
 	if _, deleted, err := f.pg.Attachments().DeleteIfUnreferenced(ctx, evidence.id); err != nil || deleted {
 		t.Fatalf("clean-up took a reported file: %v %v", deleted, err)
 	}
+	if _, err := f.pg.Attachments().Delete(ctx, evidence.id); err == nil {
+		t.Fatal("a direct delete removed a reported file")
+	}
 	if n, err := svc.CheckFiles(ctx, 10); err != nil || n < 1 {
 		t.Fatalf("check: %d %v", n, err)
 	}
@@ -227,5 +231,34 @@ func TestReportedFilesOutliveTheChatAndTheSenderUntilReleased(t *testing.T) {
 	keys, deleted, err := f.pg.Attachments().DeleteIfUnreferenced(ctx, evidence.id)
 	if err != nil || !deleted || len(keys) == 0 {
 		t.Fatalf("clean-up after release: %v %v %v", keys, deleted, err)
+	}
+}
+
+func TestReportedFilesSurviveDeleteForEveryoneAndThePurge(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	objects := &memObjects{data: map[string][]byte{}}
+	svc := contentreports.New(contentreports.Deps{Store: f.pg, Messages: f.msgs, Franking: testFranking(t), Storage: objects})
+	alice, bob := f.user("alice_purge"), f.user("bob_purge")
+	chat, _, _ := f.pg.Chats().CreateDirect(ctx, alice, bob)
+	if _, _, err := f.pg.Chats().Encrypt(ctx, chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	evidence := f.sealFile(objects, alice, []byte("deleted for everyone"), "purged")
+	reported, franked := f.sendMedia(chat.ID, alice, uuid.New(), "gone soon", evidence)
+	if err := svc.ReportMessage(ctx, bob, chat.ID, reported.ID, "illegal", strPtr("threats"), []contentreports.Franked{franked}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.msgs.Delete(ctx, alice, chat.ID, reported.ID, messages.ScopeEveryone); err != nil {
+		t.Fatalf("delete for everyone of a reported file: %v", err)
+	}
+	if _, deleted, err := f.pg.Attachments().DeleteIfUnreferenced(ctx, evidence.id); err != nil || deleted {
+		t.Fatalf("clean-up took a reported file: %v %v", deleted, err)
+	}
+	if n, err := f.pg.ContentReports().Purge(ctx, time.Now().Add(time.Hour)); err != nil || n < 1 {
+		t.Fatalf("purge with a reported file: %d %v", n, err)
+	}
+	if _, deleted, err := f.pg.Attachments().DeleteIfUnreferenced(ctx, evidence.id); err != nil || !deleted {
+		t.Fatalf("clean-up after the purge: %v %v", deleted, err)
 	}
 }

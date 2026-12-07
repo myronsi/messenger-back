@@ -63,14 +63,12 @@ func (s *Service) encryptedUpload(ctx context.Context, r SendRequest, id uuid.UU
 	if !a.Encrypted {
 		return postgres.Attachment{}, fmt.Errorf("%w: an encrypted message takes only encrypted uploads", ErrChatEncrypted)
 	}
-	links, err := s.d.Store.Attachments().LinksForViewer(ctx, a.ID, r.SenderID)
+	elsewhere, err := s.d.Store.Attachments().LinkedOutsideChat(ctx, a.ID, r.ChatID)
 	if err != nil {
 		return postgres.Attachment{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	for _, l := range links {
-		if l.ChatID != r.ChatID {
-			return postgres.Attachment{}, invalid("an encrypted upload belongs to one chat")
-		}
+	if elsewhere {
+		return postgres.Attachment{}, invalid("an encrypted upload belongs to one chat")
 	}
 	return a, nil
 }
