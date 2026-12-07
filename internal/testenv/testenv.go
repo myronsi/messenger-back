@@ -305,6 +305,9 @@ func createKeyspace(hosts []string) (string, error) {
 			}
 		}
 	}
+	if err := scylla.CreatePaxosTables(ksSess); err != nil {
+		return "", err
+	}
 	return ks, nil
 }
 

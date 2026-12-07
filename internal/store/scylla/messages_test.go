@@ -67,7 +67,7 @@ func createKeyspace(hosts []string) (string, error) {
 		return "", err
 	}
 	defer sess.Close()
-	ks := fmt.Sprintf("test_%d", time.Now().UnixNano())
+	ks := fmt.Sprintf("test_%d_%d", time.Now().UnixNano(), rand.Uint64())
 	if err := sess.Query(`CREATE KEYSPACE ` + ks + ` WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}`).Exec(); err != nil {
 		return "", err
 	}
@@ -95,6 +95,9 @@ func createKeyspace(hosts []string) (string, error) {
 				return "", fmt.Errorf("%s: %w", filepath.Base(f), err)
 			}
 		}
+	}
+	if err := CreatePaxosTables(ksSess); err != nil {
+		return "", err
 	}
 	return ks, nil
 }
