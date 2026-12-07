@@ -56,6 +56,22 @@ func (q *Queries) AttachmentAudience(ctx context.Context, attachmentID uuid.UUID
 	return items, nil
 }
 
+const attachmentLinkedOutsideChat = `-- name: AttachmentLinkedOutsideChat :one
+SELECT EXISTS (SELECT 1 FROM attachment_links l WHERE l.attachment_id = $1 AND l.chat_id <> $2)::bool
+`
+
+type AttachmentLinkedOutsideChatParams struct {
+	AttachmentID uuid.UUID
+	ChatID       int64
+}
+
+func (q *Queries) AttachmentLinkedOutsideChat(ctx context.Context, arg AttachmentLinkedOutsideChatParams) (bool, error) {
+	row := q.db.QueryRow(ctx, attachmentLinkedOutsideChat, arg.AttachmentID, arg.ChatID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const attachmentLinksForViewer = `-- name: AttachmentLinksForViewer :many
 SELECT l.chat_id, l.message_id
 FROM attachment_links l
