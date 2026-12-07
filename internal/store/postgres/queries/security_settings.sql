@@ -15,13 +15,14 @@ WHERE user_id = @user_id AND NOT two_factor_enabled;
 -- Compare-and-swap on the pending secret, so a second setup between verify and confirm cannot be confirmed by accident.
 UPDATE user_security_settings
 SET two_factor_enabled = TRUE,
+    two_factor_enabled_at = now(),
     two_factor_secret = pending_two_factor_secret,
     pending_two_factor_secret = NULL
 WHERE user_id = @user_id AND NOT two_factor_enabled AND pending_two_factor_secret = @pending_secret;
 
 -- name: DisableTwoFactor :execrows
 UPDATE user_security_settings
-SET two_factor_enabled = FALSE, two_factor_secret = NULL, pending_two_factor_secret = NULL
+SET two_factor_enabled = FALSE, two_factor_enabled_at = NULL, two_factor_secret = NULL, pending_two_factor_secret = NULL
 WHERE user_id = @user_id;
 
 -- name: InsertRecoveryCodes :exec

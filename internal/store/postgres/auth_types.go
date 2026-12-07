@@ -122,6 +122,7 @@ type SessionRepository interface {
 type SecuritySettings struct {
 	SessionDurationDays    int
 	TwoFactorEnabled       bool
+	TwoFactorEnabledAt     *time.Time
 	TwoFactorSecret        *string
 	PendingTwoFactorSecret *string
 }

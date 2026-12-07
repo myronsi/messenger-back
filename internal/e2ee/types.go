@@ -9,7 +9,8 @@ type Reauth struct {
 }
 
 type ReauthGrant struct {
-	ExpiresIn int `json:"expires_in"`
+	ExpiresIn int  `json:"expires_in"`
+	Strong    bool `json:"strong"`
 }
 
 type UploadRequest struct {

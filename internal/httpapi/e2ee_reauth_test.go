@@ -66,16 +66,16 @@ func TestSignupWithAVerifierNeedsNoPasswordForE2EESetup(t *testing.T) {
 	if r := upload(); r.Code != http.StatusOK {
 		t.Fatalf("first cross-signing keys: %d %s", r.Code, r.Body)
 	}
-	if r := upload(); r.Code != http.StatusOK {
-		t.Fatalf("replacing the keys right after signup asked for the password: %d %s", r.Code, r.Body)
+	if r := upload(); r.Code != http.StatusForbidden || r.code() != "strong_reauth_required" {
+		t.Fatalf("replacing the keys under the signup grant: %d %s", r.Code, r.Body)
 	}
 	login := e.login(t, "signup_setup")
 	if login.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", login.Code, login.Body)
 	}
 	token = login.json()["access_token"].(string)
-	if r := upload(); r.Code != http.StatusOK {
-		t.Fatalf("replacing the keys right after sign-in asked for the password: %d %s", r.Code, r.Body)
+	if r := upload(); r.Code != http.StatusForbidden || r.code() != "strong_reauth_required" {
+		t.Fatalf("replacing the keys under a password sign-in grant: %d %s", r.Code, r.Body)
 	}
 	e.endGrants(t)
 	if r := upload(); r.Code != http.StatusForbidden || r.code() != "reauth_required" {

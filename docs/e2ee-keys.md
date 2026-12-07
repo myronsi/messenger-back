@@ -24,14 +24,14 @@ A device exists from its first `keys/upload` with `device_keys` until its sessio
 | uploadE2EEKeys | `POST /e2ee/keys/upload` | |
 | queryE2EEKeys | `POST /e2ee/keys/query` | |
 | claimE2EEKeys | `POST /e2ee/keys/claim` | |
-| uploadE2EESigningKeys | `POST /e2ee/keys/device-signing/upload` | replacing an existing key |
+| uploadE2EESigningKeys | `POST /e2ee/keys/device-signing/upload` | replacing an existing key (strong) |
 | uploadE2EESignatures | `POST /e2ee/keys/signatures/upload` | |
 | sendE2EEToDevice | `PUT /e2ee/to-device/{event_type}/{txn_id}` | |
 | syncE2EE | `GET /e2ee/sync?since=` | |
 | get/putE2EEAccountData | `/e2ee/account-data/{type}` | changing existing content |
-| get/createE2EEBackup | `/e2ee/room-keys/version` | replacing the current version |
+| get/createE2EEBackup | `/e2ee/room-keys/version` | replacing the current version (strong) |
 | getE2EEBackup / updateE2EEBackup | `/e2ee/room-keys/version/{version}` | changing `auth_data` |
-| deleteE2EEBackup | `POST /e2ee/room-keys/version/{version}/delete` | always |
+| deleteE2EEBackup | `POST /e2ee/room-keys/version/{version}/delete` | always (strong) |
 | get/putE2EEBackupKeys | `/e2ee/room-keys/keys?version=` (GET is paged: `from`, `limit`, `next_batch`) | |
 | reauthenticateE2EE | `POST /e2ee/reauth` | is the re-auth |
 
@@ -48,7 +48,23 @@ Registration and every completed sign-in open the same grant for the new session
 | `POST /me/recovery-key` | yes | no |
 | QR sign-in, account recovery, sign-in during the 24 hours after a recovery | no grant | no |
 
-A sign-in grant is stored as `<user id>:signin` under the same Redis key; every other grant as `<user id>`. Without `password`, `POST /me/recovery-key` still needs `code` while two-factor is on (`401 two_factor_required`), and without a sign-in grant it answers `403 invalid_credentials` as before.
+A sign-in grant is stored as `<user id>:signin` under the same Redis key (`<user id>:signin:strong` after a strong two-factor sign-in), a strong grant as `<user id>:strong`, every other grant as `<user id>`. Without `password`, `POST /me/recovery-key` still needs `code` while two-factor is on (`401 two_factor_required`), and without a sign-in grant it answers `403 invalid_credentials` as before.
+
+### Strong grant
+
+Replacing cross-signing keys, creating a backup over an existing one and deleting a backup reset the account's identity or throw away its history, so they need a **strong** grant (decided 7 Dec, L136). Without `auth` and without any grant they answer `403 reauth_required`; with an ordinary grant or an `auth` that is not strong, `403 strong_reauth_required`. The first cross-signing upload and the first backup need only the session, as before.
+
+| Proof | Strong |
+|---|---|
+| Password and the two-factor code (or a backup code), two-factor on for at least 24 hours | yes |
+| Recovery verifier of a key set at least 24 hours ago (plus the code while two-factor is on) | yes |
+| `POST /me/recovery-key` with the code, two-factor on for at least 24 hours | yes |
+| Sign-in through the two-factor step (`POST /auth/login/2fa`), two-factor on for at least 24 hours | yes |
+| Password alone (no two-factor) | no |
+| Two-factor turned on, or the recovery key set, in the last 24 hours | no |
+| Registration, password or passkey sign-in | no |
+
+With only the password someone can turn on two-factor or set a new recovery key; the 24 hours keep such a fresh factor from counting, and the owner sees the `2fa_enabled` or `recovery_key_changed` notice in that time. `POST /e2ee/reauth` answers `strong: true` or `false`, so a client knows before the write whether it must ask for the other factor. An account with neither factor (or only fresh ones) cannot reset its identity until one is 24 hours old; the client says so and offers to turn on two-factor. Re-signing a backup (`PUT /room-keys/version/{version}`) and changing secret storage need an ordinary grant. Two-factor's start time is `user_security_settings.two_factor_enabled_at`; the recovery key's is `user_recovery_keys.created_at` (reset by every key change and recovery).
 
 `recovery_verifier` proves the recovery key without sending it. The client makes the key as 32 random bytes K and shows it as 52 base32 characters in groups of 4. It sends `verifier = HKDF-SHA-256(K, salt empty, info "messenger/recovery/login-verifier/v1", 32 bytes)` as unpadded base64url (43 characters) and derives the secret storage key with `info "messenger/recovery/secret-storage/v1"`, so the server never learns the storage key. Only keys made this way (`kind: device`, `docs/account-recovery.md`) can re-auth with a verifier; with a server-made key the client uses the password.
 
