@@ -266,8 +266,8 @@ func TestE2EEOverHTTP(t *testing.T) {
 		t.Fatal("replace with a wrong password succeeded")
 	}
 	replace["auth"] = map[string]any{"password": password}
-	if r := e.do(t, request{method: http.MethodPost, path: "/e2ee/keys/device-signing/upload", token: anna.access, body: replace}); r.Code != http.StatusOK {
-		t.Fatalf("replace with the password: %d %s", r.Code, r.Body)
+	if r := e.do(t, request{method: http.MethodPost, path: "/e2ee/keys/device-signing/upload", token: anna.access, body: replace}); r.Code != http.StatusForbidden || r.code() != "strong_reauth_required" {
+		t.Fatalf("replace with the password alone: %d %s", r.Code, r.Body)
 	}
 
 	query := e.do(t, request{method: http.MethodPost, path: "/e2ee/keys/query", token: anna.access, body: map[string]any{"device_keys": map[string]any{user: []string{}}}})

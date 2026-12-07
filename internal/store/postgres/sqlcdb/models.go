@@ -1028,6 +1028,7 @@ type UserSecuritySetting struct {
 	UpdatedAt                    time.Time
 	RecoveryLockedUntil          *time.Time
 	RecoveryRequestsBlockedUntil *time.Time
+	TwoFactorEnabledAt           *time.Time
 }
 
 type UserSession struct {
