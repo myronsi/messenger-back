@@ -7,13 +7,17 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func makeE2EEReady(t *testing.T, s *Store, userID int64) {
 	t.Helper()
 	ctx := context.Background()
-	key := E2EECrossSigningKey{UserID: userID, Usage: "master", PublicKey: "master-" + strconv.FormatInt(userID, 10), JSON: json.RawMessage(`{}`)}
-	if err := s.E2EE().ReplaceCrossSigningKeys(ctx, userID, []E2EECrossSigningKey{key}, nil); err != nil {
+	keys := []E2EECrossSigningKey{
+		{UserID: userID, Usage: "master", PublicKey: "master-" + strconv.FormatInt(userID, 10), JSON: json.RawMessage(`{}`)},
+		{UserID: userID, Usage: "self_signing", PublicKey: "master-" + strconv.FormatInt(userID, 10) + "-ss", JSON: json.RawMessage(`{}`)},
+	}
+	if err := s.E2EE().ReplaceCrossSigningKeys(ctx, userID, keys, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.E2EE().CreateBackup(ctx, userID, "m.megolm_backup.v1.curve25519-aes-sha2", json.RawMessage(`{"public_key":"pk"}`), nil); err != nil {
@@ -94,6 +98,9 @@ func TestEncryptGroupRulesAndHistoryRequests(t *testing.T) {
 	if ids, err := chats.HistoryRequests(ctx, g.ID); err != nil || len(ids) != 0 {
 		t.Fatalf("requests before bob is ready: %v %v", ids, err)
 	}
+	if err := chats.HistoryDoneAs(ctx, g.ID, admin.ID, bob.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("done before bob is ready: %v", err)
+	}
 	makeE2EEReady(t, s, bob.ID)
 	if ids, err := chats.HistoryRequests(ctx, g.ID); err != nil || !slices.Equal(ids, []int64{bob.ID}) {
 		t.Fatalf("requests: %v %v", ids, err)
@@ -111,6 +118,14 @@ func TestEncryptGroupRulesAndHistoryRequests(t *testing.T) {
 	}
 	if err := chats.HistoryDoneAs(ctx, g.ID, admin.ID, bob.ID); err != nil {
 		t.Fatal(err)
+	}
+	var doneBy *int64
+	var doneAt *time.Time
+	if err := s.Pool().QueryRow(ctx, `SELECT history_done_by, history_done_at FROM participants WHERE chat_id = $1 AND user_id = $2`, g.ID, bob.ID).Scan(&doneBy, &doneAt); err != nil {
+		t.Fatal(err)
+	}
+	if doneBy == nil || *doneBy != admin.ID || doneAt == nil || time.Since(*doneAt) > time.Minute {
+		t.Fatalf("done recorded as %v at %v, want admin %d now", doneBy, doneAt, admin.ID)
 	}
 	if err := chats.HistoryDoneAs(ctx, g.ID, admin.ID, bob.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second done: %v", err)

@@ -29,17 +29,6 @@ func (q *Queries) AckE2EEToDevice(ctx context.Context, arg AckE2EEToDeviceParams
 	return result.RowsAffected(), nil
 }
 
-const anyE2EEDeviceUserID = `-- name: AnyE2EEDeviceUserID :one
-SELECT COALESCE(device_keys->>'user_id', '')::text AS user_id FROM e2ee_devices LIMIT 1
-`
-
-func (q *Queries) AnyE2EEDeviceUserID(ctx context.Context) (string, error) {
-	row := q.db.QueryRow(ctx, anyE2EEDeviceUserID)
-	var user_id string
-	err := row.Scan(&user_id)
-	return user_id, err
-}
-
 const bumpE2EEBackupEtag = `-- name: BumpE2EEBackupEtag :one
 UPDATE e2ee_backup_versions SET etag = etag + 1 WHERE user_id = $1 AND version = $2 RETURNING etag
 `
@@ -605,6 +594,34 @@ func (q *Queries) E2EEPeers(ctx context.Context, arg E2EEPeersParams) ([]int64, 
 			return nil, err
 		}
 		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const e2EEStoredServerNames = `-- name: E2EEStoredServerNames :many
+SELECT DISTINCT regexp_replace(user_id, '^@[^:]*:?', '')::text AS server_name
+FROM (SELECT COALESCE(device_keys->>'user_id', '') AS user_id FROM e2ee_devices
+      UNION
+      SELECT COALESCE(key_json->>'user_id', '') FROM e2ee_cross_signing_keys) stored
+ORDER BY server_name
+`
+
+func (q *Queries) E2EEStoredServerNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, e2EEStoredServerNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var server_name string
+		if err := rows.Scan(&server_name); err != nil {
+			return nil, err
+		}
+		items = append(items, server_name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

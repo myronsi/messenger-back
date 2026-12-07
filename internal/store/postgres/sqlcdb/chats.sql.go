@@ -13,7 +13,7 @@ import (
 const addParticipant = `-- name: AddParticipant :one
 INSERT INTO participants (chat_id, user_id, role, engaged)
 VALUES ($1, $2, $3, $4)
-RETURNING chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending
+RETURNING chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending, history_done_by, history_done_at
 `
 
 type AddParticipantParams struct {
@@ -45,6 +45,8 @@ func (q *Queries) AddParticipant(ctx context.Context, arg AddParticipantParams) 
 		&i.IsRequest,
 		&i.NotifyComments,
 		&i.HistoryPending,
+		&i.HistoryDoneBy,
+		&i.HistoryDoneAt,
 	)
 	return i, err
 }
@@ -62,16 +64,18 @@ func (q *Queries) ClearAllHistoryPending(ctx context.Context, chatID int64) (int
 }
 
 const clearHistoryPending = `-- name: ClearHistoryPending :execrows
-UPDATE participants SET history_pending = false WHERE chat_id = $1 AND user_id = $2 AND history_pending
+UPDATE participants SET history_pending = false, history_done_by = $1::bigint, history_done_at = now()
+WHERE chat_id = $2 AND user_id = $3 AND history_pending AND e2ee_ready(user_id)
 `
 
 type ClearHistoryPendingParams struct {
-	ChatID int64
-	UserID int64
+	ActorID int64
+	ChatID  int64
+	UserID  int64
 }
 
 func (q *Queries) ClearHistoryPending(ctx context.Context, arg ClearHistoryPendingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, clearHistoryPending, arg.ChatID, arg.UserID)
+	result, err := q.db.Exec(ctx, clearHistoryPending, arg.ActorID, arg.ChatID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}
@@ -328,7 +332,7 @@ func (q *Queries) GetDirectChat(ctx context.Context, directKey *string) (Chat, e
 }
 
 const getParticipant = `-- name: GetParticipant :one
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending FROM participants WHERE chat_id = $1 AND user_id = $2
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending, history_done_by, history_done_at FROM participants WHERE chat_id = $1 AND user_id = $2
 `
 
 type GetParticipantParams struct {
@@ -353,6 +357,8 @@ func (q *Queries) GetParticipant(ctx context.Context, arg GetParticipantParams) 
 		&i.IsRequest,
 		&i.NotifyComments,
 		&i.HistoryPending,
+		&i.HistoryDoneBy,
+		&i.HistoryDoneAt,
 	)
 	return i, err
 }
@@ -624,7 +630,7 @@ func (q *Queries) ListParticipantIDs(ctx context.Context, chatID int64) ([]int64
 }
 
 const listParticipants = `-- name: ListParticipants :many
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending FROM participants WHERE chat_id = $1 ORDER BY joined_at, user_id
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending, history_done_by, history_done_at FROM participants WHERE chat_id = $1 ORDER BY joined_at, user_id
 `
 
 func (q *Queries) ListParticipants(ctx context.Context, chatID int64) ([]Participant, error) {
@@ -650,6 +656,8 @@ func (q *Queries) ListParticipants(ctx context.Context, chatID int64) ([]Partici
 			&i.IsRequest,
 			&i.NotifyComments,
 			&i.HistoryPending,
+			&i.HistoryDoneBy,
+			&i.HistoryDoneAt,
 		); err != nil {
 			return nil, err
 		}
@@ -905,7 +913,7 @@ func (q *Queries) LockChatsOfUser(ctx context.Context, userID int64) ([]int64, e
 }
 
 const lockParticipant = `-- name: LockParticipant :one
-SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending FROM participants WHERE chat_id = $1 AND user_id = $2 FOR UPDATE
+SELECT chat_id, user_id, role, last_read_message_id, joined_at, last_read_at, archived_at, cleared_before_message_id, hidden_at, engaged, is_request, notify_comments, history_pending, history_done_by, history_done_at FROM participants WHERE chat_id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockParticipantParams struct {
@@ -930,6 +938,8 @@ func (q *Queries) LockParticipant(ctx context.Context, arg LockParticipantParams
 		&i.IsRequest,
 		&i.NotifyComments,
 		&i.HistoryPending,
+		&i.HistoryDoneBy,
+		&i.HistoryDoneAt,
 	)
 	return i, err
 }

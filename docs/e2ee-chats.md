@@ -18,7 +18,7 @@ Milestone 2 of end-to-end encryption: a direct chat can switch to Megolm, after 
 | the server has no `E2EE_SERVER_NAME` | `501` |
 | not a member | `404 not_found` |
 | a channel | `409 conflict` (groups: [e2ee-groups.md](e2ee-groups.md#switching-an-existing-group)) |
-| a member has no master cross-signing key or no current key backup version | `409 e2ee_not_ready` |
+| a member has no master or self-signing cross-signing key, or no current key backup version | `409 e2ee_not_ready` |
 | onboarding is stopped (`E2EE_ONBOARDING=stopped`, [below](#emergency-stop)) | `403 e2ee_onboarding_closed` |
 | ready | `200`, the chat with `encrypted_since` |
 | already switched | `200`, the chat unchanged, nothing sent again |
@@ -198,9 +198,10 @@ it is stopped.
 
 ## Server name pin
 
-`E2EE_SERVER_NAME` is part of every Matrix user id inside every signed key. At start the API reads one stored device
-key and refuses to start when the server part of its `user_id` differs from `E2EE_SERVER_NAME`; the error names both
-values. With no stored keys it starts. With `E2EE_SERVER_NAME` empty the check does not run (the key server is off).
+`E2EE_SERVER_NAME` is part of every Matrix user id inside every signed key. At start the API reads the distinct
+server parts of the `user_id` in every stored device key and cross-signing key and refuses to start when any of them
+differs from `E2EE_SERVER_NAME`; the error names the configured value and every other one. Cross-signing keys count
+because they stay after all devices of a user are gone. With no stored keys it starts. With `E2EE_SERVER_NAME` empty the check does not run (the key server is off).
 `E2EE_FRANKING_KEY` or `E2EE_ONBOARDING` set while `E2EE_SERVER_NAME` is empty gives a warning at start (L27).
 
 ## What the server skips

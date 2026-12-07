@@ -613,6 +613,8 @@ type Participant struct {
 	IsRequest              bool
 	NotifyComments         bool
 	HistoryPending         bool
+	HistoryDoneBy          *int64
+	HistoryDoneAt          *time.Time
 }
 
 type Playlist struct {

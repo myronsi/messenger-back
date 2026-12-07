@@ -152,7 +152,7 @@ type E2EERepository interface {
 	UploadKeys(ctx context.Context, u E2EEKeyUpload) (E2EEUploadResult, error)
 	Devices(ctx context.Context, userIDs []int64) ([]E2EEDevice, error)
 	DeviceSessions(ctx context.Context, userID int64) ([]uuid.UUID, error)
-	AnyDeviceUserID(ctx context.Context) (string, bool, error)
+	StoredServerNames(ctx context.Context) ([]string, error)
 	CrossSigningKeys(ctx context.Context, userIDs []int64) ([]E2EECrossSigningKey, error)
 	SignaturesVisibleTo(ctx context.Context, viewerID int64, userIDs []int64) ([]E2EESignature, error)
 	ClaimKeys(ctx context.Context, claims []E2EEKeyClaim) ([]E2EEClaimedKey, error)
@@ -285,17 +285,11 @@ func (r e2eeRepo) DeviceSessions(ctx context.Context, userID int64) ([]uuid.UUID
 	return ids, mapError(err)
 }
 
-func (r e2eeRepo) AnyDeviceUserID(ctx context.Context) (string, bool, error) {
+func (r e2eeRepo) StoredServerNames(ctx context.Context) ([]string, error) {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
-	id, err := r.s.q.AnyE2EEDeviceUserID(ctx)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, mapError(err)
-	}
-	return id, true, nil
+	names, err := r.s.q.E2EEStoredServerNames(ctx)
+	return names, mapError(err)
 }
 
 func (r e2eeRepo) CrossSigningKeys(ctx context.Context, userIDs []int64) ([]E2EECrossSigningKey, error) {

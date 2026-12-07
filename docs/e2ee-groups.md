@@ -7,9 +7,11 @@ while the server has `E2EE_SERVER_NAME` (`501` otherwise).
 
 ## Ready users
 
-A user is **ready** when they uploaded a master cross-signing key and have a current (not deleted) key backup
-version. The SQL function `e2ee_ready(user_id)` (migration 000077) is the one definition; batch queries and the
-membership guard use it.
+A user is **ready** when they uploaded a master and a self-signing cross-signing key and have a current (not
+deleted) key backup version. The SQL function `e2ee_ready(user_id)` (migration 000077, self-signing key since
+000088) is the one definition; batch queries and the membership guard use it. The server calls the ready hook after
+every upload that adds a missing master or self-signing key and after every backup created while none was current,
+so the user who completes the setup in any order and any number of steps gets their history requests.
 
 ## Who can be in an encrypted group
 
@@ -63,13 +65,17 @@ On the switch, every member who is not ready:
 ## History requests
 
 Members marked `history_pending` cannot read messages from before they were ready. When such a member becomes
-ready (their master key upload or first backup completes the setup), the server sends `group_history_requested`
+ready (the upload or backup that completes the setup), the server sends `group_history_requested`
 with `user_id` to the sessions of every owner and admin of those groups who is ready.
 
 - `GET /groups/{chat_id}/history-requests` (owner and admins) lists the marked members who are ready now.
 - After an app shared the room keys of older messages,
   `POST /groups/{chat_id}/history-requests/{user_id}/done` clears the mark once and sends `group_updated`; a second
-  call answers `409 conflict`.
+  call, or a call for a member who is not ready, answers `409 conflict`. The server records who cleared the mark and
+  when (`participants.history_done_by`, `history_done_at`).
+- The server does not require a key bundle before `done`: an app may have no keys to share (no messages from the
+  encrypted period on that device) or a bundle over the size limit, and then still closes the request. Only owners
+  and admins can call it, the same people who decide what history to share.
 
 `history_for_link_joins` (in `Group` and `PATCH /groups/{chat_id}`, owner and admins, off by default) tells apps
 whether people who join by invite link should get the keys of older messages too. The server only stores it.

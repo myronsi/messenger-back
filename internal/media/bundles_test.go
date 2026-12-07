@@ -17,8 +17,11 @@ import (
 func readyForE2EE(t *testing.T, pg *postgres.Store, userID int64) {
 	t.Helper()
 	ctx := context.Background()
-	key := postgres.E2EECrossSigningKey{UserID: userID, Usage: "master", PublicKey: "master-" + strconv.FormatInt(userID, 10), JSON: json.RawMessage(`{}`)}
-	if err := pg.E2EE().ReplaceCrossSigningKeys(ctx, userID, []postgres.E2EECrossSigningKey{key}, nil); err != nil {
+	keys := []postgres.E2EECrossSigningKey{
+		{UserID: userID, Usage: "master", PublicKey: "master-" + strconv.FormatInt(userID, 10), JSON: json.RawMessage(`{}`)},
+		{UserID: userID, Usage: "self_signing", PublicKey: "master-" + strconv.FormatInt(userID, 10) + "-ss", JSON: json.RawMessage(`{}`)},
+	}
+	if err := pg.E2EE().ReplaceCrossSigningKeys(ctx, userID, keys, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pg.E2EE().CreateBackup(ctx, userID, "m.megolm_backup.v1.curve25519-aes-sha2", json.RawMessage(`{"public_key":"pk"}`), nil); err != nil {
