@@ -68,7 +68,10 @@ choice, the counts or the quiz answer. The design is `e2ee-polls-design-2026-12.
 - **Anonymous polls:** entries carry only `slot = HMAC-SHA-256(slot key, poll message id ‖ voter id)` cut to 16 bytes
   (unpadded base64url). The slot key is HKDF-SHA-256 over `JWT_SECRET` with the label `messenger poll slots v1`, so
   there is no new setting; the first slot of a voter is kept for the poll, so a later key change does not move it.
-  Public polls carry `voter_id` instead.
+  Rotating `JWT_SECRET` is therefore safe for existing polls. Anonymity holds against members and apps, not against
+  the server: `poll_sealed_votes` stores `voter_id` next to the slot, and anyone who knows `JWT_SECRET` and can see
+  a poll's slots can compute the slot of every member id and so link slots to voters. Protect `JWT_SECRET` like
+  the database. Public polls carry `voter_id` instead.
 - **Updates (K3):** `poll_updated` carries `sealed_poll` instead of `poll`. For anonymous polls in groups a vote only
   queues the poll; the 10 s `post_stats` flush (`realtime.Fanout.FlushPostStats`) sends one `poll_updated` per
   changed poll to every member. Direct chats, public polls and closing stay instant.

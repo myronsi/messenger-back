@@ -116,6 +116,7 @@ A key bundle carries the room keys of an encrypted group from one member to anot
 - Upload: the group must be encrypted now and not a channel, and both the uploader and the recipient must be members (`403` otherwise). An upload session checks this again on `complete`.
 - Download: only the uploader and the recipient, only while both are members of the group, and only for 30 days. Everyone else gets `404`, as for any attachment they cannot see.
 - Clean-up: the 24-hour clean-up of unused uploads skips bundles (they have a `chat_id`). The media maintenance run deletes bundles 30 days after upload, and bundles whose uploader or recipient account is gone. Deleting either account deletes the bundles in the same transaction; leaving the group only blocks the download, and the 30-day purge removes the row and object. Deleting the group deletes its bundles with its other attachments.
+- Switching the group off (`docs/e2ee-groups.md`): new bundle uploads answer `403`, but bundles uploaded before stay downloadable by their uploader and recipient under the rules above until the 30-day purge. They hold room keys only for messages from the encrypted period, which stay envelopes.
 
 ## Retention
 

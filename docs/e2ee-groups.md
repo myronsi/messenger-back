@@ -96,6 +96,11 @@ After it, the group takes plain messages again: envelopes (also edits) answer `4
 between `encrypted_since` and `encrypted_until` stay envelopes. The group may get a public name and up to 10,000
 members again, but it can never be encrypted again. Chat imports stay refused for any chat that was ever encrypted.
 
+Encrypted reactions added before the switch stay listed on their messages. New encrypted reactions answer
+`409 chat_not_encrypted`, also on messages from the encrypted period.
+Key bundles uploaded before the switch stay downloadable until their 30-day purge
+([e2ee-keys.md](e2ee-keys.md#key-bundles)).
+
 ## Cards
 
 `PublicGroup.encrypted` is `true` on invite cards (`GET /invites/{token}`, `GET /public/invites/{token}`) of an
