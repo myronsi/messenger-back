@@ -383,7 +383,7 @@ func TestLinkPreviewsSettingSyncs(t *testing.T) {
 	if r = patch(map[string]any{"recent_emoji": []string{"😀"}}); r.Code != http.StatusOK || previews(r) != false {
 		t.Fatalf("another part changed it: %d %s", r.Code, r.Body)
 	}
-	if r = patch(map[string]any{"link_previews": nil}); r.Code != http.StatusBadRequest {
+	if r = patch(map[string]any{"link_previews": nil}); r.Code != http.StatusUnprocessableEntity || r.code() != "validation_failed" {
 		t.Fatalf("null alone: %d %s", r.Code, r.Body)
 	}
 	if r = patch(map[string]any{"link_previews": "off"}); r.Code != http.StatusBadRequest {
