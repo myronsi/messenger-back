@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.56.0](https://github.com/myronsi/messenger-back/compare/v1.55.0...v1.56.0) (2026-12-08)
+
+
+### Features
+
+* **auth:** AUTH_STRONG_FACTOR_AGE for CI and e2e stacks (L136 follow-up) ([#351](https://github.com/myronsi/messenger-back/issues/351)) ([7973952](https://github.com/myronsi/messenger-back/commit/79739529bc90a59a7d8b0312a5bc3c43607f1ce5))
+* **contentreports:** byte ranges on the internal report file stream (L39) ([#342](https://github.com/myronsi/messenger-back/issues/342)) ([2fdfdf3](https://github.com/myronsi/messenger-back/commit/2fdfdf325989541fd91d1769dd546405dd193926))
+* **e2ee:** compare-and-swap on account data with ETag and If-Match (L116, alpha.92) ([#350](https://github.com/myronsi/messenger-back/issues/350)) ([a558bfa](https://github.com/myronsi/messenger-back/commit/a558bfa32da8dd8a2c99b7fcd2f72b079973c236))
+* **e2ee:** identity reset needs two-factor or the recovery key (L136, alpha.90) ([#345](https://github.com/myronsi/messenger-back/issues/345)) ([bfedc64](https://github.com/myronsi/messenger-back/commit/bfedc6435e2e79acbc9ddb923ce82efceb932283))
+* **personal:** sync the link-preview setting across devices (L108, alpha.91) ([#346](https://github.com/myronsi/messenger-back/issues/346)) ([b87c970](https://github.com/myronsi/messenger-back/commit/b87c9704116c9c5c4ead43d908e3c3210855993d))
+
+
+### Bug Fixes
+
+* **e2ee:** close store, seed and test later-list rows (L16 L40 L59 L102 L103 L104 L134 L154) ([#349](https://github.com/myronsi/messenger-back/issues/349)) ([3df2648](https://github.com/myronsi/messenger-back/commit/3df264871f6a6cbf30b54cf0cc68f9fb1230a3cb))
+
 ## [1.55.0](https://github.com/myronsi/messenger-back/compare/v1.54.1...v1.55.0) (2026-12-07)
 
 
