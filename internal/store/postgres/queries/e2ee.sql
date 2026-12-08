@@ -1,8 +1,12 @@
 -- name: GetE2EEDeviceForUpdate :one
 SELECT * FROM e2ee_devices WHERE session_id = @session_id FOR UPDATE;
 
--- name: AnyE2EEDeviceUserID :one
-SELECT COALESCE(device_keys->>'user_id', '')::text AS user_id FROM e2ee_devices LIMIT 1;
+-- name: E2EEStoredServerNames :many
+SELECT DISTINCT regexp_replace(user_id, '^@[^:]*:?', '')::text AS server_name
+FROM (SELECT COALESCE(device_keys->>'user_id', '') AS user_id FROM e2ee_devices
+      UNION
+      SELECT COALESCE(key_json->>'user_id', '') FROM e2ee_cross_signing_keys) stored
+ORDER BY server_name;
 
 -- name: InsertE2EEDevice :exec
 INSERT INTO e2ee_devices (session_id, user_id, device_keys) VALUES (@session_id, @user_id, @device_keys);

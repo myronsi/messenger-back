@@ -20,8 +20,11 @@ func readyUser(t *testing.T, store *postgres.Store, name string) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := postgres.E2EECrossSigningKey{UserID: u.ID, Usage: "master", PublicKey: "master-" + strconv.FormatInt(u.ID, 10), JSON: json.RawMessage(`{}`)}
-	if err := store.E2EE().ReplaceCrossSigningKeys(ctx, u.ID, []postgres.E2EECrossSigningKey{key}, nil); err != nil {
+	keys := []postgres.E2EECrossSigningKey{
+		{UserID: u.ID, Usage: "master", PublicKey: "master-" + strconv.FormatInt(u.ID, 10), JSON: json.RawMessage(`{}`)},
+		{UserID: u.ID, Usage: "self_signing", PublicKey: "master-" + strconv.FormatInt(u.ID, 10) + "-ss", JSON: json.RawMessage(`{}`)},
+	}
+	if err := store.E2EE().ReplaceCrossSigningKeys(ctx, u.ID, keys, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.E2EE().CreateBackup(ctx, u.ID, "m.megolm_backup.v1.curve25519-aes-sha2", json.RawMessage(`{"public_key":"pk"}`), nil); err != nil {

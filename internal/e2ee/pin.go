@@ -7,16 +7,18 @@ import (
 )
 
 func (s *Service) CheckServerName(ctx context.Context) error {
-	userID, found, err := s.repo.AnyDeviceUserID(ctx)
+	names, err := s.repo.StoredServerNames(ctx)
 	if err != nil {
-		return fmt.Errorf("e2ee: read a stored device key: %w", err)
+		return fmt.Errorf("e2ee: read the stored keys: %w", err)
 	}
-	if !found {
-		return nil
+	var other []string
+	for _, name := range names {
+		if name != s.cfg.ServerName {
+			other = append(other, fmt.Sprintf("%q", name))
+		}
 	}
-	_, stored, ok := strings.Cut(strings.TrimPrefix(userID, "@"), ":")
-	if !ok || stored != s.cfg.ServerName {
-		return fmt.Errorf("e2ee: E2EE_SERVER_NAME is %q but the stored device keys belong to server %q (user id %q); the name must never change once keys exist", s.cfg.ServerName, stored, userID)
+	if len(other) > 0 {
+		return fmt.Errorf("e2ee: E2EE_SERVER_NAME is %q but stored device or cross-signing keys belong to server %s; the name must never change once keys exist", s.cfg.ServerName, strings.Join(other, ", "))
 	}
 	return nil
 }

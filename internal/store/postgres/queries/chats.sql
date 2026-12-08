@@ -157,7 +157,8 @@ UPDATE participants SET history_pending = true WHERE chat_id = @chat_id AND user
 UPDATE participants SET history_pending = false WHERE chat_id = @chat_id AND history_pending;
 
 -- name: ClearHistoryPending :execrows
-UPDATE participants SET history_pending = false WHERE chat_id = @chat_id AND user_id = @user_id AND history_pending;
+UPDATE participants SET history_pending = false, history_done_by = @actor_id::bigint, history_done_at = now()
+WHERE chat_id = @chat_id AND user_id = @user_id AND history_pending AND e2ee_ready(user_id);
 
 -- name: ListReadyHistoryPending :many
 SELECT p.user_id FROM participants p

@@ -25,8 +25,11 @@ func (e *chatEnv) finishE2EESetup(t *testing.T, s session, master bool) {
 	}
 	ctx := context.Background()
 	if master {
-		key := postgres.E2EECrossSigningKey{UserID: uid, Usage: "master", PublicKey: "master-" + strconv.FormatInt(uid, 10), JSON: json.RawMessage(`{}`)}
-		if err := e.store.E2EE().ReplaceCrossSigningKeys(ctx, uid, []postgres.E2EECrossSigningKey{key}, nil); err != nil {
+		keys := []postgres.E2EECrossSigningKey{
+			{UserID: uid, Usage: "master", PublicKey: "master-" + strconv.FormatInt(uid, 10), JSON: json.RawMessage(`{}`)},
+			{UserID: uid, Usage: "self_signing", PublicKey: "master-" + strconv.FormatInt(uid, 10) + "-ss", JSON: json.RawMessage(`{}`)},
+		}
+		if err := e.store.E2EE().ReplaceCrossSigningKeys(ctx, uid, keys, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -65,8 +68,11 @@ func TestEncryptChatOverHTTP(t *testing.T) {
 		t.Fatalf("bob without cross-signing keys: %d %s", r.Code, r.Body)
 	}
 	bobID, _ := strconv.ParseInt(e.uid(t, bob), 10, 64)
-	key := postgres.E2EECrossSigningKey{UserID: bobID, Usage: "master", PublicKey: "master-bob", JSON: json.RawMessage(`{}`)}
-	if err := e.store.E2EE().ReplaceCrossSigningKeys(context.Background(), bobID, []postgres.E2EECrossSigningKey{key}, nil); err != nil {
+	keys := []postgres.E2EECrossSigningKey{
+		{UserID: bobID, Usage: "master", PublicKey: "master-bob", JSON: json.RawMessage(`{}`)},
+		{UserID: bobID, Usage: "self_signing", PublicKey: "master-bob" + "-ss", JSON: json.RawMessage(`{}`)},
+	}
+	if err := e.store.E2EE().ReplaceCrossSigningKeys(context.Background(), bobID, keys, nil); err != nil {
 		t.Fatal(err)
 	}
 

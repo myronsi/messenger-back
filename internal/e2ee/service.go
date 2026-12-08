@@ -740,7 +740,7 @@ func (s *Service) UploadSigningKeys(ctx context.Context, p Principal, req Signin
 		return err
 	}
 	s.deviceListChanged(ctx, p.UserID)
-	if current["master"] == "" {
+	if current["master"] == "" || current["self_signing"] == "" {
 		s.maybeReady(ctx, p.UserID)
 	}
 	return nil

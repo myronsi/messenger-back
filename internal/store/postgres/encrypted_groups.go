@@ -154,7 +154,7 @@ func (r chatRepo) HistoryDoneAs(ctx context.Context, chatID, actorID, userID int
 		if err := actingIn(ctx, q, chatID, actorID, managers); err != nil {
 			return err
 		}
-		n, err := q.ClearHistoryPending(ctx, sqlcdb.ClearHistoryPendingParams{ChatID: chatID, UserID: userID})
+		n, err := q.ClearHistoryPending(ctx, sqlcdb.ClearHistoryPendingParams{ActorID: actorID, ChatID: chatID, UserID: userID})
 		if err != nil {
 			return err
 		}
