@@ -590,6 +590,7 @@ type AttachmentRepository interface {
 	LinkMessageIDs(ctx context.Context, chatID, beforeMessageID int64, limit int) ([]int64, error)
 	// LinksForViewer returns the messages using the attachment in chats the viewer is a member of (at most 50).
 	LinksForViewer(ctx context.Context, attachmentID uuid.UUID, viewerID int64) ([]AttachmentLink, error)
+	LinkedOutsideChat(ctx context.Context, attachmentID uuid.UUID, chatID int64) (bool, error)
 	// ListLinked returns a chat's attachments of the kinds, newest first, linked before `before` (zero: now).
 	ListLinked(ctx context.Context, chatID int64, kinds []string, beforeMessageID int64, limit int) ([]LinkedAttachment, error)
 	// Unreferenced lists uploads older than the time that nothing uses.

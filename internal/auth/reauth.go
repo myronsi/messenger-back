@@ -13,35 +13,55 @@ import (
 	"github.com/myronsi/messenger-back/internal/store/postgres"
 )
 
-const ReauthGrantTTL = 5 * time.Minute
+const (
+	ReauthGrantTTL  = 5 * time.Minute
+	StrongFactorAge = 24 * time.Hour
+)
 
 func (s *Service) Reauthenticate(ctx context.Context, uid int64, sessionID uuid.UUID, password, recoveryVerifier, code string) (time.Duration, error) {
 	if err := s.recoveryChangesAllowed(ctx, uid); err != nil && !errors.Is(err, postgres.ErrNotFound) {
 		return 0, err
 	}
+	strong := false
 	switch {
 	case password != "" && recoveryVerifier != "":
 		return 0, ErrInvalidCredentials
 	case recoveryVerifier != "":
-		if err := s.verifyRecoveryVerifier(ctx, uid, recoveryVerifier); err != nil {
+		keySetAt, err := s.verifyRecoveryVerifier(ctx, uid, recoveryVerifier)
+		if err != nil {
 			return 0, err
 		}
+		strong = s.oldEnough(keySetAt)
 	default:
 		if _, err := s.verifyPassword(ctx, uid, password); err != nil {
 			return 0, err
 		}
 	}
-	if err := s.reauthSecondFactor(ctx, uid, code); err != nil {
+	st, err := s.reauthSecondFactor(ctx, uid, code)
+	if err != nil {
 		return 0, err
 	}
-	if err := s.cache.Grant(ctx, sessionID, uid, ReauthGrantTTL); err != nil {
+	strong = strong || s.strongTwoFactor(st)
+	grant := s.cache.Grant
+	if strong {
+		grant = s.cache.GrantStrong
+	}
+	if err := grant(ctx, sessionID, uid, ReauthGrantTTL); err != nil {
 		s.log.WarnContext(ctx, "re-auth grant not stored", "err", err)
 		return 0, nil
 	}
 	return ReauthGrantTTL, nil
 }
 
-func (s *Service) openSignInGrant(ctx context.Context, sessionID uuid.UUID, uid int64) {
+func (s *Service) oldEnough(at *time.Time) bool {
+	return at != nil && !s.now().Before(at.Add(StrongFactorAge))
+}
+
+func (s *Service) strongTwoFactor(st postgres.SecuritySettings) bool {
+	return st.TwoFactorEnabled && s.oldEnough(st.TwoFactorEnabledAt)
+}
+
+func (s *Service) openSignInGrant(ctx context.Context, sessionID uuid.UUID, uid int64, strong bool) {
 	err := s.recoveryChangesAllowed(ctx, uid)
 	switch {
 	case errors.Is(err, ErrRecoveryLocked):
@@ -50,7 +70,7 @@ func (s *Service) openSignInGrant(ctx context.Context, sessionID uuid.UUID, uid 
 		s.log.WarnContext(ctx, "re-auth grant not opened after sign-in", "err", err)
 		return
 	}
-	if err = s.cache.GrantSignIn(ctx, sessionID, uid, ReauthGrantTTL); err != nil {
+	if err = s.cache.GrantSignIn(ctx, sessionID, uid, strong, ReauthGrantTTL); err != nil {
 		s.log.WarnContext(ctx, "re-auth grant not opened after sign-in", "err", err)
 	}
 }
@@ -59,40 +79,44 @@ func (s *Service) ReauthGranted(ctx context.Context, uid int64, sessionID uuid.U
 	return s.cache.Granted(ctx, sessionID, uid)
 }
 
-func (s *Service) reauthSecondFactor(ctx context.Context, uid int64, code string) error {
+func (s *Service) StrongReauthGranted(ctx context.Context, uid int64, sessionID uuid.UUID) (bool, error) {
+	return s.cache.StrongGranted(ctx, sessionID, uid)
+}
+
+func (s *Service) reauthSecondFactor(ctx context.Context, uid int64, code string) (postgres.SecuritySettings, error) {
 	st, err := s.store.SecuritySettings().Get(ctx, uid)
 	if err != nil {
-		return err
+		return st, err
 	}
 	if !st.TwoFactorEnabled {
-		return nil
+		return st, nil
 	}
 	if strings.TrimSpace(code) == "" {
-		return ErrTwoFactorRequired
+		return st, ErrTwoFactorRequired
 	}
 	attempt, err := s.allow(ctx, limitCheck{RuleTwoFAUser, fmt.Sprint(uid)})
 	if err != nil {
-		return err
+		return st, err
 	}
 	ok, _, err := s.checkSecondFactor(ctx, uid, st, code)
 	if err != nil {
-		return err
+		return st, err
 	}
 	if !ok {
-		return ErrInvalidTwoFactorCode
+		return st, ErrInvalidTwoFactorCode
 	}
 	attempt.release(ctx)
-	return nil
+	return st, nil
 }
 
-func (s *Service) verifyRecoveryVerifier(ctx context.Context, uid int64, verifier string) error {
+func (s *Service) verifyRecoveryVerifier(ctx context.Context, uid int64, verifier string) (*time.Time, error) {
 	attempt, err := s.allow(ctx, limitCheck{RuleRecoveryVerifierU, fmt.Sprint(uid)})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stored, err := s.store.RecoveryKeys().Get(ctx, uid)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	want := strings.Repeat("0", 64)
 	if stored.Hash != nil && stored.Kind != nil && *stored.Kind == postgres.RecoveryKeyDevice {
@@ -100,8 +124,8 @@ func (s *Service) verifyRecoveryVerifier(ctx context.Context, uid int64, verifie
 	}
 	given := s.recoveryVerifierHash(verifier)
 	if !validRecoveryVerifier(verifier) || !hmac.Equal([]byte(given), []byte(want)) {
-		return ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	attempt.release(ctx)
-	return nil
+	return stored.CreatedAt, nil
 }

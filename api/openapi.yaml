@@ -7378,6 +7378,13 @@ paths:
         completed password, passkey or two-factor sign-in, for the new session (not a QR sign-in, an account recovery
         or a sign-in during the 24 hours after one). Not allowed for 24 hours after an account recovery (`409`
         `conflict`).
+
+        Replacing cross-signing keys, creating a backup over an existing one and deleting a backup need a **strong**
+        grant (`strong: true`), else `403` `strong_reauth_required`: the two-factor code with two-factor on for at least
+        24 hours, or the verifier of a recovery key set at least 24 hours ago. The password alone, a factor added in the
+        last 24 hours, registration and password or passkey sign-in are not strong. `POST /me/recovery-key` with a
+        two-factor code and the two-factor sign-in step open a strong grant when two-factor has been on for at least 24
+        hours.
       requestBody:
         required: true
         content:
@@ -7490,8 +7497,8 @@ paths:
       summary: Publish the caller's cross-signing keys
       description: |
         Matrix `POST /keys/device-signing/upload` shape. The first upload needs only the session. Replacing a key that
-        exists needs `auth` (password, plus the two-factor code when two-factor is on); without it the answer is `403`
-        `reauth_required`. A new master key needs new self-signing and user-signing keys in the same request. The
+        exists needs a strong re-auth (`POST /e2ee/reauth`): without `auth` and without a grant the answer is `403`
+        `reauth_required`, with a grant or `auth` that is not strong `403` `strong_reauth_required`. A new master key needs new self-signing and user-signing keys in the same request. The
         first upload answers `403 e2ee_onboarding_closed` while the operator stopped onboarding (`Me.e2ee_onboarding`).
       requestBody:
         required: true
@@ -7667,8 +7674,9 @@ paths:
       operationId: createE2EEBackup
       summary: Start a new key backup
       description: |
-        Matrix `POST /room_keys/version` shape. When a backup exists it is replaced and its keys deleted, which needs
-        `auth`, else `403` `reauth_required`.
+        Matrix `POST /room_keys/version` shape. When a backup exists it is replaced and its keys deleted, which needs a
+        strong re-auth (`POST /e2ee/reauth`): else `403` `reauth_required`, or `403` `strong_reauth_required` when the
+        grant or `auth` is not strong.
       requestBody:
         required: true
         content:
@@ -7736,7 +7744,9 @@ paths:
       tags: [e2ee]
       operationId: deleteE2EEBackup
       summary: Delete a key backup and its keys
-      description: Always needs `auth`, else `403` `reauth_required`. A POST, because the body carries `auth`.
+      description: |
+        Always needs a strong re-auth (`POST /e2ee/reauth`): else `403` `reauth_required`, or `403`
+        `strong_reauth_required` when the grant or `auth` is not strong. A POST, because the body carries `auth`.
       requestBody:
         required: true
         content:
@@ -8087,9 +8097,15 @@ components:
         code: { type: string, maxLength: 128 }
     E2EEReauthGrant:
       type: object
-      required: [expires_in]
+      required: [expires_in, strong]
       properties:
         expires_in: { type: integer, minimum: 1, description: Seconds the grant lasts }
+        strong:
+          type: boolean
+          description: |
+            `true` when this re-auth used a two-factor code with two-factor on for at least 24 hours, or the verifier of
+            a recovery key set at least 24 hours ago. Only a strong grant allows replacing cross-signing keys, creating a
+            backup over an existing one and deleting a backup.
     E2EEKeysUploadRequest:
       type: object
       properties:
@@ -8467,6 +8483,7 @@ components:
         - stale_epoch
         - limit_reached
         - reauth_required
+        - strong_reauth_required
         - chat_encrypted
         - chat_not_encrypted
         - e2ee_not_ready

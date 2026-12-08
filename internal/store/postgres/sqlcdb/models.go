@@ -893,6 +893,7 @@ type UserClientSetting struct {
 	Version             int64
 	UpdatedAt           time.Time
 	E2eeSetupPromptedAt *time.Time
+	LinkPreviews        *bool
 }
 
 type UserConnection struct {
@@ -1028,6 +1029,7 @@ type UserSecuritySetting struct {
 	UpdatedAt                    time.Time
 	RecoveryLockedUntil          *time.Time
 	RecoveryRequestsBlockedUntil *time.Time
+	TwoFactorEnabledAt           *time.Time
 }
 
 type UserSession struct {

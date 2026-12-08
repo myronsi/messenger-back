@@ -172,6 +172,13 @@ func (r attachmentRepo) UnlinkMessage(ctx context.Context, chatID, messageID int
 	return mapError(r.s.q.DeleteMessageURLs(ctx, sqlcdb.DeleteMessageURLsParams{ChatID: chatID, MessageID: messageID}))
 }
 
+func (r attachmentRepo) LinkedOutsideChat(ctx context.Context, attachmentID uuid.UUID, chatID int64) (bool, error) {
+	ctx, cancel := r.s.call(ctx)
+	defer cancel()
+	ok, err := r.s.q.AttachmentLinkedOutsideChat(ctx, sqlcdb.AttachmentLinkedOutsideChatParams{AttachmentID: attachmentID, ChatID: chatID})
+	return ok, mapError(err)
+}
+
 func (r attachmentRepo) LinksForViewer(ctx context.Context, attachmentID uuid.UUID, viewerID int64) ([]AttachmentLink, error) {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()

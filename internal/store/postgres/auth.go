@@ -343,6 +343,7 @@ func (r settingsRepo) Get(ctx context.Context, userID int64) (SecuritySettings, 
 	return SecuritySettings{
 		SessionDurationDays:    int(row.SessionDurationDays),
 		TwoFactorEnabled:       row.TwoFactorEnabled,
+		TwoFactorEnabledAt:     row.TwoFactorEnabledAt,
 		TwoFactorSecret:        row.TwoFactorSecret,
 		PendingTwoFactorSecret: row.PendingTwoFactorSecret,
 	}, nil

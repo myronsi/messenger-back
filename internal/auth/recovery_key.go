@@ -171,7 +171,11 @@ func (s *Service) ReplaceRecoveryKey(ctx context.Context, c Client, p Principal,
 		return "", err
 	}
 	s.event(ctx, p.UserID, "recovery_key_changed", c, nil)
-	if err = s.cache.Grant(ctx, p.SessionID, p.UserID, ReauthGrantTTL); err != nil {
+	grant := s.cache.Grant
+	if st, stErr := s.store.SecuritySettings().Get(ctx, p.UserID); stErr == nil && s.strongTwoFactor(st) {
+		grant = s.cache.GrantStrong
+	}
+	if err = grant(ctx, p.SessionID, p.UserID, ReauthGrantTTL); err != nil {
 		s.log.WarnContext(ctx, "re-auth grant not opened after recovery key change", "err", err)
 	}
 	return key, nil
