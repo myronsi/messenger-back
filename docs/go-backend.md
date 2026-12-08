@@ -62,6 +62,7 @@ make docker            # distroless, non-root image from go.Dockerfile
 | Variable | Default | Meaning |
 |---|---|---|
 | `AUTH_MAX_SESSIONS` | `0` | the most active sessions one user may have (at most 1000); `0` means no cap. Over it, a sign-in answers `409 session_limit_reached` and the user signs one session out to finish ([auth.md](auth.md)). Production and staging set `20` (`deploy/go/env.example`) |
+| `AUTH_STRONG_FACTOR_AGE` | `24h` | how old two-factor or the recovery key must be before it counts for an identity reset ([e2ee-keys.md](e2ee-keys.md#strong-grant)). Only CI and e2e stacks set `0s`; with `APP_ENV=production` (also staging) the API refuses any other value than `24h` |
 
 ## End-to-end encryption key server
 

@@ -97,6 +97,9 @@ func TestValidation(t *testing.T) {
 		"negative grace":       {"REFRESH_REUSE_GRACE": "-1s"},
 		"zero hash workers":    {"PASSWORD_HASH_CONCURRENCY": "0"},
 		"negative min session": {"RECOVERY_APPROVAL_MIN_SESSION_AGE": "-1h"},
+		"negative factor age":  {"AUTH_STRONG_FACTOR_AGE": "-1s"},
+		"factor age 0 in prod": {"APP_ENV": "production", "AUTH_STRONG_FACTOR_AGE": "0s"},
+		"factor age 48h prod":  {"APP_ENV": "production", "AUTH_STRONG_FACTOR_AGE": "48h"},
 	}
 	for name, override := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -117,7 +120,7 @@ func TestAuthDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := cfg.Auth
-	if !a.CookieSecure || a.RefreshCookiePath != "" || a.SessionCacheTTL != 30*time.Second || a.RefreshReuseGrace != 10*time.Second || a.PasswordHashConcurrency != 4 || a.RecoveryApprovalMinSessionAge != 72*time.Hour || a.RequireTermsAcceptance {
+	if !a.CookieSecure || a.RefreshCookiePath != "" || a.SessionCacheTTL != 30*time.Second || a.RefreshReuseGrace != 10*time.Second || a.PasswordHashConcurrency != 4 || a.RecoveryApprovalMinSessionAge != 72*time.Hour || a.RequireTermsAcceptance || a.StrongFactorAge != 24*time.Hour {
 		t.Fatalf("unexpected defaults: %+v", a)
 	}
 	e := validEnv()
@@ -125,8 +128,9 @@ func TestAuthDefaults(t *testing.T) {
 	e["REFRESH_REUSE_GRACE"] = "0s"
 	e["RECOVERY_APPROVAL_MIN_SESSION_AGE"] = "0s"
 	e["REQUIRE_TERMS_ACCEPTANCE"] = "true"
+	e["AUTH_STRONG_FACTOR_AGE"] = "0s"
 	e["TRUSTED_PROXIES"] = "10.0.0.0/8, 192.0.2.7 ,::1"
-	if cfg, err = LoadFrom(e); err != nil || cfg.Auth.CookieSecure || cfg.Auth.RefreshReuseGrace != 0 || cfg.Auth.RecoveryApprovalMinSessionAge != 0 || !cfg.Auth.RequireTermsAcceptance {
+	if cfg, err = LoadFrom(e); err != nil || cfg.Auth.CookieSecure || cfg.Auth.RefreshReuseGrace != 0 || cfg.Auth.RecoveryApprovalMinSessionAge != 0 || !cfg.Auth.RequireTermsAcceptance || cfg.Auth.StrongFactorAge != 0 {
 		t.Fatalf("overrides not applied: %v %+v", err, cfg.Auth)
 	}
 	prefixes, err := cfg.Auth.TrustedProxyPrefixes()
@@ -232,5 +236,33 @@ func TestInternalListener(t *testing.T) {
 	}
 	if cfg.Internal.Addr != ":8082" || cfg.Internal.Token.Reveal() != strings.Repeat("i", 32) {
 		t.Fatalf("internal = %+v", cfg.Internal)
+	}
+}
+
+func TestStrongFactorAgeIsFixedInProduction(t *testing.T) {
+	prod := func(age string) error {
+		e := validEnv()
+		e["APP_ENV"] = "production"
+		if age != "" {
+			e["AUTH_STRONG_FACTOR_AGE"] = age
+		}
+		_, err := LoadFrom(e)
+		return err
+	}
+	for _, age := range []string{"0s", "1h", "48h"} {
+		if err := prod(age); err == nil || !strings.Contains(err.Error(), "AUTH_STRONG_FACTOR_AGE") {
+			t.Fatalf("%s in production: %v", age, err)
+		}
+	}
+	for _, age := range []string{"", "24h"} {
+		if err := prod(age); err != nil && strings.Contains(err.Error(), "AUTH_STRONG_FACTOR_AGE") {
+			t.Fatalf("%q in production: %v", age, err)
+		}
+	}
+	e := validEnv()
+	e["APP_ENV"] = "development"
+	e["AUTH_STRONG_FACTOR_AGE"] = "0s"
+	if cfg, err := LoadFrom(e); err != nil || cfg.Auth.StrongFactorAge != 0 {
+		t.Fatalf("development accepts 0: %v", err)
 	}
 }
