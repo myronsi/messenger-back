@@ -67,6 +67,10 @@ open ([e2ee-media.md](e2ee-media.md#reported-files)).
   `Content-Security-Policy`, `Cache-Control: no-store`. Nothing decrypted is written to disk or cached. `409`
   `not_verified` for a row that is not verified or whose wrapping key is gone; `404` for an unknown row or a file
   that is no longer stored.
+  It answers a single `Range` (`bytes=N-M`, `bytes=N-`, `bytes=-N`) with `206` and `Content-Range`, and `416` past
+  the end, with `Accept-Ranges: bytes` on every answer. AES-CTR lets it start decrypting at any byte: it reads the
+  stored object from that offset (`Range` on S3) and moves the counter to it, so a moderator seeking in a video
+  does not download the whole file.
 - `DELETE /internal/v1/content-reports/{report_id}/files` drops the rows and their wrapped keys. The moderation
   service calls it when it decides or closes the report; the 6-month purge drops what is left.
 

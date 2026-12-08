@@ -38,6 +38,10 @@ type Storage interface {
 	SignedURL(ctx context.Context, key string, ttl time.Duration, contentType, disposition string) (string, error)
 }
 
+type RangeStorage interface {
+	GetFrom(ctx context.Context, key string, offset int64) (Object, error)
+}
+
 // validKey allows only the key shapes the server creates.
 func validKey(key string) bool {
 	if key == "" || len(key) > 200 || strings.Contains(key, "..") || strings.HasPrefix(key, "/") {
@@ -122,6 +126,18 @@ func (d *Disk) Get(_ context.Context, key string) (Object, error) {
 		return Object{}, fmt.Errorf("media: %w", err)
 	}
 	return Object{Body: f, Size: st.Size()}, nil
+}
+
+func (d *Disk) GetFrom(ctx context.Context, key string, offset int64) (Object, error) {
+	obj, err := d.Get(ctx, key)
+	if err != nil || offset == 0 {
+		return obj, err
+	}
+	if _, err = obj.Body.(*os.File).Seek(offset, io.SeekStart); err != nil {
+		_ = obj.Body.Close()
+		return Object{}, fmt.Errorf("media: %w", err)
+	}
+	return obj, nil
 }
 
 // Delete implements Storage; a missing object is not an error.
@@ -210,6 +226,32 @@ func (s *S3) Get(ctx context.Context, key string) (Object, error) {
 		return Object{}, errors.New("media: invalid key")
 	}
 	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return Object{}, fmt.Errorf("media: %w", err)
+	}
+	st, err := obj.Stat()
+	if err != nil {
+		_ = obj.Close()
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return Object{}, ErrNotFound
+		}
+		return Object{}, fmt.Errorf("media: %w", err)
+	}
+	return Object{Body: obj, Size: st.Size}, nil
+}
+
+func (s *S3) GetFrom(ctx context.Context, key string, offset int64) (Object, error) {
+	if offset == 0 {
+		return s.Get(ctx, key)
+	}
+	if !validKey(key) {
+		return Object{}, errors.New("media: invalid key")
+	}
+	opts := minio.GetObjectOptions{}
+	if err := opts.SetRange(offset, 0); err != nil {
+		return Object{}, fmt.Errorf("media: %w", err)
+	}
+	obj, err := s.client.GetObject(ctx, s.bucket, key, opts)
 	if err != nil {
 		return Object{}, fmt.Errorf("media: %w", err)
 	}
