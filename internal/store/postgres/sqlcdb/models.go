@@ -894,6 +894,7 @@ type UserClientSetting struct {
 	Version             int64
 	UpdatedAt           time.Time
 	E2eeSetupPromptedAt *time.Time
+	LinkPreviews        *bool
 }
 
 type UserConnection struct {

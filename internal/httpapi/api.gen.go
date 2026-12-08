@@ -2859,6 +2859,10 @@ type ClientSettings struct {
 	// server keeps the first value written, so every device counts the same 7 days from it.
 	E2eeSetupPromptedAt *Timestamp `json:"e2ee_setup_prompted_at"`
 
+	// LinkPreviews Whether the user's devices show a card for links in messages and load link previews. `null` until a device
+	// saved the user's choice; clients then use their own value (on by default) and may save it once.
+	LinkPreviews *bool `json:"link_previews"`
+
 	// RecentEmoji Newest first.
 	RecentEmoji []RecentEmoji `json:"recent_emoji"`
 
@@ -6020,9 +6024,12 @@ type UpdateClientSettingsRequest struct {
 	// E2eeSetupPromptedAt Set once, when a device first shows the history-protection setup prompt. Only the first value is stored:
 	// later values are ignored and it cannot be cleared. A time in the future is stored as the server's current
 	// time.
-	E2eeSetupPromptedAt *Timestamp     `json:"e2ee_setup_prompted_at,omitempty"`
-	RecentEmoji         *[]RecentEmoji `json:"recent_emoji,omitempty"`
-	RecentReactions     *[]RecentEmoji `json:"recent_reactions,omitempty"`
+	E2eeSetupPromptedAt *Timestamp `json:"e2ee_setup_prompted_at,omitempty"`
+
+	// LinkPreviews Turns link previews on or off on all of the user's devices.
+	LinkPreviews    *bool          `json:"link_previews,omitempty"`
+	RecentEmoji     *[]RecentEmoji `json:"recent_emoji,omitempty"`
+	RecentReactions *[]RecentEmoji `json:"recent_reactions,omitempty"`
 }
 
 // UpdateCustomEmojiRequest defines model for UpdateCustomEmojiRequest.

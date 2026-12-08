@@ -9392,7 +9392,7 @@ components:
       description: A Unicode emoji or a custom emoji token, exactly as the client inserts it.
     ClientSettings:
       type: object
-      required: [appearance, recent_emoji, recent_reactions, e2ee_setup_prompted_at, version, updated_at]
+      required: [appearance, recent_emoji, recent_reactions, e2ee_setup_prompted_at, link_previews, version, updated_at]
       properties:
         appearance:
           oneOf:
@@ -9404,6 +9404,13 @@ components:
             server keeps the first value written, so every device counts the same 7 days from it.
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        link_previews:
+          description: |
+            Whether the user's devices show a card for links in messages and load link previews. `null` until a device
+            saved the user's choice; clients then use their own value (on by default) and may save it once.
+          oneOf:
+            - type: boolean
             - type: "null"
         recent_emoji:
           type: array
@@ -9436,6 +9443,9 @@ components:
             Set once, when a device first shows the history-protection setup prompt. Only the first value is stored:
             later values are ignored and it cannot be cleared. A time in the future is stored as the server's current
             time.
+        link_previews:
+          type: boolean
+          description: Turns link previews on or off on all of the user's devices.
         recent_emoji:
           type: array
           maxItems: 24
