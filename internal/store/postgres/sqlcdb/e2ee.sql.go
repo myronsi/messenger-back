@@ -451,6 +451,22 @@ func (q *Queries) E2EEAccountDataUsage(ctx context.Context, arg E2EEAccountDataU
 	return i, err
 }
 
+const e2EEAccountDataVersion = `-- name: E2EEAccountDataVersion :one
+SELECT version FROM e2ee_account_data WHERE user_id = $1 AND data_type = $2
+`
+
+type E2EEAccountDataVersionParams struct {
+	UserID   int64
+	DataType string
+}
+
+func (q *Queries) E2EEAccountDataVersion(ctx context.Context, arg E2EEAccountDataVersionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, e2EEAccountDataVersion, arg.UserID, arg.DataType)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
 const e2EEBackupKeysPresent = `-- name: E2EEBackupKeysPresent :many
 SELECT k.room_id, k.megolm_session_id, k.size_bytes
 FROM e2ee_backup_keys k
@@ -613,7 +629,7 @@ func (q *Queries) E2EEPeers(ctx context.Context, arg E2EEPeersParams) ([]int64, 
 }
 
 const getE2EEAccountData = `-- name: GetE2EEAccountData :one
-SELECT content FROM e2ee_account_data WHERE user_id = $1 AND data_type = $2
+SELECT content, version FROM e2ee_account_data WHERE user_id = $1 AND data_type = $2
 `
 
 type GetE2EEAccountDataParams struct {
@@ -621,11 +637,16 @@ type GetE2EEAccountDataParams struct {
 	DataType string
 }
 
-func (q *Queries) GetE2EEAccountData(ctx context.Context, arg GetE2EEAccountDataParams) ([]byte, error) {
+type GetE2EEAccountDataRow struct {
+	Content []byte
+	Version int64
+}
+
+func (q *Queries) GetE2EEAccountData(ctx context.Context, arg GetE2EEAccountDataParams) (GetE2EEAccountDataRow, error) {
 	row := q.db.QueryRow(ctx, getE2EEAccountData, arg.UserID, arg.DataType)
-	var content []byte
-	err := row.Scan(&content)
-	return content, err
+	var i GetE2EEAccountDataRow
+	err := row.Scan(&i.Content, &i.Version)
+	return i, err
 }
 
 const getE2EEBackupVersion = `-- name: GetE2EEBackupVersion :one
@@ -1285,11 +1306,12 @@ func (q *Queries) UpdateE2EEBackupAuthData(ctx context.Context, arg UpdateE2EEBa
 	return result.RowsAffected(), nil
 }
 
-const upsertE2EEAccountData = `-- name: UpsertE2EEAccountData :exec
+const upsertE2EEAccountData = `-- name: UpsertE2EEAccountData :one
 INSERT INTO e2ee_account_data (user_id, data_type, content, size_bytes)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id, data_type) DO UPDATE
-SET content = EXCLUDED.content, size_bytes = EXCLUDED.size_bytes, updated_at = now()
+SET content = EXCLUDED.content, size_bytes = EXCLUDED.size_bytes, version = e2ee_account_data.version + 1, updated_at = now()
+RETURNING version
 `
 
 type UpsertE2EEAccountDataParams struct {
@@ -1299,14 +1321,16 @@ type UpsertE2EEAccountDataParams struct {
 	SizeBytes int32
 }
 
-func (q *Queries) UpsertE2EEAccountData(ctx context.Context, arg UpsertE2EEAccountDataParams) error {
-	_, err := q.db.Exec(ctx, upsertE2EEAccountData,
+func (q *Queries) UpsertE2EEAccountData(ctx context.Context, arg UpsertE2EEAccountDataParams) (int64, error) {
+	row := q.db.QueryRow(ctx, upsertE2EEAccountData,
 		arg.UserID,
 		arg.DataType,
 		arg.Content,
 		arg.SizeBytes,
 	)
-	return err
+	var version int64
+	err := row.Scan(&version)
+	return version, err
 }
 
 const upsertE2EEBackupKeys = `-- name: UpsertE2EEBackupKeys :execrows

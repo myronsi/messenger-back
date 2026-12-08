@@ -82,6 +82,20 @@ Backup versions count from 1 for each user, so a version number says nothing abo
 - Signatures: a signature of an own device must come from the own self-signing key, a signature of the own master key from one of the own devices, a signature of another user's master key from the own user-signing key. The signed content must equal the stored key. Others fail per key (`M_INVALID_SIGNATURE`, `M_NOT_FOUND`) without failing the request.
 - To-device event types start with `m.`, `org.matrix.` or `io.messenger.`.
 - Account data types are only secret storage: `m.secret_storage.default_key`, `m.secret_storage.key.*`, `m.cross_signing.*`, `m.megolm_backup.v1`.
+
+### Compare-and-swap on account data
+
+Two devices that read, merge and write the same entry (passkey unlock enroll and remove, "set up again") would otherwise overwrite each other (L116). `GET` and `PUT /e2ee/account-data/{type}` answer an `ETag`: the entry's `version` in quotes (`"7"`), raised by every write (migration 000092; existing entries start at 1). The client sends it back:
+
+| Request | Entry | Answer |
+|---|---|---|
+| `If-Match: "7"` | at version 7 | written, new `ETag` (same content: nothing written, same `ETag`) |
+| `If-Match: "7"` | at another version, or missing | `412 precondition_failed` |
+| `If-None-Match: *` | missing | created, `ETag: "1"` |
+| `If-None-Match: *` | exists | `412 precondition_failed` |
+| neither | any | written as before, last write wins |
+
+On `412` the client reads again, merges and retries. A malformed header (unquoted, weak `W/`, a list, `If-Match: *`, any `If-None-Match` but `*`, both headers) answers `400 invalid_request`. Order: `401`, `403 reauth_required`, `412`, `409 limit_reached`; the precondition comes before the "same content" shortcut, so a stale tag answers `412` even when the content equals the stored one. The check runs again in the write's transaction under the per-user account-data lock, so two writes with the same tag cannot both pass. CORS allows `If-Match` and `If-None-Match` and exposes `ETag`.
 - Backup `auth_data.public_key` must be a string. Updates cannot change the algorithm or the public key. Backup keys are replaced only by a better copy (verified first, then the lower first message index, then the lower forwarded count).
 
 ## Who can see whom

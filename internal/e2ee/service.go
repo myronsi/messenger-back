@@ -27,6 +27,7 @@ var (
 	ErrLimit            = errors.New("limit reached")
 	ErrReauthRequired   = errors.New("reauthentication required")
 	ErrStrongReauth     = errors.New("reauthentication with two-factor or the recovery key required")
+	ErrPrecondition     = errors.New("the stored entry does not match the precondition")
 	ErrOnboardingClosed = errors.New("end-to-end encryption onboarding is stopped on this server")
 )
 
@@ -164,6 +165,8 @@ func storeError(err error) error {
 		return ErrConflict
 	case errors.Is(err, postgres.ErrLimit):
 		return ErrLimit
+	case errors.Is(err, postgres.ErrPrecondition):
+		return ErrPrecondition
 	case errors.Is(err, postgres.ErrForbidden):
 		return ErrForbidden
 	case errors.Is(err, postgres.ErrInvalid):
@@ -1058,44 +1061,51 @@ func AllowedAccountDataType(t string) bool {
 	return secretStorageKeyPattern.MatchString(t)
 }
 
-func (s *Service) AccountData(ctx context.Context, p Principal, dataType string) (json.RawMessage, error) {
+func (s *Service) AccountData(ctx context.Context, p Principal, dataType string) (json.RawMessage, int64, error) {
 	if !AllowedAccountDataType(dataType) {
-		return nil, ErrNotFound
+		return nil, 0, ErrNotFound
 	}
-	content, err := s.repo.AccountData(ctx, p.UserID, dataType)
-	return content, storeError(err)
+	entry, err := s.repo.AccountData(ctx, p.UserID, dataType)
+	return entry.Content, entry.Version, storeError(err)
 }
 
-func (s *Service) SetAccountData(ctx context.Context, p Principal, dataType string, req AccountDataRequest) error {
+func (s *Service) SetAccountData(ctx context.Context, p Principal, dataType string, req AccountDataRequest) (int64, error) {
 	if !AllowedAccountDataType(dataType) {
-		return invalid("account data type is not allowed")
+		return 0, invalid("account data type is not allowed")
 	}
 	if len(req.Content) > s.cfg.AccountDataBytes {
-		return invalid("content is too large")
+		return 0, invalid("content is too large")
 	}
 	obj, err := decodeObject(req.Content)
 	if err != nil {
-		return invalid("content must be an object")
+		return 0, invalid("content must be an object")
 	}
 	stored, err := canonical(obj)
 	if err != nil {
-		return invalid("content cannot be encoded")
+		return 0, invalid("content cannot be encoded")
 	}
+	cond := postgres.E2EEAccountDataCondition{IfMatch: req.IfMatch, IfNoneMatch: req.IfNoneMatch}
 	existing, err := s.repo.AccountData(ctx, p.UserID, dataType)
-	switch {
-	case errors.Is(err, postgres.ErrNotFound):
-	case err != nil:
-		return err
-	case sameJSON(existing, stored):
-		return nil
-	default:
+	exists := err == nil
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		return 0, err
+	}
+	same := exists && sameJSON(existing.Content, stored)
+	if exists && !same {
 		if err := s.reauthenticate(ctx, p, req.Auth); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return storeError(s.repo.SetAccountData(ctx, p.UserID, dataType, stored, postgres.E2EEAccountDataLimits{
+	if !cond.Holds(exists, existing.Version) {
+		return 0, ErrPrecondition
+	}
+	if same {
+		return existing.Version, nil
+	}
+	version, err := s.repo.SetAccountData(ctx, p.UserID, dataType, stored, postgres.E2EEAccountDataLimits{
 		MaxTypes: s.cfg.AccountDataTypes, MaxBytes: s.cfg.AccountDataTotal,
-	}))
+	}, cond)
+	return version, storeError(err)
 }
 
 func parseVersion(v string) (int64, bool) {

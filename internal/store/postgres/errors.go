@@ -29,6 +29,7 @@ var (
 	// ErrOwnerMustTransfer: the owner cannot be removed or demoted; transfer ownership first.
 	ErrOwnerMustTransfer = errors.New("transfer ownership first")
 	ErrLimit             = errors.New("limit reached")
+	ErrPrecondition      = errors.New("precondition failed")
 	ErrSessionLimit      = fmt.Errorf("%w: too many active sessions", ErrLimit)
 	ErrGroupFull         = fmt.Errorf("%w: the group is full", ErrLimit)
 	ErrE2EENotReady      = fmt.Errorf("%w: end-to-end encryption setup is not finished", ErrConflict)

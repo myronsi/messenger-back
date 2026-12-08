@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Messenger API
-  version: 2.1.0-alpha.91
+  version: 2.1.0-alpha.92
   summary: REST contract of the Messenger backend (v2).
   description: |
     Contract for the Go backend. The WebSocket protocol is described in `websocket/` and
@@ -7628,6 +7628,8 @@ paths:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "200":
           description: The stored content
+          headers:
+            ETag: { $ref: "#/components/headers/E2EEAccountDataETag" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/E2EEObject" }
@@ -7640,6 +7642,25 @@ paths:
       description: |
         The first write needs only the session. Changing a stored entry needs `auth`, else `403` `reauth_required`.
         At most 64 KiB per entry, 32 entries and 256 KiB per user (`409` `limit_reached`).
+
+        Compare-and-swap for read-modify-write (L116): send `If-Match` with the `ETag` of the entry you read, and the
+        write happens only if nobody changed the entry since; `If-None-Match: *` writes only if the entry does not
+        exist yet. Otherwise the answer is `412` `precondition_failed` (also for `If-Match` on an entry that does not
+        exist); read again, merge and retry. Without either header the write is unconditional, last write wins, as
+        before. The checks run in this order: `401`, `403` `reauth_required`, `412`, `409` `limit_reached`. The
+        precondition is checked before the "same content" shortcut, so a stale `If-Match` answers `412` even when the
+        content equals the stored one; a matching one with equal content changes nothing and keeps the `ETag`.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: One quoted `ETag` from `GET` or an earlier `PUT`, e.g. `"7"`. A list, `*` or a weak tag answer `400`.
+          schema: { type: string, maxLength: 64 }
+        - name: If-None-Match
+          in: header
+          required: false
+          description: Only `*` (create only). Any other value, or both headers together, answer `400`.
+          schema: { type: string, enum: ["*"] }
       requestBody:
         required: true
         content:
@@ -7647,10 +7668,19 @@ paths:
             schema: { $ref: "#/components/schemas/E2EEAccountDataRequest" }
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
-        "204": { description: Stored }
+        "204":
+          description: Stored, or unchanged because the content was the same
+          headers:
+            ETag: { $ref: "#/components/headers/E2EEAccountDataETag" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412":
+          description: "`precondition_failed`: the entry changed since the `ETag` was read, or `If-None-Match: *` found an entry"
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /e2ee/room-keys/version:
     parameters:
@@ -7831,6 +7861,11 @@ components:
       description: HttpOnly refresh cookie set by login; scoped to `/api/v2/auth`.
 
   headers:
+    E2EEAccountDataETag:
+      description: |
+        Strong, quoted, opaque tag of the stored entry, e.g. `"7"`. It changes on every write of the entry. Send it back
+        in `If-Match`. A `404` has none.
+      schema: { type: string }
     RefreshCookie:
       description: HttpOnly, Secure, SameSite refresh cookie scoped to `/api/v2/auth/refresh`, so the browser sends it only to the refresh endpoint. Login and refresh set it; logout clears it (expired cookie).
       schema: { type: string }
@@ -8484,6 +8519,7 @@ components:
         - limit_reached
         - reauth_required
         - strong_reauth_required
+        - precondition_failed
         - chat_encrypted
         - chat_not_encrypted
         - e2ee_not_ready

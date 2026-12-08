@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -102,6 +103,8 @@ func (e *E2EEServer) fail(w http.ResponseWriter, r *http.Request, what string, e
 		WriteProblem(w, http.StatusForbidden, ErrorCodeReauthRequired)
 	case errors.Is(err, e2ee.ErrStrongReauth):
 		WriteProblem(w, http.StatusForbidden, ErrorCodeStrongReauthRequired, ProblemError{Message: strongReauthMessage})
+	case errors.Is(err, e2ee.ErrPrecondition):
+		WriteProblem(w, http.StatusPreconditionFailed, ErrorCodePreconditionFailed)
 	case errors.Is(err, e2ee.ErrOnboardingClosed):
 		WriteProblem(w, http.StatusForbidden, ErrorCodeE2eeOnboardingClosed)
 	case e.authFail != nil:
@@ -259,12 +262,41 @@ func (e *E2EEServer) GetE2EEAccountData(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	content, err := e.o.Service.AccountData(r.Context(), p, dataType)
+	content, version, err := e.o.Service.AccountData(r.Context(), p, dataType)
 	if err != nil {
 		e.fail(w, r, "e2ee account data", err)
 		return
 	}
+	w.Header().Set("ETag", accountDataETag(version))
 	e.ok(w, content)
+}
+
+func accountDataETag(version int64) string { return `"` + strconv.FormatInt(version, 10) + `"` }
+
+var quotedETag = regexp.MustCompile(`^"([\x21\x23-\x7e]*)"$`)
+
+func accountDataPrecondition(h http.Header, body *e2ee.AccountDataRequest) *ProblemError {
+	match, none := h.Values("If-Match"), h.Values("If-None-Match")
+	switch {
+	case len(match) > 0 && len(none) > 0:
+		return &ProblemError{Field: "If-Match", Message: "send If-Match or If-None-Match, not both"}
+	case len(none) > 0:
+		if len(none) != 1 || strings.TrimSpace(none[0]) != "*" {
+			return &ProblemError{Field: "If-None-Match", Message: "only * is supported"}
+		}
+		body.IfNoneMatch = true
+	case len(match) > 0:
+		m := quotedETag.FindStringSubmatch(strings.TrimSpace(match[0]))
+		if len(match) != 1 || m == nil {
+			return &ProblemError{Field: "If-Match", Message: "one quoted ETag"}
+		}
+		version, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil || version <= 0 {
+			version = -1
+		}
+		body.IfMatch = &version
+	}
+	return nil
 }
 
 func (e *E2EEServer) PutE2EEAccountData(w http.ResponseWriter, r *http.Request, dataType string, _ PutE2EEAccountDataParams) {
@@ -276,10 +308,16 @@ func (e *E2EEServer) PutE2EEAccountData(w http.ResponseWriter, r *http.Request, 
 	if !decode(w, r, &body) {
 		return
 	}
-	if err := e.o.Service.SetAccountData(r.Context(), p, dataType, body); err != nil {
+	if problem := accountDataPrecondition(r.Header, &body); problem != nil {
+		WriteProblem(w, http.StatusBadRequest, ErrorCodeInvalidRequest, *problem)
+		return
+	}
+	version, err := e.o.Service.SetAccountData(r.Context(), p, dataType, body)
+	if err != nil {
 		e.fail(w, r, "e2ee set account data", err)
 		return
 	}
+	w.Header().Set("ETag", accountDataETag(version))
 	w.WriteHeader(http.StatusNoContent)
 }
 

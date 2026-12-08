@@ -2,6 +2,15 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.92
+
+- Compare-and-swap on `/e2ee/account-data/{type}` (L116): `GET` and `PUT` answer an `ETag` (strong, quoted, changes
+  on every write); `PUT` takes `If-Match: "<etag>"` or `If-None-Match: *` and answers `412` with the new code
+  `precondition_failed` when it does not hold (also `If-Match` on a missing entry). Without either header a `PUT`
+  behaves as before. A malformed header answers `400`. `409` `limit_reached` is now listed on `putE2EEAccountData`.
+- CORS allows `If-Match` and `If-None-Match` and exposes `ETag`.
+- `ErrorCode` gains `precondition_failed`.
+
 ## 2.1.0-alpha.91
 
 - `ClientSettings.link_previews` (required, boolean or `null`): the "Link previews" switch, synced across the
