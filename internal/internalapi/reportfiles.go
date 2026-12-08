@@ -86,10 +86,14 @@ func registerReportFiles(mux *http.ServeMux, files ReportFiles, log *slog.Logger
 			disposition = d
 		}
 		h.Set("Content-Disposition", disposition)
-		h.Set("Content-Length", strconv.FormatInt(opened.File.Size, 10))
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", reportFileCSP)
+		if seeker, ok := opened.Body.(io.ReadSeeker); ok {
+			http.ServeContent(w, r, "", time.Time{}, seeker)
+			return
+		}
+		h.Set("Content-Length", strconv.FormatInt(opened.File.Size, 10))
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.Copy(w, opened.Body)
 	})
