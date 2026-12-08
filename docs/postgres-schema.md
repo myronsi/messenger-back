@@ -38,6 +38,8 @@ users, chats and their participants, attachment metadata and the security log.
 | `000059_appearance_sync` | `user_client_settings`, `chat_wallpapers`, `playlists`, `playlist_tracks`; `attachments.purpose` allows `chat_wallpaper` ([appearance-sync.md](appearance-sync.md)) |
 | `000087_e2ee_setup_prompted_at` | `user_client_settings.e2ee_setup_prompted_at`, kept from the first write ([appearance-sync.md](appearance-sync.md#synced-settings)) |
 | `000090_two_factor_enabled_at` | `user_security_settings.two_factor_enabled_at`, set when two-factor is turned on and cleared when it is turned off; for accounts with two-factor already on, filled from the last `2fa_enabled` security event, else the account's creation time ([e2ee-keys.md](e2ee-keys.md#strong-grant)) |
+| `000091_client_link_previews` | `user_client_settings.link_previews`, the synced link-preview switch, `NULL` until a device saved it ([appearance-sync.md](appearance-sync.md#synced-settings)) |
+| `000092_e2ee_account_data_version` | `e2ee_account_data.version`, raised on every write; the `ETag` of an entry for compare-and-swap ([e2ee-keys.md](e2ee-keys.md#compare-and-swap-on-account-data)) |
 
 Changes compared to v1:
 

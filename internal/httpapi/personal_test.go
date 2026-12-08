@@ -358,3 +358,41 @@ func TestE2EESetupPromptedAtKeepsTheFirstValue(t *testing.T) {
 		t.Fatalf("a future time was kept: %d %s", r.Code, r.Body)
 	}
 }
+
+func TestLinkPreviewsSettingSyncs(t *testing.T) {
+	e := newChatEnv(t)
+	alice := e.register(t, "alice")
+	patch := func(body any) reply {
+		return e.do(t, request{method: http.MethodPatch, path: "/me/client-settings", token: alice.access, body: body})
+	}
+	previews := func(r reply) any {
+		v, ok := r.json()["link_previews"]
+		if !ok {
+			t.Fatalf("link_previews is missing: %s", r.Body)
+		}
+		return v
+	}
+
+	r := e.do(t, request{method: http.MethodGet, path: "/me/client-settings", token: alice.access})
+	if r.Code != http.StatusOK || previews(r) != nil {
+		t.Fatalf("fresh settings: %d %s", r.Code, r.Body)
+	}
+	if r = patch(map[string]any{"link_previews": false}); r.Code != http.StatusOK || previews(r) != false {
+		t.Fatalf("turned off: %d %s", r.Code, r.Body)
+	}
+	if r = patch(map[string]any{"recent_emoji": []string{"😀"}}); r.Code != http.StatusOK || previews(r) != false {
+		t.Fatalf("another part changed it: %d %s", r.Code, r.Body)
+	}
+	if r = patch(map[string]any{"link_previews": nil}); r.Code != http.StatusUnprocessableEntity || r.code() != "validation_failed" {
+		t.Fatalf("null alone: %d %s", r.Code, r.Body)
+	}
+	if r = patch(map[string]any{"link_previews": "off"}); r.Code != http.StatusBadRequest {
+		t.Fatalf("a string: %d %s", r.Code, r.Body)
+	}
+	if r = patch(map[string]any{"link_previews": true}); r.Code != http.StatusOK || previews(r) != true {
+		t.Fatalf("turned on: %d %s", r.Code, r.Body)
+	}
+	if r = e.do(t, request{method: http.MethodGet, path: "/me/client-settings", token: alice.access}); previews(r) != true {
+		t.Fatalf("stored value: %s", r.Body)
+	}
+}

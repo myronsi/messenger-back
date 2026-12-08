@@ -136,6 +136,26 @@ type E2EEBackupPage struct {
 	More bool
 }
 
+type E2EEAccountData struct {
+	Content json.RawMessage
+	Version int64
+}
+
+type E2EEAccountDataCondition struct {
+	IfMatch     *int64
+	IfNoneMatch bool
+}
+
+func (c E2EEAccountDataCondition) Holds(exists bool, version int64) bool {
+	switch {
+	case c.IfNoneMatch:
+		return !exists
+	case c.IfMatch != nil:
+		return exists && version == *c.IfMatch
+	}
+	return true
+}
+
 type E2EEAccountDataLimits struct {
 	MaxTypes int
 	MaxBytes int64
@@ -164,8 +184,8 @@ type E2EERepository interface {
 	Sync(ctx context.Context, r E2EESyncRequest) (E2EESyncResult, error)
 	DeleteDevices(ctx context.Context, sessionIDs []uuid.UUID) ([]E2EEDevice, error)
 	Purge(ctx context.Context, inboxBefore, txnBefore, changesBefore time.Time) (E2EEPurged, error)
-	AccountData(ctx context.Context, userID int64, dataType string) (json.RawMessage, error)
-	SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage, limits E2EEAccountDataLimits) error
+	AccountData(ctx context.Context, userID int64, dataType string) (E2EEAccountData, error)
+	SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage, limits E2EEAccountDataLimits, cond E2EEAccountDataCondition) (int64, error)
 	CurrentBackup(ctx context.Context, userID int64) (E2EEBackupVersion, error)
 	ReadyUsers(ctx context.Context, userIDs []int64) ([]int64, error)
 	Backup(ctx context.Context, userID, version int64) (E2EEBackupVersion, error)
@@ -716,17 +736,26 @@ func (r e2eeRepo) Purge(ctx context.Context, inboxBefore, txnBefore, changesBefo
 	return out, nil
 }
 
-func (r e2eeRepo) AccountData(ctx context.Context, userID int64, dataType string) (json.RawMessage, error) {
+func (r e2eeRepo) AccountData(ctx context.Context, userID int64, dataType string) (E2EEAccountData, error) {
 	ctx, cancel := r.s.call(ctx)
 	defer cancel()
-	content, err := r.s.q.GetE2EEAccountData(ctx, sqlcdb.GetE2EEAccountDataParams{UserID: userID, DataType: dataType})
-	return content, mapError(err)
+	row, err := r.s.q.GetE2EEAccountData(ctx, sqlcdb.GetE2EEAccountDataParams{UserID: userID, DataType: dataType})
+	return E2EEAccountData{Content: row.Content, Version: row.Version}, mapError(err)
 }
 
-func (r e2eeRepo) SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage, limits E2EEAccountDataLimits) error {
-	return r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
+func (r e2eeRepo) SetAccountData(ctx context.Context, userID int64, dataType string, content json.RawMessage, limits E2EEAccountDataLimits, cond E2EEAccountDataCondition) (int64, error) {
+	var version int64
+	err := r.s.inTx(ctx, func(ctx context.Context, q *sqlcdb.Queries) error {
 		if err := q.LockE2EEAccountData(ctx, userID); err != nil {
 			return err
+		}
+		current, err := q.E2EEAccountDataVersion(ctx, sqlcdb.E2EEAccountDataVersionParams{UserID: userID, DataType: dataType})
+		exists := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if !cond.Holds(exists, current) {
+			return ErrPrecondition
 		}
 		usage, err := q.E2EEAccountDataUsage(ctx, sqlcdb.E2EEAccountDataUsageParams{UserID: userID, DataType: dataType})
 		if err != nil {
@@ -735,10 +764,12 @@ func (r e2eeRepo) SetAccountData(ctx context.Context, userID int64, dataType str
 		if int(usage.Types)+1 > limits.MaxTypes || usage.Bytes+int64(len(content)) > limits.MaxBytes {
 			return ErrLimit
 		}
-		return q.UpsertE2EEAccountData(ctx, sqlcdb.UpsertE2EEAccountDataParams{
+		version, err = q.UpsertE2EEAccountData(ctx, sqlcdb.UpsertE2EEAccountDataParams{
 			UserID: userID, DataType: dataType, Content: content, SizeBytes: int32(len(content)), //nolint:gosec // bounded by the request body limit
 		})
+		return err
 	})
+	return version, err
 }
 
 func backupFrom(row sqlcdb.E2eeBackupVersion) E2EEBackupVersion {

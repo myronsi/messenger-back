@@ -455,22 +455,22 @@ func TestAccountDataAndBackupNeedReauthToReplace(t *testing.T) {
 	anna := h.user("anna")
 	a := h.device(anna)
 
-	if err := h.svc.SetAccountData(ctx, a.p, "m.push_rules", AccountDataRequest{Content: raw(t, map[string]any{})}); !errors.Is(err, ErrInvalid) {
+	if _, err := h.svc.SetAccountData(ctx, a.p, "m.push_rules", AccountDataRequest{Content: raw(t, map[string]any{})}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("type outside secret storage: err = %v, want ErrInvalid", err)
 	}
 	first := AccountDataRequest{Content: raw(t, map[string]any{"key": "k1"})}
-	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", first); err != nil {
+	if _, err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", first); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", first); err != nil {
+	if _, err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", first); err != nil {
 		t.Fatalf("same content again: %v", err)
 	}
 	second := AccountDataRequest{Content: raw(t, map[string]any{"key": "k2"})}
-	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); !errors.Is(err, ErrReauthRequired) {
+	if _, err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); !errors.Is(err, ErrReauthRequired) {
 		t.Fatalf("overwrite without password: err = %v", err)
 	}
 	second.Auth = &Reauth{Password: "secret"}
-	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); err != nil {
+	if _, err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); err != nil {
 		t.Fatal(err)
 	}
 	h.reauth.expire()
@@ -536,7 +536,7 @@ func TestReauthGrantCoversProtectedWritesOfOneSession(t *testing.T) {
 	a := h.device(anna)
 	other := h.device(anna)
 	first := AccountDataRequest{Content: raw(t, map[string]any{"key": "k1"})}
-	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", first); err != nil {
+	if _, err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", first); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.svc.Reauthenticate(ctx, a.p, Reauth{}); !errors.Is(err, ErrReauthRequired) {
@@ -553,10 +553,10 @@ func TestReauthGrantCoversProtectedWritesOfOneSession(t *testing.T) {
 		t.Fatalf("grant %+v, err %v", grant, err)
 	}
 	second := AccountDataRequest{Content: raw(t, map[string]any{"key": "k2"})}
-	if err := h.svc.SetAccountData(ctx, other.p, "m.secret_storage.default_key", second); !errors.Is(err, ErrReauthRequired) {
+	if _, err := h.svc.SetAccountData(ctx, other.p, "m.secret_storage.default_key", second); !errors.Is(err, ErrReauthRequired) {
 		t.Fatalf("another session used the grant: err = %v", err)
 	}
-	if err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); err != nil {
+	if _, err := h.svc.SetAccountData(ctx, a.p, "m.secret_storage.default_key", second); err != nil {
 		t.Fatalf("overwrite under the grant: %v", err)
 	}
 	req := BackupVersionRequest{Algorithm: "m.megolm_backup.v1.curve25519-aes-sha2", AuthData: raw(t, map[string]any{"public_key": "pk1"})}

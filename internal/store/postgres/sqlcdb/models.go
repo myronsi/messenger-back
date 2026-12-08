@@ -366,6 +366,7 @@ type E2eeAccountDatum struct {
 	Content   []byte
 	SizeBytes int32
 	UpdatedAt time.Time
+	Version   int64
 }
 
 type E2eeBackupKey struct {
@@ -893,6 +894,7 @@ type UserClientSetting struct {
 	Version             int64
 	UpdatedAt           time.Time
 	E2eeSetupPromptedAt *time.Time
+	LinkPreviews        *bool
 }
 
 type UserConnection struct {

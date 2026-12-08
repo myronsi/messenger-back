@@ -90,6 +90,7 @@ func presentClientSettings(s postgres.ClientSettings) ClientSettings {
 		at := utc(*s.SetupPromptedAt)
 		out.E2eeSetupPromptedAt = &at
 	}
+	out.LinkPreviews = s.LinkPreviews
 	if s.Version > 0 && s.UpdatedAt != nil {
 		at := utc(*s.UpdatedAt)
 		out.UpdatedAt = &at
@@ -141,7 +142,7 @@ func cleanRecent(list []RecentEmoji, limit int) ([]string, bool) {
 
 func clientSettingsPatch(body UpdateClientSettingsRequest) (postgres.ClientSettingsPatch, *ProblemError) {
 	var patch postgres.ClientSettingsPatch
-	if body.Appearance == nil && body.RecentEmoji == nil && body.RecentReactions == nil && body.E2eeSetupPromptedAt == nil {
+	if body.Appearance == nil && body.RecentEmoji == nil && body.RecentReactions == nil && body.E2eeSetupPromptedAt == nil && body.LinkPreviews == nil {
 		return patch, &ProblemError{Field: "appearance", Message: "send at least one part"}
 	}
 	if body.Appearance != nil {
@@ -172,6 +173,7 @@ func clientSettingsPatch(body UpdateClientSettingsRequest) (postgres.ClientSetti
 		at := *body.E2eeSetupPromptedAt
 		patch.SetupPromptedAt = &at
 	}
+	patch.LinkPreviews = body.LinkPreviews
 	return patch, nil
 }
 

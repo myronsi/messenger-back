@@ -863,6 +863,7 @@ const (
 	ErrorCodeNotFound                 ErrorCode = "not_found"
 	ErrorCodePayloadTooLarge          ErrorCode = "payload_too_large"
 	ErrorCodePollClosed               ErrorCode = "poll_closed"
+	ErrorCodePreconditionFailed       ErrorCode = "precondition_failed"
 	ErrorCodeQuizAnswered             ErrorCode = "quiz_answered"
 	ErrorCodeRateLimited              ErrorCode = "rate_limited"
 	ErrorCodeReauthRequired           ErrorCode = "reauth_required"
@@ -936,6 +937,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodePayloadTooLarge:
 		return true
 	case ErrorCodePollClosed:
+		return true
+	case ErrorCodePreconditionFailed:
 		return true
 	case ErrorCodeQuizAnswered:
 		return true
@@ -2150,6 +2153,21 @@ func (e DeleteChatParamsScope) Valid() bool {
 	}
 }
 
+// Defines values for PutE2EEAccountDataParamsIfNoneMatch.
+const (
+	Asterisk PutE2EEAccountDataParamsIfNoneMatch = "*"
+)
+
+// Valid indicates whether the value is a known member of the PutE2EEAccountDataParamsIfNoneMatch enum.
+func (e PutE2EEAccountDataParamsIfNoneMatch) Valid() bool {
+	switch e {
+	case Asterisk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetCustomEmojiImageParamsVariant.
 const (
 	GetCustomEmojiImageParamsVariantInline GetCustomEmojiImageParamsVariant = "inline"
@@ -2840,6 +2858,10 @@ type ClientSettings struct {
 	// E2eeSetupPromptedAt When a device first showed the history-protection setup prompt to this account; `null` until one did. The
 	// server keeps the first value written, so every device counts the same 7 days from it.
 	E2eeSetupPromptedAt *Timestamp `json:"e2ee_setup_prompted_at"`
+
+	// LinkPreviews Whether the user's devices show a card for links in messages and load link previews. `null` until a device
+	// saved the user's choice; clients then use their own value (on by default) and may save it once.
+	LinkPreviews *bool `json:"link_previews"`
 
 	// RecentEmoji Newest first.
 	RecentEmoji []RecentEmoji `json:"recent_emoji"`
@@ -6002,9 +6024,12 @@ type UpdateClientSettingsRequest struct {
 	// E2eeSetupPromptedAt Set once, when a device first shows the history-protection setup prompt. Only the first value is stored:
 	// later values are ignored and it cannot be cleared. A time in the future is stored as the server's current
 	// time.
-	E2eeSetupPromptedAt *Timestamp     `json:"e2ee_setup_prompted_at,omitempty"`
-	RecentEmoji         *[]RecentEmoji `json:"recent_emoji,omitempty"`
-	RecentReactions     *[]RecentEmoji `json:"recent_reactions,omitempty"`
+	E2eeSetupPromptedAt *Timestamp `json:"e2ee_setup_prompted_at,omitempty"`
+
+	// LinkPreviews Turns link previews on or off on all of the user's devices.
+	LinkPreviews    *bool          `json:"link_previews,omitempty"`
+	RecentEmoji     *[]RecentEmoji `json:"recent_emoji,omitempty"`
+	RecentReactions *[]RecentEmoji `json:"recent_reactions,omitempty"`
 }
 
 // UpdateCustomEmojiRequest defines model for UpdateCustomEmojiRequest.
@@ -7547,12 +7572,21 @@ type GetE2EEAccountDataParams struct {
 
 // PutE2EEAccountDataParams defines parameters for PutE2EEAccountData.
 type PutE2EEAccountDataParams struct {
+	// IfMatch One quoted `ETag` from `GET` or an earlier `PUT`, e.g. `"7"`. A list, `*` or a weak tag answer `400`.
+	IfMatch *string `json:"If-Match,omitempty"`
+
+	// IfNoneMatch Only `*` (create only). Any other value, or both headers together, answer `400`.
+	IfNoneMatch *PutE2EEAccountDataParamsIfNoneMatch `json:"If-None-Match,omitempty"`
+
 	// XClientVersion Version of the client app, for logs and the per-client metric.
 	XClientVersion *ClientVersion `json:"X-Client-Version,omitempty"`
 
 	// XClientApiVersion Contract version the client was built with (`API_VERSION` of `@myronsi/messenger-api`). A different MAJOR or a version below `min_client_api_version` is answered with `426`; a malformed value with `400` (`invalid_client_version`).
 	XClientApiVersion *ClientApiVersion `json:"X-Client-Api-Version,omitempty"`
 }
+
+// PutE2EEAccountDataParamsIfNoneMatch defines parameters for PutE2EEAccountData.
+type PutE2EEAccountDataParamsIfNoneMatch string
 
 // ClaimE2EEKeysParams defines parameters for ClaimE2EEKeys.
 type ClaimE2EEKeysParams struct {
@@ -17747,6 +17781,44 @@ func (siw *ServerInterfaceWrapper) PutE2EEAccountData(w http.ResponseWriter, r *
 	var params PutE2EEAccountDataParams
 
 	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch PutE2EEAccountDataParamsIfNoneMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
 
 	// ------------- Optional header parameter "X-Client-Version" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-Client-Version")]; found {
@@ -41033,15 +41105,25 @@ type GetE2EEAccountDataResponseObject interface {
 	VisitGetE2EEAccountDataResponse(w http.ResponseWriter) error
 }
 
-type GetE2EEAccountData200JSONResponse E2EEObject
+type GetE2EEAccountData200ResponseHeaders struct {
+	ETag *string
+}
+
+type GetE2EEAccountData200JSONResponse struct {
+	Body    E2EEObject
+	Headers GetE2EEAccountData200ResponseHeaders
+}
 
 func (response GetE2EEAccountData200JSONResponse) VisitGetE2EEAccountDataResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
@@ -41105,10 +41187,18 @@ type PutE2EEAccountDataResponseObject interface {
 	VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error
 }
 
+type PutE2EEAccountData204ResponseHeaders struct {
+	ETag *string
+}
+
 type PutE2EEAccountData204Response struct {
+	Headers PutE2EEAccountData204ResponseHeaders
 }
 
 func (response PutE2EEAccountData204Response) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
 	w.WriteHeader(204)
 	return nil
 }
@@ -41157,6 +41247,36 @@ func (response PutE2EEAccountData403ApplicationProblemPlusJSONResponse) VisitPut
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEAccountData409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PutE2EEAccountData409ApplicationProblemPlusJSONResponse) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutE2EEAccountData412ApplicationProblemPlusJSONResponse Problem
+
+func (response PutE2EEAccountData412ApplicationProblemPlusJSONResponse) VisitPutE2EEAccountDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(412)
 	_, err := buf.WriteTo(w)
 	return err
 }
