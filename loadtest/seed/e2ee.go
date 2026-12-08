@@ -26,6 +26,7 @@ const (
 	backupAlgorithm  = "m.megolm_backup.v1.curve25519-aes-sha2"
 	maxOneTimeKeys   = 99
 	seedUserAgent    = "loadtest-seed"
+	seedPasswordHash = "!"
 	allMembersFormat = e2eePrefix + "m%04d"
 	maxSeedMembers   = 1000
 )
@@ -167,12 +168,19 @@ func (s *seeder) silentMembers(ctx context.Context) ([]int64, int, error) {
 func (s *seeder) silentUser(ctx context.Context, username, displayName string) (int64, error) {
 	u, err := s.pg.Users().GetByUsername(ctx, username)
 	if err == nil {
+		var seeded bool
+		if err := s.pg.Pool().QueryRow(ctx, `SELECT password_hash = $2 FROM users WHERE id = $1`, u.ID, seedPasswordHash).Scan(&seeded); err != nil {
+			return 0, fmt.Errorf("user %s: %w", username, err)
+		}
+		if !seeded {
+			return 0, fmt.Errorf("user %s exists and was not created by the seed; pick another prefix or remove that account first", username)
+		}
 		return u.ID, nil
 	}
 	if !errors.Is(err, postgres.ErrNotFound) {
 		return 0, fmt.Errorf("user %s: %w", username, err)
 	}
-	u, err = s.pg.Users().Create(ctx, username, displayName, "!")
+	u, err = s.pg.Users().Create(ctx, username, displayName, seedPasswordHash)
 	if err != nil {
 		return 0, fmt.Errorf("user %s: %w", username, err)
 	}
@@ -319,7 +327,7 @@ func (s *seeder) group(ctx context.Context, owner int64, name string, encrypted 
 type deleteFunc func(ctx context.Context, userID int64) (postgres.DeletedAccount, error)
 
 func deleteSeeded(ctx context.Context, pg *postgres.Store, remove deleteFunc) (int, error) {
-	rows, err := pg.Pool().Query(ctx, `SELECT id FROM users WHERE username LIKE 'e2eload\_%' ORDER BY id`)
+	rows, err := pg.Pool().Query(ctx, `SELECT id FROM users WHERE username LIKE 'e2eload\_%' AND password_hash = $1 ORDER BY id`, seedPasswordHash)
 	if err != nil {
 		return 0, err
 	}

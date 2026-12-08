@@ -100,3 +100,8 @@ Rotating the franking key keeps old wraps readable as long as the old key stays 
 For each encrypted file: the ciphertext, its size, the declared kind, the part, the uploader and the upload time.
 For a reported media message, while the report is open: the wrapped key and IV, the committed hash, the file name
 and type of each file of the reported message.
+
+Rolling back migration 000076 drops the reported-file keys (`content_report_files`) and the `encrypted` and `part`
+columns. Encrypted uploads then look like plain attachments: their empty file name becomes `file`, they stay
+`application/octet-stream`, and their content is still ciphertext that no app can open. Roll back only on a database
+that holds no encrypted media you want to keep.

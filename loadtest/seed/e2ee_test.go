@@ -28,6 +28,10 @@ func (refuseReauth) Reauthenticate(context.Context, int64, uuid.UUID, string, st
 
 func (refuseReauth) ReauthGranted(context.Context, int64, uuid.UUID) (bool, error) { return false, nil }
 
+func (refuseReauth) StrongReauthGranted(context.Context, int64, uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 func verifySignature(t *testing.T, raw json.RawMessage, mxid, keyID, public string) {
 	t.Helper()
 	var obj map[string]any
@@ -211,6 +215,13 @@ func TestE2EEGroupSeed(t *testing.T) {
 		}
 	}
 
+	real, err := store.Users().Create(ctx, "e2eload_real", "Real person", "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.silentUser(ctx, "e2eload_real", "Taken over"); err == nil {
+		t.Fatal("the seed reused an account it did not create")
+	}
 	n, err := deleteSeeded(ctx, store, func(ctx context.Context, id int64) (postgres.DeletedAccount, error) {
 		return store.Users().DeleteAccount(ctx, id)
 	})
@@ -221,8 +232,11 @@ func TestE2EEGroupSeed(t *testing.T) {
 		t.Fatalf("deleted %d accounts, want %d", n, opts.members+opts.unready)
 	}
 	var left int
-	if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM users WHERE username LIKE 'e2eload\_%'`).Scan(&left); err != nil || left != 0 {
+	if err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM users WHERE username LIKE 'e2eload\_%' AND id <> $1`, real.ID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("%d seeded accounts left (%v)", left, err)
+	}
+	if _, err := store.Users().GetByUsername(ctx, "e2eload_real"); err != nil {
+		t.Fatalf("the delete took a real account with the prefix: %v", err)
 	}
 }
 

@@ -799,7 +799,7 @@ func (s *Service) LoginTwoFactor(ctx context.Context, c Client, challenge, code 
 	if recovery {
 		events = append(events, sessionEvent{Type: "recovery_code_used"})
 	}
-	return s.openSession(ctx, c, u, sessionStart{UserID: uid, Proof: fingerprint, RecoveryCodeHash: recoveryCodeHash, Reauth: true, Events: events}, nil)
+	return s.openSession(ctx, c, u, sessionStart{UserID: uid, Proof: fingerprint, RecoveryCodeHash: recoveryCodeHash, Reauth: true, StrongReauth: s.strongTwoFactor(settings), Events: events}, nil)
 }
 
 // ---------------------------------------------------------------- refresh and logout

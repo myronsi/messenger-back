@@ -58,6 +58,9 @@ WHERE chat_id = @chat_id AND message_id = ANY(@message_ids::bigint[]) AND drawin
 -- name: UnlinkMessageAttachments :exec
 DELETE FROM attachment_links WHERE chat_id = @chat_id AND message_id = @message_id;
 
+-- name: AttachmentLinkedOutsideChat :one
+SELECT EXISTS (SELECT 1 FROM attachment_links l WHERE l.attachment_id = @attachment_id AND l.chat_id <> @chat_id)::bool;
+
 -- name: AttachmentLinksForViewer :many
 SELECT l.chat_id, l.message_id
 FROM attachment_links l

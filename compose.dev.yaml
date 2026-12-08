@@ -13,7 +13,7 @@ x-go-app: &go-app
     dockerfile: go.Dockerfile
     args:
       COMMIT: ${COMMIT:-dev}
-  image: messenger-go:dev
+  image: messenger-go:${COMPOSE_PROJECT_NAME:-messenger-dev}
   restart: unless-stopped
   env_file:
     - path: .env.notifications

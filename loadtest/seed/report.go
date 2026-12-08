@@ -54,6 +54,7 @@ type reporter struct {
 	w    io.Writer
 	pool *pgxpool.Pool
 	pg   *postgres.Store
+	db   sqlcdb.DBTX
 }
 
 func timed(runs int, call func() error) ([]time.Duration, error) {
@@ -82,11 +83,11 @@ func (r *reporter) explain(ctx context.Context, name string, call func(q *sqlcdb
 	if err := call(sqlcdb.New(c)); !errors.Is(err, errCaptured) {
 		return fmt.Errorf("%s: capture: %w", name, err)
 	}
-	runs, err := timed(reportRuns, func() error { return call(sqlcdb.New(r.pool)) })
+	runs, err := timed(reportRuns, func() error { return call(sqlcdb.New(r.db)) })
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	rows, err := r.pool.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+c.sql, c.args...)
+	rows, err := r.db.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+c.sql, c.args...)
 	if err != nil {
 		return fmt.Errorf("%s: explain: %w", name, err)
 	}
@@ -150,7 +151,7 @@ func (r *reporter) peers(ctx context.Context, label string, viewer int64, member
 
 func (r *reporter) inbox(ctx context.Context) error {
 	var entries, bytes, table, database int64
-	if err := r.pool.QueryRow(ctx, `SELECT count(*), coalesce(sum(size_bytes), 0), pg_total_relation_size('e2ee_to_device'),
+	if err := r.db.QueryRow(ctx, `SELECT count(*), coalesce(sum(size_bytes), 0), pg_total_relation_size('e2ee_to_device'),
 		pg_database_size(current_database()) FROM e2ee_to_device`).Scan(&entries, &bytes, &table, &database); err != nil {
 		return fmt.Errorf("inbox: %w", err)
 	}
@@ -163,7 +164,7 @@ func (r *reporter) inbox(ctx context.Context) error {
 		{"Fullest users (all their devices together)", `SELECT count(*), sum(t.size_bytes) FROM e2ee_to_device t JOIN e2ee_devices d USING (session_id)
 			GROUP BY d.user_id ORDER BY 2 DESC, 1 DESC LIMIT 5`},
 	} {
-		rows, err := r.pool.Query(ctx, q.sql)
+		rows, err := r.db.Query(ctx, q.sql)
 		if err != nil {
 			return fmt.Errorf("%s: %w", q.label, err)
 		}
@@ -193,6 +194,12 @@ func (r *reporter) inbox(ctx context.Context) error {
 func mib(b int64) string { return strconv.FormatFloat(float64(b)/(1<<20), 'f', 2, 64) + " MiB" }
 
 func (r *reporter) run(ctx context.Context, seed e2eeSeed) error {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return fmt.Errorf("read-only transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	r.db = tx
 	if len(seed.Senders) == 0 {
 		return errors.New("the seed file lists no senders: run the seed with -e2ee-group first")
 	}
@@ -205,10 +212,10 @@ func (r *reporter) run(ctx context.Context, seed e2eeSeed) error {
 		return fmt.Errorf("encrypted group id: %w", err)
 	}
 	var member int64
-	if err := r.pool.QueryRow(ctx, `SELECT id FROM users WHERE username = $1`, fmt.Sprintf(allMembersFormat, 0)).Scan(&member); err != nil {
+	if err := r.db.QueryRow(ctx, `SELECT id FROM users WHERE username = $1`, fmt.Sprintf(allMembersFormat, 0)).Scan(&member); err != nil {
 		return fmt.Errorf("first silent member: %w", err)
 	}
-	rows, err := r.pool.Query(ctx, `SELECT user_id FROM participants WHERE chat_id = $1 ORDER BY user_id`, group)
+	rows, err := r.db.Query(ctx, `SELECT user_id FROM participants WHERE chat_id = $1 ORDER BY user_id`, group)
 	if err != nil {
 		return err
 	}

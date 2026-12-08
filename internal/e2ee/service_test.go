@@ -19,6 +19,7 @@ import (
 
 type fakeReauth struct {
 	password string
+	weak     bool
 	mu       sync.Mutex
 	grants   map[uuid.UUID]bool
 }
@@ -40,6 +41,12 @@ func (f *fakeReauth) expire() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.grants = nil
+}
+
+func (f *fakeReauth) StrongReauthGranted(_ context.Context, _ int64, session uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.grants[session] && !f.weak, nil
 }
 
 func (f *fakeReauth) ReauthGranted(_ context.Context, _ int64, session uuid.UUID) (bool, error) {
@@ -667,5 +674,54 @@ func TestSessionsEndedRemovesDevices(t *testing.T) {
 	}
 	if len(next.DeviceLists.Changed) != 1 || next.DeviceLists.Changed[0] != boris.mxid {
 		t.Fatalf("changed = %v, want boris", next.DeviceLists.Changed)
+	}
+}
+
+func TestIdentityResetNeedsAStrongGrant(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	anna := h.user("anna")
+	a := h.device(anna)
+	h.reauth.weak = true
+
+	if err := h.svc.UploadSigningKeys(ctx, a.p, h.crossSigning(anna).req); err != nil {
+		t.Fatalf("first cross-signing upload: %v", err)
+	}
+	req := BackupVersionRequest{Algorithm: "m.megolm_backup.v1.curve25519-aes-sha2", AuthData: raw(t, map[string]any{"public_key": "pk1"})}
+	v1, err := h.svc.CreateBackup(ctx, a.p, req)
+	if err != nil {
+		t.Fatalf("first backup: %v", err)
+	}
+	grant, err := h.svc.Reauthenticate(ctx, a.p, Reauth{Password: "secret"})
+	if err != nil || grant.Strong {
+		t.Fatalf("password-only grant %+v, err %v", grant, err)
+	}
+	if err = h.svc.UploadSigningKeys(ctx, a.p, h.crossSigning(anna).req); !errors.Is(err, ErrStrongReauth) {
+		t.Fatalf("cross-signing replace under a weak grant: err = %v", err)
+	}
+	if _, err = h.svc.CreateBackup(ctx, a.p, req); !errors.Is(err, ErrStrongReauth) {
+		t.Fatalf("backup replace under a weak grant: err = %v", err)
+	}
+	if err = h.svc.DeleteBackup(ctx, a.p, v1.Version, BackupDeleteRequest{Auth: &Reauth{Password: "secret"}}); !errors.Is(err, ErrStrongReauth) {
+		t.Fatalf("backup delete with weak auth: err = %v", err)
+	}
+	resigned := BackupVersionRequest{Algorithm: req.Algorithm, AuthData: raw(t, map[string]any{"public_key": "pk1", "signatures": map[string]any{}})}
+	if err = h.svc.UpdateBackup(ctx, a.p, v1.Version, resigned); err != nil {
+		t.Fatalf("re-signing a backup needs no strong grant: %v", err)
+	}
+
+	h.reauth.weak = false
+	if grant, err = h.svc.Reauthenticate(ctx, a.p, Reauth{Password: "secret"}); err != nil || !grant.Strong {
+		t.Fatalf("strong grant %+v, err %v", grant, err)
+	}
+	if err = h.svc.UploadSigningKeys(ctx, a.p, h.crossSigning(anna).req); err != nil {
+		t.Fatalf("cross-signing replace under a strong grant: %v", err)
+	}
+	v2, err := h.svc.CreateBackup(ctx, a.p, req)
+	if err != nil || v2.Version == v1.Version {
+		t.Fatalf("backup replace under a strong grant: %+v, err %v", v2, err)
+	}
+	if err = h.svc.DeleteBackup(ctx, a.p, v2.Version, BackupDeleteRequest{}); err != nil {
+		t.Fatalf("backup delete under a strong grant: %v", err)
 	}
 }

@@ -45,6 +45,7 @@ type sessionStart struct {
 	Events           []sessionEvent              `json:"events,omitempty"`
 	DeviceKey        string                      `json:"device_key,omitempty"`
 	Reauth           bool                        `json:"reauth,omitempty"`
+	StrongReauth     bool                        `json:"strong_reauth,omitempty"`
 	Deadline         time.Time                   `json:"deadline"`
 	uncapped         bool
 	qrPoll           string
@@ -170,7 +171,7 @@ func (s *Service) openSession(ctx context.Context, c Client, u postgres.User, st
 		s.event(ctx, u.ID, e.Type, c, e.Details)
 	}
 	if st.Reauth {
-		s.openSignInGrant(ctx, sess.ID, u.ID)
+		s.openSignInGrant(ctx, sess.ID, u.ID, st.StrongReauth)
 	}
 	return &TokenSet{
 		AccessToken: access, AccessExpiresAt: accessExp,

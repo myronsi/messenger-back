@@ -83,6 +83,8 @@ func (e *E2EEServer) beginFor(w http.ResponseWriter, r *http.Request, rate redis
 	return e2ee.Principal{UserID: p.UserID, SessionID: p.SessionID}, true
 }
 
+const strongReauthMessage = "Confirm with your two-factor code or your recovery key. The password alone is not enough to reset history protection. A two-factor or recovery key set up in the last 24 hours counts only after 24 hours, so someone who learned your password cannot add one and reset right away."
+
 func (e *E2EEServer) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	switch {
 	case errors.Is(err, e2ee.ErrInvalid):
@@ -98,6 +100,8 @@ func (e *E2EEServer) fail(w http.ResponseWriter, r *http.Request, what string, e
 		WriteProblem(w, http.StatusForbidden, ErrorCodeForbidden)
 	case errors.Is(err, e2ee.ErrReauthRequired):
 		WriteProblem(w, http.StatusForbidden, ErrorCodeReauthRequired)
+	case errors.Is(err, e2ee.ErrStrongReauth):
+		WriteProblem(w, http.StatusForbidden, ErrorCodeStrongReauthRequired, ProblemError{Message: strongReauthMessage})
 	case errors.Is(err, e2ee.ErrOnboardingClosed):
 		WriteProblem(w, http.StatusForbidden, ErrorCodeE2eeOnboardingClosed)
 	case e.authFail != nil:

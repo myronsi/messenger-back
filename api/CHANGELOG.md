@@ -2,6 +2,18 @@
 
 Contract changes only. The backend changelog is `CHANGELOG.md` in the repository root. Rules: `docs/api-compatibility.md`.
 
+## 2.1.0-alpha.90
+
+- Replacing cross-signing keys, creating a backup over an existing one and deleting a backup need a **strong**
+  re-auth (L136, decided 7 Dec). Without one they answer `403` with the new code `strong_reauth_required` (and a
+  `message` that explains the wait); without any grant still `403 reauth_required`. Strong: the two-factor code with
+  two-factor on for at least 24 hours, or the verifier of a recovery key set at least 24 hours ago. Not strong: the
+  password alone, a factor added in the last 24 hours, registration, password and passkey sign-in. The two-factor
+  sign-in step and `POST /me/recovery-key` with the code open a strong grant when two-factor is older than 24 hours.
+  The first cross-signing upload and the first backup are unchanged.
+- `E2EEReauthGrant.strong` (required): whether `POST /e2ee/reauth` opened a strong grant.
+- `ErrorCode` gains `strong_reauth_required`.
+
 ## 2.1.0-alpha.88
 
 - Encrypted stickers carry nothing in cleartext. A `sticker` message with `encrypted` (send, app forward, encrypted
