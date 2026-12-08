@@ -2914,14 +2914,18 @@ paths:
       description: |
         The creator may close the poll; in a group also the owner and admins (`Poll.can_close`, `403` otherwise).
         Closing a closed poll changes nothing. A closed poll shows its results and the quiz answer to everyone and
-        takes no more votes. Sends `poll_updated`; no system message and no push.
+        takes no more votes. Sends `poll_updated`; no system message and no push. A sealed poll of an encrypted chat
+        answers with its `SealedPoll` (the shape of `Message.sealed_poll`), any other poll with its `Poll`.
       responses:
         "426": { $ref: "#/components/responses/ClientOutdated" }
         "200":
           description: The closed poll as the caller sees it
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Poll" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Poll"
+                  - $ref: "#/components/schemas/SealedPoll"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }

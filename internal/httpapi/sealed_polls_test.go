@@ -92,4 +92,13 @@ func TestSealedPollsOverHTTP(t *testing.T) {
 	if sp, _ := found["sealed_poll"].(map[string]any); sp == nil || sp["reveal_key"] != key || found["poll"] != nil {
 		t.Fatalf("history sealed poll %v", found)
 	}
+
+	closed := e.do(t, request{method: http.MethodPost, path: base + "close", token: alice.access})
+	if closed.Code != http.StatusOK {
+		t.Fatalf("close: %d %s", closed.Code, closed.Body)
+	}
+	got := closed.json()
+	if got["closed_at"] == nil || got["version"] == nil || got["reveal_key"] != key || got["votes_visible"] != true || got["options"] != nil || got["my_votes"] != nil || got["question"] != nil {
+		t.Fatalf("closing a sealed poll answered %s", closed.Body)
+	}
 }

@@ -1,8 +1,12 @@
--- name: UpsertUnsentMessage :exec
+-- name: UpsertUnsentMessage :execrows
 INSERT INTO unsent_messages (user_id, chat_id, client_temp_id, type, content, reply_to, attachment_ids, drawings, sticker_id, payload, error_code)
-VALUES (@user_id, @chat_id, @client_temp_id, @type, sqlc.narg(content), sqlc.narg(reply_to), @attachment_ids, sqlc.narg(drawings),
-        sqlc.narg(sticker_id), sqlc.narg(payload), @error_code)
+SELECT @user_id::bigint, c.id, @client_temp_id::text, @type::text, sqlc.narg(content)::text, sqlc.narg(reply_to)::bigint,
+       @attachment_ids::uuid[], sqlc.narg(drawings)::jsonb, sqlc.narg(sticker_id)::bigint, sqlc.narg(payload)::jsonb, @error_code::text
+FROM (SELECT id FROM chats WHERE id = @chat_id AND (encrypted_since IS NULL OR encrypted_until IS NOT NULL) FOR SHARE) c
 ON CONFLICT (user_id, chat_id, client_temp_id) DO UPDATE SET error_code = EXCLUDED.error_code;
+
+-- name: DeleteChatUnsentMessages :exec
+DELETE FROM unsent_messages WHERE chat_id = @chat_id;
 
 -- name: TrimUnsentMessages :exec
 -- Keeps the newest rows of a user.

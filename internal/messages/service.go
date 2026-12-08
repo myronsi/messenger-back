@@ -1013,6 +1013,9 @@ func (s *Service) edit(ctx context.Context, userID, chatID, messageID int64, con
 		} else if err != nil {
 			return scylla.Message{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
+		if err := s.editSwitchedMeanwhile(ctx, m, at); err != nil {
+			return scylla.Message{}, err
+		}
 		m.Content, m.EditedAt, m.Mentions, m.MentionsAll = &content, &at, mentioned, mentionsAll
 		urls := linkpreview.FindURLs(content, postgres.MaxMessageURLs)
 		if err := s.d.Store.Attachments().SetMessageURLs(context.WithoutCancel(ctx), chatID, messageID, urls, m.CreatedAt); err != nil {

@@ -92,7 +92,8 @@ column `chat_imports.encrypted`):
   then index 0), so no column holds it.
 - A batch may hold at most 900 KB of envelope ciphertext (`413 payload_too_large`), besides the 500-message limit.
 - An import started while the chat was plain stays plain; if the chat switches meanwhile, its batches answer
-  `409 chat_encrypted`. An encrypted import in a group that switched encryption off answers `409 chat_not_encrypted`.
+  `409 chat_encrypted`, and so does `finish`. An encrypted import in a group that switched encryption off answers
+  `409 chat_not_encrypted` on batches and on `finish`.
 
 ## Limits
 

@@ -3,6 +3,7 @@ package messages_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -317,12 +318,16 @@ func TestPlainSendRacingASwitch(t *testing.T) {
 	alice, bob := f.user("alice_race"), f.user("bob_race")
 	chat, _, _ := f.pg.Chats().CreateDirect(ctx, alice, bob)
 	target = chat.ID
-	_, err := f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: "race", Type: scylla.TypeText, Content: str("racing")})
+	_, err := f.svc.Send(ctx, messages.SendRequest{ChatID: chat.ID, SenderID: alice, ClientTempID: "race", Type: scylla.TypeText, Content: str("racing https://example.com/raced")})
 	if !errors.Is(err, messages.ErrChatEncrypted) {
 		t.Fatalf("plain send racing a switch: %v", err)
 	}
+	var links int
+	if err := f.pg.Pool().QueryRow(ctx, `SELECT count(*) FROM chat_links WHERE chat_id = $1`, chat.ID).Scan(&links); err != nil || links != 0 {
+		t.Fatalf("the racing message left %d chat links behind (%v)", links, err)
+	}
 	for _, m := range f.history(bob, chat.ID) {
-		if m.Content != nil && *m.Content == "racing" {
+		if m.Content != nil && strings.HasPrefix(*m.Content, "racing") {
 			t.Fatalf("the racing plain message is readable: %+v", m)
 		}
 	}

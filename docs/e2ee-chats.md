@@ -134,7 +134,14 @@ A `sticker` message in an encrypted chat is `type: sticker` with the envelope an
 
 ## Races with the switch
 
-A plain send checks `encrypted_since` before the write and again right after it. When the chat switched in between, the server deletes the message for everyone before any delivery, event or push, releases the `client_temp_id` and answers `chat_encrypted`; the client then sends it again as an envelope. This is a re-check after the write, not one transaction with the switch, so the deleted message leaves a tombstone in history.
+A plain send checks `encrypted_since` before the write and again right after it. When the chat switched in between, the server deletes the message for everyone before any delivery, event or push, releases the `client_temp_id` and answers `chat_encrypted`; the client then sends it again as an envelope. This is a re-check after the write, not one transaction with the switch, so the deleted message leaves a tombstone in history. The delete also removes the message's link and file index rows, as a delete for everyone does.
+
+The other plain writes follow the same rule:
+
+- **Forwards** (`POST …/forward`) re-check every copy after writing it; a copy into a chat that switched is deleted the same way and the call answers `chat_encrypted`.
+- **Plain edits** re-check after the write; when the chat switched, the server writes the previous text back (the message keeps an `edited_at`) and answers `chat_encrypted`, so text typed after the switch is never stored.
+- **Plain imports** keep their messages hidden until `finish`; `finish` checks the chat again and answers `chat_encrypted` when it switched, so the plain history never becomes visible.
+- **Kept unsent sends** are saved only while the chat row, locked for the save, is still plain, and both switches (direct chats and groups) delete the kept sends of the chat in their transaction.
 
 ## Edits and deletes
 

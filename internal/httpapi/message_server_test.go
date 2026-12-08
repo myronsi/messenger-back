@@ -401,6 +401,32 @@ func TestForwardChargesEveryCopy(t *testing.T) {
 	}
 }
 
+func TestAppForwardChargesOneSend(t *testing.T) {
+	budget := &sendBudget{charged: map[string]int{}}
+	srv := NewMessageServer(MessageOptions{Limiter: budget, BasePath: apiBase})
+	for i := range 3 {
+		raw, err := json.Marshal(map[string]any{
+			"client_temp_id": "fwd-" + strconv.Itoa(i), "type": "text", "franking_commitment": testCommitment,
+			"encrypted":      map[string]any{"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "aGVsbG8", "session_id": "s1", "sender_key": "k1", "device_id": uuid.NewString()},
+			"forwarded_from": map[string]any{"chat_id": "2", "message_id": "3"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(context.WithValue(req.Context(), principalKey{}, auth.Principal{UserID: 7, SessionID: uuid.New()}))
+		w := httptest.NewRecorder()
+		srv.SendMessage(w, req, "1", SendMessageParams{})
+		if w.Code != http.StatusTooManyRequests {
+			t.Fatalf("app forward %d: %d %s", i, w.Code, w.Body)
+		}
+	}
+	if budget.charged[RateSend.Name] != 3 || budget.charged[RateForward.Name] != 0 {
+		t.Fatalf("3 app forwards charged %v, want 3 sends and no forward budget", budget.charged)
+	}
+}
+
 func TestEditClearsTheCaptionOfAFileOverHTTP(t *testing.T) {
 	e := newChatEnv(t)
 	alice, bob := e.register(t, "alice"), e.register(t, "bob")

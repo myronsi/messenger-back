@@ -11,6 +11,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteChatUnsentMessages = `-- name: DeleteChatUnsentMessages :exec
+DELETE FROM unsent_messages WHERE chat_id = $1
+`
+
+func (q *Queries) DeleteChatUnsentMessages(ctx context.Context, chatID int64) error {
+	_, err := q.db.Exec(ctx, deleteChatUnsentMessages, chatID)
+	return err
+}
+
 const deleteUnsentMessage = `-- name: DeleteUnsentMessage :execrows
 DELETE FROM unsent_messages WHERE user_id = $1 AND chat_id = $2 AND client_temp_id = $3
 `
@@ -89,16 +98,16 @@ func (q *Queries) TrimUnsentMessages(ctx context.Context, arg TrimUnsentMessages
 	return err
 }
 
-const upsertUnsentMessage = `-- name: UpsertUnsentMessage :exec
+const upsertUnsentMessage = `-- name: UpsertUnsentMessage :execrows
 INSERT INTO unsent_messages (user_id, chat_id, client_temp_id, type, content, reply_to, attachment_ids, drawings, sticker_id, payload, error_code)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-        $9, $10, $11)
+SELECT $1::bigint, c.id, $2::text, $3::text, $4::text, $5::bigint,
+       $6::uuid[], $7::jsonb, $8::bigint, $9::jsonb, $10::text
+FROM (SELECT id FROM chats WHERE id = $11 AND (encrypted_since IS NULL OR encrypted_until IS NOT NULL) FOR SHARE) c
 ON CONFLICT (user_id, chat_id, client_temp_id) DO UPDATE SET error_code = EXCLUDED.error_code
 `
 
 type UpsertUnsentMessageParams struct {
 	UserID        int64
-	ChatID        int64
 	ClientTempID  string
 	Type          string
 	Content       *string
@@ -108,12 +117,12 @@ type UpsertUnsentMessageParams struct {
 	StickerID     *int64
 	Payload       []byte
 	ErrorCode     string
+	ChatID        int64
 }
 
-func (q *Queries) UpsertUnsentMessage(ctx context.Context, arg UpsertUnsentMessageParams) error {
-	_, err := q.db.Exec(ctx, upsertUnsentMessage,
+func (q *Queries) UpsertUnsentMessage(ctx context.Context, arg UpsertUnsentMessageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertUnsentMessage,
 		arg.UserID,
-		arg.ChatID,
 		arg.ClientTempID,
 		arg.Type,
 		arg.Content,
@@ -123,6 +132,10 @@ func (q *Queries) UpsertUnsentMessage(ctx context.Context, arg UpsertUnsentMessa
 		arg.StickerID,
 		arg.Payload,
 		arg.ErrorCode,
+		arg.ChatID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
