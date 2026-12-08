@@ -366,6 +366,7 @@ type E2eeAccountDatum struct {
 	Content   []byte
 	SizeBytes int32
 	UpdatedAt time.Time
+	Version   int64
 }
 
 type E2eeBackupKey struct {

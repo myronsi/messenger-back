@@ -21,18 +21,18 @@ func TestE2EEAccountDataQuota(t *testing.T) {
 	a := mustUser(t, s, "anna")
 	repo := s.E2EE()
 	for i := range 3 {
-		if err := repo.SetAccountData(ctx, a.ID, fmt.Sprintf("m.secret_storage.key.k%d", i), json.RawMessage(`{"a":1}`), accountDataLimits); err != nil {
+		if _, err := repo.SetAccountData(ctx, a.ID, fmt.Sprintf("m.secret_storage.key.k%d", i), json.RawMessage(`{"a":1}`), accountDataLimits, E2EEAccountDataCondition{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.k3", json.RawMessage(`{"a":1}`), accountDataLimits); !errors.Is(err, ErrLimit) {
+	if _, err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.k3", json.RawMessage(`{"a":1}`), accountDataLimits, E2EEAccountDataCondition{}); !errors.Is(err, ErrLimit) {
 		t.Fatalf("fourth type: err = %v, want ErrLimit", err)
 	}
-	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.k0", json.RawMessage(`{"a":2}`), accountDataLimits); err != nil {
+	if _, err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.k0", json.RawMessage(`{"a":2}`), accountDataLimits, E2EEAccountDataCondition{}); err != nil {
 		t.Fatalf("overwriting an existing type: %v", err)
 	}
 	big := json.RawMessage(fmt.Sprintf(`{"a":%q}`, strings.Repeat("x", 1020)))
-	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.k1", big, accountDataLimits); !errors.Is(err, ErrLimit) {
+	if _, err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.k1", big, accountDataLimits, E2EEAccountDataCondition{}); !errors.Is(err, ErrLimit) {
 		t.Fatalf("over the byte total: err = %v, want ErrLimit", err)
 	}
 }

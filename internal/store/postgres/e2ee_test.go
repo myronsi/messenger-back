@@ -439,10 +439,10 @@ func TestE2EEAccountData(t *testing.T) {
 	if _, err := repo.AccountData(ctx, a.ID, "m.secret_storage.default_key"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing account data: err = %v", err)
 	}
-	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k1"}`), accountDataLimits); err != nil {
+	if _, err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k1"}`), accountDataLimits, E2EEAccountDataCondition{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k2"}`), accountDataLimits); err != nil {
+	if _, err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k2"}`), accountDataLimits, E2EEAccountDataCondition{}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repo.AccountData(ctx, a.ID, "m.secret_storage.default_key")
@@ -450,7 +450,23 @@ func TestE2EEAccountData(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v struct{ Key string }
-	if err = json.Unmarshal(got, &v); err != nil || v.Key != "k2" {
-		t.Fatalf("account data = %s, err %v", got, err)
+	if err = json.Unmarshal(got.Content, &v); err != nil || v.Key != "k2" || got.Version != 2 {
+		t.Fatalf("account data = %s v%d, err %v", got.Content, got.Version, err)
+	}
+	stale, fresh := int64(1), int64(2)
+	if _, err = repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k3"}`), accountDataLimits, E2EEAccountDataCondition{IfMatch: &stale}); !errors.Is(err, ErrPrecondition) {
+		t.Fatalf("stale If-Match: err = %v", err)
+	}
+	if _, err = repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k3"}`), accountDataLimits, E2EEAccountDataCondition{IfNoneMatch: true}); !errors.Is(err, ErrPrecondition) {
+		t.Fatalf("If-None-Match on an existing entry: err = %v", err)
+	}
+	if version, err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.default_key", json.RawMessage(`{"key":"k3"}`), accountDataLimits, E2EEAccountDataCondition{IfMatch: &fresh}); err != nil || version != 3 {
+		t.Fatalf("matching If-Match: v%d, err %v", version, err)
+	}
+	if _, err = repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.new", json.RawMessage(`{"a":1}`), accountDataLimits, E2EEAccountDataCondition{IfMatch: &fresh}); !errors.Is(err, ErrPrecondition) {
+		t.Fatalf("If-Match on a missing entry: err = %v", err)
+	}
+	if version, err := repo.SetAccountData(ctx, a.ID, "m.secret_storage.key.new", json.RawMessage(`{"a":1}`), accountDataLimits, E2EEAccountDataCondition{IfNoneMatch: true}); err != nil || version != 1 {
+		t.Fatalf("create only: v%d, err %v", version, err)
 	}
 }

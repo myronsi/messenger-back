@@ -223,7 +223,10 @@ DELETE FROM e2ee_to_device_txns WHERE (sender_session_id, txn_id) IN (
 );
 
 -- name: GetE2EEAccountData :one
-SELECT content FROM e2ee_account_data WHERE user_id = @user_id AND data_type = @data_type;
+SELECT content, version FROM e2ee_account_data WHERE user_id = @user_id AND data_type = @data_type;
+
+-- name: E2EEAccountDataVersion :one
+SELECT version FROM e2ee_account_data WHERE user_id = @user_id AND data_type = @data_type;
 
 -- name: LockE2EEAccountData :exec
 SELECT pg_advisory_xact_lock(hashtextextended('e2ee_account_data', @user_id::BIGINT));
@@ -232,11 +235,12 @@ SELECT pg_advisory_xact_lock(hashtextextended('e2ee_account_data', @user_id::BIG
 SELECT count(*)::INT AS types, COALESCE(sum(size_bytes), 0)::BIGINT AS bytes
 FROM e2ee_account_data WHERE user_id = @user_id AND data_type <> @data_type;
 
--- name: UpsertE2EEAccountData :exec
+-- name: UpsertE2EEAccountData :one
 INSERT INTO e2ee_account_data (user_id, data_type, content, size_bytes)
 VALUES (@user_id, @data_type, @content, @size_bytes)
 ON CONFLICT (user_id, data_type) DO UPDATE
-SET content = EXCLUDED.content, size_bytes = EXCLUDED.size_bytes, updated_at = now();
+SET content = EXCLUDED.content, size_bytes = EXCLUDED.size_bytes, version = e2ee_account_data.version + 1, updated_at = now()
+RETURNING version;
 
 -- name: CurrentE2EEBackupVersion :one
 SELECT * FROM e2ee_backup_versions WHERE user_id = @user_id AND deleted_at IS NULL;

@@ -93,8 +93,10 @@ type SyncResponse struct {
 }
 
 type AccountDataRequest struct {
-	Content json.RawMessage `json:"content"`
-	Auth    *Reauth         `json:"auth,omitempty"`
+	Content     json.RawMessage `json:"content"`
+	Auth        *Reauth         `json:"auth,omitempty"`
+	IfMatch     *int64          `json:"-"`
+	IfNoneMatch bool            `json:"-"`
 }
 
 type BackupVersionRequest struct {

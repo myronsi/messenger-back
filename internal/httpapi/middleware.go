@@ -225,9 +225,9 @@ func securityHeaders(hsts bool) middleware {
 }
 
 var (
-	corsAllowedHeaders = strings.Join([]string{"Authorization", "Content-Type", "Content-Encoding", "X-Client-Version", "X-Client-Api-Version", RequestIDHeader, auth.DeviceProofHeader}, ", ")
+	corsAllowedHeaders = strings.Join([]string{"Authorization", "Content-Type", "Content-Encoding", "X-Client-Version", "X-Client-Api-Version", RequestIDHeader, auth.DeviceProofHeader, "If-Match", "If-None-Match"}, ", ")
 	corsAllowedMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-	corsExposedHeaders = strings.Join([]string{RequestIDHeader, "Retry-After", "Date"}, ", ")
+	corsExposedHeaders = strings.Join([]string{RequestIDHeader, "Retry-After", "Date", "ETag"}, ", ")
 )
 
 // cors allows cross-origin requests from the configured origins only (with credentials, because
