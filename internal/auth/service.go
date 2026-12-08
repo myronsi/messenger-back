@@ -70,6 +70,7 @@ type Config struct {
 	RequireTermsAcceptance        bool
 	RequireDeviceKey              bool
 	MaxSessions                   int
+	StrongFactorAge               *time.Duration
 }
 
 type Consent struct {
@@ -249,6 +250,7 @@ type Service struct {
 	requireTerms                  bool
 	requireDeviceKey              bool
 	maxSessions                   int
+	strongFactorAge               time.Duration
 	proofs                        Redis
 	ns                            string
 }
@@ -313,7 +315,11 @@ func NewService(store Store, rdb Redis, cfg Config, log *slog.Logger) (*Service,
 		requireDeviceKey:              cfg.RequireDeviceKey,
 		proofs:                        rdb,
 		maxSessions:                   max(cfg.MaxSessions, 0),
+		strongFactorAge:               DefaultStrongFactorAge,
 		ns:                            cfg.Namespace,
+	}
+	if cfg.StrongFactorAge != nil && *cfg.StrongFactorAge >= 0 {
+		s.strongFactorAge = *cfg.StrongFactorAge
 	}
 	s.dummy = sync.OnceValues(func() (string, error) { return s.hasher.dummyHash(context.Background()) })
 	return s, nil

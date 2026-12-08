@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	ReauthGrantTTL  = 5 * time.Minute
-	StrongFactorAge = 24 * time.Hour
+	ReauthGrantTTL         = 5 * time.Minute
+	DefaultStrongFactorAge = 24 * time.Hour
 )
 
 func (s *Service) Reauthenticate(ctx context.Context, uid int64, sessionID uuid.UUID, password, recoveryVerifier, code string) (time.Duration, error) {
@@ -54,7 +54,7 @@ func (s *Service) Reauthenticate(ctx context.Context, uid int64, sessionID uuid.
 }
 
 func (s *Service) oldEnough(at *time.Time) bool {
-	return at != nil && !s.now().Before(at.Add(StrongFactorAge))
+	return at != nil && !s.now().Before(at.Add(s.strongFactorAge))
 }
 
 func (s *Service) strongTwoFactor(st postgres.SecuritySettings) bool {

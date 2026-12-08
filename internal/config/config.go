@@ -228,6 +228,9 @@ type Auth struct {
 	RequireTermsAcceptance bool     `env:"REQUIRE_TERMS_ACCEPTANCE" envDefault:"false"`
 	RequireDeviceKey       bool     `env:"AUTH_REQUIRE_DEVICE_KEY" envDefault:"false"`
 	MaxSessions            int      `env:"AUTH_MAX_SESSIONS" envDefault:"0"`
+	// StrongFactorAge is how old a two-factor setup or recovery key must be before it counts for an identity
+	// reset (L136). Only the CI and e2e stacks lower it; production refuses any other value than 24h.
+	StrongFactorAge time.Duration `env:"AUTH_STRONG_FACTOR_AGE" envDefault:"24h"`
 }
 
 var loopbackProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
@@ -481,6 +484,12 @@ func (a Auth) validate(production bool) []string {
 	}
 	if a.MaxSessions < 0 || a.MaxSessions > 1000 {
 		problems = append(problems, "AUTH_MAX_SESSIONS must be between 0 (off) and 1000")
+	}
+	if a.StrongFactorAge < 0 {
+		problems = append(problems, "AUTH_STRONG_FACTOR_AGE must not be negative")
+	}
+	if production && a.StrongFactorAge != 24*time.Hour {
+		problems = append(problems, "AUTH_STRONG_FACTOR_AGE must stay 24h in production; only CI and e2e stacks may lower it")
 	}
 	if production && !a.CookieSecure {
 		problems = append(problems, "COOKIE_SECURE must be true in production")
