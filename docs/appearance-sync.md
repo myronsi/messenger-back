@@ -13,6 +13,10 @@ account made before E2EE. Unlike the other parts it is write-once: the first val
 `null` are ignored, and a time in the future is stored as the server's current time. Every device reads it from
 `GET /me/client-settings` and counts the same 7 days from it.
 
+`link_previews` (migration 000091, L108) is the "Link previews" switch of the privacy settings: `true` or `false` once a
+device saved it, `null` before. A device that finds `null` keeps its own value (on by default) and may send it once, so
+the choice made on one device before this field existed reaches the others. Like the other parts, last write wins.
+
 Theme and language are not stored here; they stay on each device. A device can also keep any appearance field for
 itself ("only on this device"); that choice never reaches the server.
 
